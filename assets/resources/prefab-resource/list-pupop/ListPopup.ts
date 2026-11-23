@@ -1,0 +1,139 @@
+import { _decorator, Component, Node, Label, ScrollView, Prefab, instantiate, UITransform, Layout } from 'cc';
+import { BaseListItem } from './BaseListItem';
+const { ccclass, property } = _decorator;
+
+export interface ListPopupOptions<T = any> {
+    /** 标题 */
+    title: string;
+    /** 首屏数据(类型由对应的 item 脚本决定) */
+    items: T[];
+    /** 点击 item 回调(item 内部调用 emitClick 触发) */
+    onItemClick?: (data: T, node: Node, popup: ListPopup, index: number) => void;
+    /** 滚动到底部加载更多;返回空数组表示没有更多了 */
+    onLoadMore?: () => Promise<T[]> | T[];
+    /** 关闭回调 */
+    onClose?: () => void;
+    /** 仅 ListPopupManager 使用:指定弹窗预制体路径,不传用 init 的默认值 */
+    prefabPath?: string;
+    /** 仅 ListPopupManager 使用:指定弹窗预制体所在 bundle */
+    bundleName?: string;
+}
+
+@ccclass('ListPopup')
+export class ListPopup extends Component {
+    @property(Label) titleLabel: Label = null!;
+    @property(ScrollView) scrollView: ScrollView = null!;
+    @property({ type: Prefab, tooltip: 'item 预制体,根节点需挂继承 BaseListItem 的脚本' }) itemPrefab: Prefab = null!;
+    @property({ type: Node, tooltip: '遮罩,点击关闭(可选)' }) mask: Node = null!;
+    @property({ type: Node, tooltip: '关闭按钮(可选)' }) btnClose: Node = null!;
+
+    private _opts: ListPopupOptions = null!;
+    private _items: BaseListItem[] = [];
+    private _loading = false;
+    private _hasMore = false;
+    private _count = 0;
+
+    onLoad() {
+        // 清掉编辑器里摆的示例 item
+        this.scrollView.content!.removeAllChildren();
+
+        this.scrollView.node.on(ScrollView.EventType.SCROLL_TO_BOTTOM, this.onScrollToBottom, this);
+        this.mask?.on(Node.EventType.TOUCH_END, this.close, this);
+        this.btnClose?.on(Node.EventType.TOUCH_END, this.close, this);
+    }
+
+    onDestroy() {
+        this.scrollView.node?.off(ScrollView.EventType.SCROLL_TO_BOTTOM, this.onScrollToBottom, this);
+        this.mask?.off(Node.EventType.TOUCH_END, this.close, this);
+        this.btnClose?.off(Node.EventType.TOUCH_END, this.close, this);
+    }
+
+    /** 外部入口 */
+    show<T = any>(opts: ListPopupOptions<T>) {
+        this._opts = opts;
+        this._hasMore = !!opts.onLoadMore;
+        this._loading = false;
+        if (this.titleLabel) this.titleLabel.string = opts.title;
+        this.clear();
+        this.appendItems(opts.items);
+        this.node.active = true;
+        this.scheduleOnce(this.checkFill, 0);
+    }
+
+    close() {
+        this._opts?.onClose?.();
+        this.node.destroy(); // 想复用就改成 this.node.active = false
+    }
+
+    clear() {
+        this._items.forEach(i => i.isValid && i.onRecycle());
+        this.scrollView.content!.removeAllChildren();
+        this._items.length = 0;
+        this._count = 0;
+        this.scrollView.scrollToTop(0);
+    }
+
+    appendItems(list: any[]) {
+        const content = this.scrollView.content!;
+        for (const data of list) {
+            const node = instantiate(this.itemPrefab);
+            node.parent = content;
+
+            const item = node.components.find(c => c instanceof BaseListItem) as BaseListItem | undefined;
+            if (!item) {
+                console.error('[ListPopup] item 预制体根节点没有挂继承 BaseListItem 的脚本');
+                node.destroy();
+                continue;
+            }
+            item.init(data, this._count++, (d, n, idx) => this._opts?.onItemClick?.(d, n, this, idx));
+            this._items.push(item);
+        }
+        content.getComponent(Layout)?.updateLayout();
+    }
+
+    /** 所有 item */
+    getItems(): BaseListItem[] {
+        return this._items;
+    }
+
+    /** 按 data.id 获取 item,例如 getItem(id)?.refresh() */
+    getItem<I extends BaseListItem = BaseListItem>(id: number | string): I | undefined {
+        return this._items.find(i => (i.data as any)?.id === id) as I | undefined;
+    }
+
+    /** 按条件获取 item */
+    findItem<I extends BaseListItem = BaseListItem>(predicate: (item: I) => boolean): I | undefined {
+        return this._items.find(i => predicate(i as I)) as I | undefined;
+    }
+
+    private onScrollToBottom() {
+        this.loadMore();
+    }
+
+    private async loadMore() {
+        if (this._loading || !this._hasMore || !this._opts?.onLoadMore) return;
+        this._loading = true;
+        try {
+            const list = await this._opts.onLoadMore();
+            if (!this.isValid) return; // 加载期间弹窗已被关闭
+            if (!list || list.length === 0) {
+                this._hasMore = false;
+            } else {
+                this.appendItems(list);
+                this.scheduleOnce(this.checkFill, 0);
+            }
+        } catch (e) {
+            console.error('[ListPopup] loadMore failed', e);
+        } finally {
+            this._loading = false;
+        }
+    }
+
+    /** 内容不足一屏时无法滚动、也就触发不了加载更多,这里补一次 */
+    private checkFill = () => {
+        if (!this._hasMore || this._loading) return;
+        const contentH = this.scrollView.content!.getComponent(UITransform)!.height;
+        const viewH = this.scrollView.view!.height;
+        if (contentH <= viewH) this.loadMore();
+    };
+}
