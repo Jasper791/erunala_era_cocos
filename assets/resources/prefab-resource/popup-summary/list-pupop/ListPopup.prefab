@@ -1816,7 +1816,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": -102,
-      "y": -55.2,
+      "y": -210,
       "z": 0
     },
     "_lrot": {
@@ -2027,7 +2027,7 @@
     "__prefab": {
       "__id__": 84
     },
-    "_resizeMode": 0,
+    "_resizeMode": 2,
     "_layoutType": 2,
     "_cellSize": {
       "__type__": "cc.Size",
