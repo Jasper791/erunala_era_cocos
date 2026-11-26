@@ -5,6 +5,7 @@ import { confirmData } from "./message/ConfirmData"
 import { loadData } from "./message/LoadData"
 import { createNodeByPrefab } from "./resource/CreatNodeByPrefab"
 import { goScene } from "./scene/SceneUtil"
+import { SceneNavigator } from "../../script/common/SceneNavigator"
 
 export const util = {
     message: {
@@ -24,6 +25,7 @@ export const util = {
     } ,
     scene: {
         go: goScene ,
+        SceneNavigator
     } ,
 
     // 标准化数据（查表：阈值降序 → 除数 + 后缀）
