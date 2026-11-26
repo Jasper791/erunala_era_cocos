@@ -62,7 +62,7 @@
       }
     ],
     "_prefab": {
-      "__id__": 175
+      "__id__": 182
     },
     "_lpos": {
       "__type__": "cc.Vec3",
@@ -4000,12 +4000,90 @@
     "__prefab": {
       "__id__": 174
     },
-    "currentTab": null,
+    "tabs": [
+      {
+        "__id__": 175
+      },
+      {
+        "__id__": 176
+      },
+      {
+        "__id__": 177
+      },
+      {
+        "__id__": 178
+      },
+      {
+        "__id__": 179
+      },
+      {
+        "__id__": 180
+      },
+      {
+        "__id__": 181
+      }
+    ],
+    "loadingPrefab": null,
+    "activeColor": {
+      "__type__": "cc.Color",
+      "r": 255,
+      "g": 255,
+      "b": 255,
+      "a": 255
+    },
+    "normalColor": {
+      "__type__": "cc.Color",
+      "r": 60,
+      "g": 60,
+      "b": 60,
+      "a": 255
+    },
+    "preloadOthers": true,
+    "_currentIndex": 0,
     "_id": ""
   },
   {
     "__type__": "cc.CompPrefabInfo",
     "fileId": "e33xGukp9L4oRh7ik7m0l4"
+  },
+  {
+    "__type__": "PageTabItem",
+    "node": {
+      "__id__": 2
+    },
+    "sceneName": ""
+  },
+  {
+    "__type__": "PageTabItem",
+    "node": {
+      "__id__": 25
+    },
+    "sceneName": ""
+  },
+  {
+    "__type__": "PageTabItem",
+    "node": null,
+    "sceneName": ""
+  },
+  {
+    "__type__": "PageTabItem",
+    "node": null,
+    "sceneName": ""
+  },
+  {
+    "__type__": "PageTabItem",
+    "node": null,
+    "sceneName": ""
+  },
+  {
+    "__type__": "PageTabItem",
+    "node": null,
+    "sceneName": ""
+  },
+  {
+    "__type__": "PageTabItem",
+    "node": null,
+    "sceneName": ""
   },
   {
     "__type__": "cc.PrefabInfo",
