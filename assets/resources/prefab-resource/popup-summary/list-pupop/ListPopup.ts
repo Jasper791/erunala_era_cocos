@@ -1,5 +1,6 @@
 import { _decorator, Component, Node, Label, ScrollView, Prefab, instantiate, UITransform, Layout } from 'cc';
 import { BaseListItem } from './BaseListItem';
+import { EmptyTip } from '../../empty-tip/EmptyTip';
 const { ccclass, property } = _decorator;
 
 export interface ListPopupOptions<T = any> {
@@ -7,6 +8,8 @@ export interface ListPopupOptions<T = any> {
     title: string;
     /** 首屏数据(类型由对应的 item 脚本决定) */
     items: T[];
+    /** 空列表时的提示文案,不传用 EmptyTip 上配置的默认值 */
+    emptyText?: string;
     /** 点击 item 回调(item 内部调用 emitClick 触发) */
     onItemClick?: (data: T, node: Node, popup: ListPopup, index: number) => void;
     /** 滚动到底部加载更多;返回空数组表示没有更多了 */
@@ -26,6 +29,7 @@ export class ListPopup extends Component {
     @property({ type: Prefab, tooltip: 'item 预制体,根节点需挂继承 BaseListItem 的脚本' }) itemPrefab: Prefab = null!;
     @property({ type: Node, tooltip: '遮罩,点击关闭(可选)' }) mask: Node = null!;
     @property({ type: Node, tooltip: '关闭按钮(可选)' }) btnClose: Node = null!;
+    @property({ type: EmptyTip, tooltip: '空列表提示(可选),不要放在 content 里面' }) emptyTip: EmptyTip = null!;
 
     private _opts: ListPopupOptions = null!;
     private _items: BaseListItem[] = [];
@@ -54,9 +58,11 @@ export class ListPopup extends Component {
         this._hasMore = !!opts.onLoadMore;
         this._loading = false;
         if (this.titleLabel) this.titleLabel.string = opts.title;
+        if (this.emptyTip && opts.emptyText) this.emptyTip.setMessage(opts.emptyText);
         this.clear();
         this.appendItems(opts.items);
         this.node.active = true;
+        this.updateEmpty();
         this.scheduleOnce(this.checkFill, 0);
     }
 
@@ -126,7 +132,14 @@ export class ListPopup extends Component {
             console.error('[ListPopup] loadMore failed', e);
         } finally {
             this._loading = false;
+            this.updateEmpty();
         }
+    }
+
+    /** 没有 item、也没有更多数据、也不在加载中 → 显示空提示 */
+    private updateEmpty() {
+        if (!this.isValid || !this.emptyTip) return;
+        this.emptyTip.node.active = this._items.length === 0 && !this._hasMore && !this._loading;
     }
 
     /** 内容不足一屏时无法滚动、也就触发不了加载更多,这里补一次 */
