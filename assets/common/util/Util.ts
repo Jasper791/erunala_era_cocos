@@ -5,7 +5,7 @@ import { confirmData } from "./message/ConfirmData"
 import { loadData } from "./message/LoadData"
 import { createNodeByPrefab } from "./resource/CreatNodeByPrefab"
 import { goScene } from "./scene/SceneUtil"
-import { SceneNavigator } from "../../script/common/SceneNavigator"
+import { SceneNavigator } from "../../script/common/sceneNavigator/SceneNavigator"
 
 export const util = {
     message: {

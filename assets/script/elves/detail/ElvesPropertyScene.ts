@@ -1,5 +1,5 @@
 import { _decorator, Component, Node } from 'cc';
-import { SceneNavigator } from '../../common/SceneNavigator';
+import { SceneNavigator } from '../../common/sceneNavigator/SceneNavigator';
 const { ccclass, property } = _decorator;
 
 @ccclass('ElvesPropertyScene')

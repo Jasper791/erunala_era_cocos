@@ -1,5 +1,5 @@
 import { _decorator, Component, ScrollView, Vec2 } from 'cc';
-import { SceneNavigator } from '../SceneNavigator';
+import { SceneNavigator } from '../sceneNavigator/SceneNavigator';
 import { Http } from './Http';
 const { ccclass, property } = _decorator;
 

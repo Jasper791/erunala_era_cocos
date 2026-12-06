@@ -3,7 +3,7 @@ import {
     Prefab, director, CCInteger,
 } from 'cc';
 import { EDITOR } from 'cc/env';
-import { SceneLoader } from '../../../script/common/SceneLoader';
+import { SceneLoader } from '../../../script/common/sceneNavigator/SceneLoader';
 import { PreLoadingManager } from '../pre-loading/PreLoadingManager';
 import { PreLoading } from '../pre-loading/PreLoading';
 const { ccclass, property, executeInEditMode } = _decorator;
