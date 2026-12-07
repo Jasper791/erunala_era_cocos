@@ -1,12 +1,22 @@
 import {
     _decorator, Component, Node, Sprite, Label, LabelOutline, Color, Button,
-    Prefab, director, CCInteger,
+    Prefab, director, CCInteger, Enum,
 } from 'cc';
 import { EDITOR } from 'cc/env';
-import { SceneLoader } from '../../../script/common/sceneNavigator/SceneLoader';
+import { SceneNavigatorManager } from '../../../script/common/sceneNavigator/SceneNavigatorManager';
 import { PreLoadingManager } from '../pre-loading/PreLoadingManager';
 import { PreLoading } from '../pre-loading/PreLoading';
 const { ccclass, property, executeInEditMode } = _decorator;
+
+/** 页签切换时使用的导航方式 */
+export enum TabNavMode {
+    /** 替换当前场景:不入栈(页签切换推荐) */
+    Replace = 0,
+    /** 回到根场景:清空导航栈,页签相当于一级页面 */
+    GoRoot = 1,
+    /** 入栈跳转:当前场景入栈,可 back 返回 */
+    Push = 2,
+}
 
 @ccclass('PageTabItem')
 export class PageTabItem {
@@ -23,6 +33,9 @@ export class PageTabs extends Component {
 
     @property({ type: [PageTabItem], tooltip: '页签列表(顺序与索引对应)' })
     tabs: PageTabItem[] = [];
+
+    @property({ type: Enum(TabNavMode), tooltip: '切换场景的导航方式:Replace 不入栈 / GoRoot 清空栈 / Push 入栈' })
+    navMode: TabNavMode = TabNavMode.Replace;
 
     @property({ type: Prefab, tooltip: 'Loading 预制体(根节点挂 PreLoading)。不填则由 PreLoadingManager 从 resources 加载' })
     loadingPrefab: Prefab = null;
@@ -91,7 +104,7 @@ export class PageTabs extends Component {
                 .filter((_, i) => i !== this._currentIndex)
                 .map(t => t.sceneName)
                 .filter(n => !!n);
-            SceneLoader.instance.preloadQueue(names);
+            SceneNavigatorManager.preload(names);
         }, 1);
     }
 
@@ -126,9 +139,24 @@ export class PageTabs extends Component {
         }
     }
 
+    /** 根据 navMode 调用 SceneNavigatorManager 对应的导航方法 */
+    private navigate(sceneName: string, loading: PreLoading | null): Promise<boolean> {
+        const opts = {
+            onProgress: (p: number) => loading?.setProgress(p),
+            // 预加载完后,等 Loading 进度条走满再切场景
+            beforeSwitch: () => loading ? this.waitProgressFull(loading) : Promise.resolve(),
+        };
+
+        switch (this.navMode) {
+            case TabNavMode.GoRoot: return SceneNavigatorManager.goRoot(sceneName, undefined, opts);
+            case TabNavMode.Push:   return SceneNavigatorManager.push(sceneName, undefined, undefined, opts);
+            case TabNavMode.Replace:
+            default:                return SceneNavigatorManager.replace(sceneName, undefined, opts);
+        }
+    }
+
     private async onTabClick(button: Button) {
-        const loader = SceneLoader.instance;
-        if (this._busy || loader.isSwitching) return;
+        if (this._busy || SceneNavigatorManager.isSwitching) return;
 
         const index = this.tabs.findIndex(t => t.node === button.node);
         if (index < 0 || index === this._currentIndex) return;
@@ -145,7 +173,7 @@ export class PageTabs extends Component {
 
         try {
             // 已缓存的场景加载很快,不弹 Loading,避免闪一下
-            if (!loader.isPreloaded(sceneName)) {
+            if (!SceneNavigatorManager.isPreloaded(sceneName)) {
                 try {
                     loading = await manager.show(this.loadingMessage);
                 } catch (e) {
@@ -153,13 +181,7 @@ export class PageTabs extends Component {
                 }
             }
 
-            const ok = await loader.load(
-                sceneName,
-                (p) => loading?.setProgress(p),
-                // 预加载完后,等 Loading 进度条走满再切场景
-                () => loading ? this.waitProgressFull(loading) : Promise.resolve(),
-            );
-
+            const ok = await this.navigate(sceneName, loading);
             if (!ok) console.warn(`[PageTabs] 跳转失败: ${sceneName}`);
         } finally {
             this._busy = false;
