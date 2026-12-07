@@ -35,10 +35,13 @@
     "_components": [
       {
         "__id__": 48
+      },
+      {
+        "__id__": 50
       }
     ],
     "_prefab": {
-      "__id__": 50
+      "__id__": 52
     },
     "_lpos": {
       "__type__": "cc.Vec3",
@@ -345,7 +348,7 @@
       "a": 255
     },
     "_spriteFrame": {
-      "__uuid__": "57520716-48c8-4a19-8acf-41c9f8777fb0@f9941",
+      "__uuid__": "2d68b01d-5fc2-45b9-8c72-2ef837b73143@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_type": 0,
@@ -442,7 +445,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Sprite",
+    "_name": "start",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -504,7 +507,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 40,
+      "width": 22,
       "height": 22
     },
     "_anchorPoint": {
@@ -541,7 +544,7 @@
       "a": 255
     },
     "_spriteFrame": {
-      "__uuid__": "57520716-48c8-4a19-8acf-41c9f8777fb0@f9941",
+      "__uuid__": "a7587b87-dc21-45b8-9db2-1540e781a1c9@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_type": 0,
@@ -899,7 +902,7 @@
       "a": 255
     },
     "_spriteFrame": {
-      "__uuid__": "57520716-48c8-4a19-8acf-41c9f8777fb0@f9941",
+      "__uuid__": "bf6faf18-4a3b-43bc-b5d7-83fe1aa98253@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_type": 0,
@@ -1125,6 +1128,35 @@
     "fileId": "3c7DQ5hyVMNrYQnsvGsg2L"
   },
   {
+    "__type__": "dc78btunj1N4qvrQJEkl2Li",
+    "_name": "",
+    "_objFlags": 0,
+    "__editorExtras__": {},
+    "node": {
+      "__id__": 1
+    },
+    "_enabled": true,
+    "__prefab": {
+      "__id__": 51
+    },
+    "bg": null,
+    "equipmentIcon": null,
+    "startsWrap": null,
+    "startTemplate": null,
+    "checkedTag": null,
+    "levelBgFrames": [
+      null,
+      null,
+      null
+    ],
+    "checkable": false,
+    "_id": ""
+  },
+  {
+    "__type__": "cc.CompPrefabInfo",
+    "fileId": "3awIWr8BtGJbSuXSkNuQXi"
+  },
+  {
     "__type__": "cc.PrefabInfo",
     "root": {
       "__id__": 1
@@ -1133,6 +1165,7 @@
       "__id__": 0
     },
     "fileId": "92pD6iFHxPbJ3TxdKeWy57",
+    "instance": null,
     "targetOverrides": null
   }
 ]
