@@ -1148,7 +1148,7 @@
     "_prefab": null,
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 427.764,
+      "x": 626,
       "y": -1.1368683772161603e-13,
       "z": 0
     },
@@ -1533,7 +1533,7 @@
     "propertyPath": [
       "_lockFlags"
     ],
-    "value": 45
+    "value": 40
   },
   {
     "__type__": "cc.TargetInfo",
@@ -1549,7 +1549,7 @@
     "propertyPath": [
       "_bottom"
     ],
-    "value": 120
+    "value": 110
   },
   {
     "__type__": "CCPropertyOverrideInfo",
@@ -1562,7 +1562,7 @@
     "value": {
       "__type__": "cc.Size",
       "width": 1080,
-      "height": 1120.0000000000002
+      "height": 1129.9999999999998
     }
   },
   {
@@ -1582,7 +1582,7 @@
     "value": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": -280,
+      "y": -285,
       "z": 0
     }
   },
@@ -1603,7 +1603,7 @@
     "value": {
       "__type__": "cc.Size",
       "width": 1080,
-      "height": 1120.0000000000002
+      "height": 1129.9999999999998
     }
   },
   {
@@ -1623,7 +1623,7 @@
     "value": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": 560.0000000000001,
+      "y": 564.9999999999999,
       "z": 0
     }
   },
