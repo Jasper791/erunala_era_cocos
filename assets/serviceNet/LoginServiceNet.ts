@@ -35,6 +35,8 @@ let pendingRegisterResolver: PendingLoginResolver = null;
 let pendingLogoutResolver: PendingLoginResolver = null;
 let registered: boolean = false;
 
+let _tokenLoginAttempted: boolean = false;
+
 export default class LoginServiceNet extends ServiceNetBasic {
 
   private static registerHandlers(): void {
@@ -118,10 +120,19 @@ export default class LoginServiceNet extends ServiceNetBasic {
     pendingLoginResolver = null;
   }
 
-  private static sendLogin(data: LoginVerifyProto): Promise<LoginResult> {
+  private static async sendLogin(data: LoginVerifyProto): Promise<LoginResult> {
+    if (pendingLoginResolver) {
+      LogUtils.warn("已有登录请求在处理中，等待其完成后再发新的");
+      await new Promise<void>((r) => {
+        const check = setInterval(() => {
+          if (!pendingLoginResolver) { clearInterval(check); r(); }
+        }, 50);
+        setTimeout(() => { clearInterval(check); r(); }, 10000);
+      });
+    }
     return new Promise<LoginResult>((resolve) => {
       if (pendingLoginResolver) {
-        resolve({ success: false, msg: "登录请求处理中，请稍后重试" });
+        resolve({ success: false, msg: "登录请求冲突，请稍后重试" });
         return;
       }
       pendingLoginResolver = resolve;
@@ -132,7 +143,6 @@ export default class LoginServiceNet extends ServiceNetBasic {
         encodeLoginVerifyProto,
         "登录"
       );
-      // 未连接时消息不会发出，立即返回失败，避免登录 Promise 永久挂起
       if (!sent) {
         pendingLoginResolver = null;
         resolve({ success: false, networkError: true, msg: "网络未连接，登录请求发送失败，请稍后重试" });
@@ -145,6 +155,7 @@ export default class LoginServiceNet extends ServiceNetBasic {
     if (!UserTokenManager.hasToken) {
       return { success: false, msg: "无本地 token" };
     }
+    _tokenLoginAttempted = true;
     LogUtils.log("尝试用本地 token 自动登录 address=", UserTokenManager.address);
     const result = await LoginServiceNet.sendLogin({
       token: UserTokenManager.token,
@@ -213,10 +224,9 @@ export default class LoginServiceNet extends ServiceNetBasic {
   static async Login(): Promise<LoginResult> {
     LoginServiceNet.registerHandlers();
 
-    if (UserTokenManager.hasToken) {
+    if (UserTokenManager.hasToken && !_tokenLoginAttempted) {
       const tokenResult = await LoginServiceNet.LoginWithToken();
       if (tokenResult.success) return tokenResult;
-      // 网络未连接时不再回退去唤起钱包
       if (tokenResult.networkError) return tokenResult;
       LogUtils.log("token 自动登录失败，回退到钱包签名:", tokenResult.msg);
     }

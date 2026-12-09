@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Prefab } from "cc";
+﻿import { _decorator, Component, Node, Prefab } from "cc";
 import { util } from "../../common/util/Util";
 import MiningServiceNet from "../../serviceNet/MiningServiceNet";
 import LogUtils from "../../common/util/LogUtils";

@@ -1,4 +1,4 @@
-import { _decorator, Component } from 'cc';
+﻿import { _decorator, Component } from 'cc';
 import { PreLoadingManager } from '../../resources/prefab-resource/pre-loading/PreLoadingManager';
 import { util } from '../../common/util/Util';
 

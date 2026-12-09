@@ -21,7 +21,6 @@ export default class ArmsServiceNet extends ServiceNetBasic {
     ArmsServiceNet.registered = true;
     HandleMgr.addHandler(CmdDataModel.ArmsCmd, ArmsCmd.QueryArmsAll, (data: Uint8Array) => {
       const list = ResponseHelper.parseList(data, "Arms.queryArmsAll");
-      LogUtils.log("[ArmsServiceNet] queryArmsAll 返回 list.length=", list ? list.length : 0, list);
       if (list) {
         ArmsServiceNet.armsList = list;
         ArmsServiceNet.applyArmsList(list);
@@ -71,10 +70,8 @@ export default class ArmsServiceNet extends ServiceNetBasic {
         isShiny: a.isShiny ?? undefined,
         isFirstEdition: a.isFirstEdition ?? undefined,
       };
-      LogUtils.log("[ArmsServiceNet] applyArmsList item:", { rawId: a.id, armsId: a.armsId, armsType, finalId: id, lv: a.lv, name: a.name });
       config.userData.addNewEquipment(id, a.lv ?? 1, a.name, extra);
     });
-    LogUtils.log("[ArmsServiceNet] applyArmsList 完成, equipments.length=", config.userData.equipments.length);
     stockConfig();
   }
 

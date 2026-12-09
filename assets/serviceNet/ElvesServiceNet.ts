@@ -31,7 +31,6 @@ export default class ElvesServiceNet extends ServiceNetBasic {
       (data: Uint8Array) => {
         try {
           const res = decodeResponseProto(data)
-          LogUtils.log("ElvesServiceNet.QueryElvesAll response:", res)
           if (res.success) {
             const page = typeof res.data === "string" ? JSON.parse(res.data) : res.data
             ElvesServiceNet.applyElvesPage(page)
@@ -69,7 +68,6 @@ export default class ElvesServiceNet extends ServiceNetBasic {
     const config = getConfig()
     // 服务端 QueryElvesAll 直接返回精灵数组（非分页对象），需兼容两种形态
     const list: any[] = Array.isArray(page) ? page : (page?.elvesProtoList || page?.list || [])
-    LogUtils.log("[ElvesServiceNet] applyElvesPage 收到条数:", list.length, "page类型:", Array.isArray(page) ? "array" : typeof page)
     config.userData.elves.length = 0
     config.userData.elvesQueue.length = 0
     list.forEach((e) => {
@@ -122,7 +120,6 @@ export default class ElvesServiceNet extends ServiceNetBasic {
         clo: (i % 3) + 1,
       })
     }
-    LogUtils.log("[ElvesServiceNet] applyElvesPage 处理完成: elves.length=", config.userData.elves.length, "elvesQueue.length=", config.userData.elvesQueue.length)
     stockConfig()
   }
 

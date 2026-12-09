@@ -1,4 +1,4 @@
-import {Sprite , SpriteFrame , _decorator, Component, find, Node, NodeEventType , sp, Prefab , Animation , Label,AudioSource} from 'cc';
+﻿import {Sprite , SpriteFrame , _decorator, Component, find, Node, NodeEventType , sp, Prefab , Animation , Label,AudioSource} from 'cc';
 import {CharacterCreateData} from "../../common/game/character/CharacterCreateData";
 import {util} from "../../common/util/Util";
 import {CharacterComponent} from "../../resources/prefab-resource/CharacterComponent";

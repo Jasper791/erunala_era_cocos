@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Sprite, SpriteFrame, instantiate, EventTouch, Label } from 'cc';
+import { _decorator, Component, Node, Sprite, SpriteFrame, instantiate, EventTouch } from 'cc';
 const { ccclass, property } = _decorator;
 
 export interface EquipmentData {
@@ -8,8 +8,6 @@ export interface EquipmentData {
     stars?: number;              // 星级
     checkable?: boolean;         // 是否可勾选（配置）
     checked?: boolean;           // 当前是否已勾选
-    stock?: number;              // 库存数量
-    showStock?: boolean;         // 是否显示库存数量（配置）
 }
 
 @ccclass('EquipmentItem')
@@ -19,9 +17,6 @@ export class EquipmentItem extends Component {
 
     @property({ type: Sprite, tooltip: '装备图标 (equiment-icon)' })
     equipmentIcon: Sprite = null!;
-
-    @property({ type: Node, tooltip: '库存数量节点 (stock-num)，节点上需要挂 Label 组件' })
-    stockNum: Node = null!;
 
     @property({ type: Node, tooltip: '星星容器 (starts-wrap)' })
     startsWrap: Node = null!;
@@ -41,21 +36,15 @@ export class EquipmentItem extends Component {
     @property({ tooltip: '是否可勾选（默认配置，setData 传入 checkable 可覆盖）' })
     checkable = true;
 
-    @property({ tooltip: '是否显示库存数量（默认配置，setData 传入 showStock 可覆盖）' })
-    showStock = true;
-
     private _data: EquipmentData | null = null;
     private _level = 1;
-    private _stock = 0;
     private _checked = false;
     private _starNodes: Node[] = [];
-    private _stockLabel: Label | null = null;
     private _onClick: ((item: EquipmentItem) => void) | null = null;
     private _onCheckedChange: ((item: EquipmentItem, checked: boolean) => void) | null = null;
 
     get data() { return this._data; }
     get level() { return this._level; }
-    get stock() { return this._stock; }
     get checked() { return this._checked; }
 
     onLoad() {
@@ -63,12 +52,8 @@ export class EquipmentItem extends Component {
         if (this.startTemplate) {
             this.startTemplate.active = false;
         }
-        if (this.stockNum) {
-            this._stockLabel = this.stockNum.getComponent(Label);
-        }
         this.node.on(Node.EventType.TOUCH_END, this.onTouchEnd, this);
         this.refreshChecked();
-        this.refreshStock();
     }
 
     onDestroy() {
@@ -82,15 +67,11 @@ export class EquipmentItem extends Component {
         if (data.checkable !== undefined) {
             this.checkable = data.checkable;
         }
-        if (data.showStock !== undefined) {
-            this.showStock = data.showStock;
-        }
         if (data.icon !== undefined && this.equipmentIcon) {
             this.equipmentIcon.spriteFrame = data.icon;
         }
         this.setLevel(data.level ?? 1);
         this.setStars(data.stars ?? 0);
-        this.setStock(data.stock ?? 0);
         this.setChecked(data.checked ?? false);
     }
 
@@ -105,18 +86,6 @@ export class EquipmentItem extends Component {
         if (frame) {
             this.bg.spriteFrame = frame;
         }
-    }
-
-    /** 设置库存数量并刷新显示 */
-    setStock(stock: number) {
-        this._stock = stock;
-        this.refreshStock();
-    }
-
-    /** 单独修改"是否显示库存数量"配置 */
-    setShowStock(show: boolean) {
-        this.showStock = show;
-        this.refreshStock();
     }
 
     /** 单独修改"是否可勾选"配置 */
@@ -175,20 +144,6 @@ export class EquipmentItem extends Component {
     private refreshChecked() {
         if (this.checkedTag) {
             this.checkedTag.active = this.checkable && this._checked;
-        }
-    }
-
-    private refreshStock() {
-        if (!this.stockNum) return;
-
-        this.stockNum.active = this.showStock;
-        if (this.showStock) {
-            if (!this._stockLabel) {
-                this._stockLabel = this.stockNum.getComponent(Label);
-            }
-            if (this._stockLabel) {
-                this._stockLabel.string = String(this._stock);
-            }
         }
     }
 

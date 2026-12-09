@@ -1,4 +1,4 @@
-import { _decorator, Component, Label, Node, resources, Sprite, SpriteFrame } from 'cc';
+﻿import { _decorator, Component, Label, Node, resources, Sprite, SpriteFrame } from 'cc';
 import { CharacterEnum } from '../../common/game/character/CharacterEnum';
 import { util } from '../../common/util/Util';
 import { EquipmentEnum } from '../../common/game/equipment/EquipmentEnum';

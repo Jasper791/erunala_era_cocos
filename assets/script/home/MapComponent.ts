@@ -1,4 +1,4 @@
-import { _decorator, Asset, AssetManager, AudioClip, AudioSource, Component, director, EventTouch, find, Node, Prefab, resources } from 'cc';
+import { _decorator, Asset, AssetManager, AudioClip, AudioSource, Component, director, EventTouch, find, Node, Prefab, resources, tween, Vec3 } from 'cc';
 import { util } from '../../common/util/Util';
 import { getConfig } from '../../common/Config';
 const { ccclass, property } = _decorator;
@@ -69,9 +69,25 @@ export class MapComponent extends Component {
         await util.scene.go("BlindBox")
     }
 
-    // 打开竞技场
-    public async OpenBattleMap() {
-        await util.scene.go("Challenge")
+    // 打开竞技场（弹出 BattleMap 对话框，而不是直接跳场景）
+    public OpenBattleMap() {
+        const battleMap = this.node.parent?.getChildByName("BattleMap");
+        if (!battleMap) {
+            const fallback = find("Canvas/BattleMap");
+            if (fallback) {
+                this._showBattleMap(fallback);
+            } else {
+                util.message.showUpMessage(find("Canvas"), "竞技场组件未找到");
+            }
+            return;
+        }
+        this._showBattleMap(battleMap);
+    }
+
+    private _showBattleMap(battleMap: Node) {
+        battleMap.setScale(0, 0, 1);
+        battleMap.active = true;
+        tween(battleMap).to(0.25, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
     }
     
     // 打开融合

@@ -1,4 +1,4 @@
-import { _decorator, Component, find, Prefab, Label } from 'cc';
+﻿import { _decorator, Component, find, Prefab, Label } from 'cc';
 import { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
 import { ElvesComponent } from '../../resources/prefab-resource/ElvesComponent';
 import { ElvesEnum } from '../../common/game/elves/ElvesEnum';

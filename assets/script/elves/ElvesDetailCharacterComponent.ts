@@ -1,4 +1,4 @@
-import {Sprite , SpriteFrame , _decorator, Component, find, Node, Prefab , Label, AudioSource, dragonBones} from 'cc';
+﻿import {Sprite , SpriteFrame , _decorator, Component, find, Node, Prefab , Label, AudioSource, dragonBones} from 'cc';
 import {ElvesCreateData} from "../../common/game/elves/ElvesCreateData";
 import {util} from "../../common/util/Util";
 import {ElvesComponent} from "../../resources/prefab-resource/ElvesComponent";

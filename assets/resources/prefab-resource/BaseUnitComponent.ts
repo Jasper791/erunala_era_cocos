@@ -1,4 +1,4 @@
-import { _decorator, Animation, Asset, AudioClip, AudioSource, Component, dragonBones, error, Label, Node, resources, sp, Sprite, SpriteFrame } from 'cc';
+﻿import { _decorator, Animation, Asset, AudioClip, AudioSource, Component, dragonBones, error, Label, Node, resources, sp, Sprite, SpriteFrame } from 'cc';
 import type { FightMapComponent } from '../../script/fight/FightComponent';
 import { BottomAttackPosition, BottomPosition, TopAttackPosition, TopPosition } from '../../script/fight/FightPosition';
 import { UnitState } from '../../common/game/UnitState';
@@ -105,25 +105,6 @@ export abstract class BaseUnitComponent extends Component {
         // 等级
         stateNode.getChildByName("Level").getComponent(Label).string =
             "Lv: " + unitCreateData.lv
-        // 加载阵营图标
-        await new Promise((res) => {
-            resources.loadDir(
-                "ui-resource/camp/" ,
-                (err , dir) => {
-                    res(null)
-                    if (err) return error(err)
-                    dir.forEach(v => {
-                        let name = unitCreateData.extra.camp && unitCreateData.extra.camp.split(" ")[1]
-                        name = name || unitMateData.camp.split(" ")[1]
-                        if (name !== CampEnum.ORDINARY.split(" ")[1]) {
-                            stateNode.getChildByName("Camp").setScale(0.8 , 0.8 , 1.0)
-                        }
-                        if (v.name === name && v instanceof SpriteFrame)
-                            stateNode.getChildByName("Camp").getComponent(Sprite).spriteFrame = v
-                    })
-                }
-            )
-        })
         // 方位
         this.$direction = unitCreateData.direction
         // 缩放程度
@@ -136,9 +117,9 @@ export abstract class BaseUnitComponent extends Component {
         if (unitCreateData.isBoss) {
             stateNode.getChildByName("IsBoss").active = true
             this.node.setScale(
-                this.node.scale.x * 1.2 ,
-                this.node.scale.y * 1.2 ,
-                this.node.scale.z * 1.2 ,
+                this.node.scale.x * 1.2,
+                this.node.scale.y * 1.2,
+                this.node.scale.z * 1.2,
             )
         }
         // 初始化状态
@@ -153,11 +134,23 @@ export abstract class BaseUnitComponent extends Component {
                 this.node.position.z,
             )
         }
-        // 初始化音乐
-        await this.initMusic()
 
-        // 初始化动画
-        await this.initAnimation(unitCreateData)
+        const campPromise = util.resource.loadDirResource("ui-resource/camp/", SpriteFrame).then(dir => {
+            if (!dir) return
+            let name = unitCreateData.extra?.camp && unitCreateData.extra.camp.split(" ")[1]
+            name = name || unitMateData.camp.split(" ")[1]
+            const campNode = stateNode.getChildByName("Camp")
+            if (name !== CampEnum.ORDINARY.split(" ")[1]) {
+                campNode.setScale(0.8, 0.8, 1.0)
+            }
+            const frame = dir.find(v => v.name === name && v instanceof SpriteFrame)
+            if (frame) campNode.getComponent(Sprite).spriteFrame = frame
+        })
+
+        const musicPromise = this.initMusic()
+        const animPromise = this.initAnimation(unitCreateData)
+
+        await Promise.all([campPromise, musicPromise, animPromise])
 
         // 首次更新ui
         this.updateUi()
@@ -778,7 +771,7 @@ export abstract class BaseUnitComponent extends Component {
             this.$availableAnimations =
                 (JSON.parse(armatureDisplay.dragonAsset?.dragonBonesJson!).armature[0].animation || [])
                     .map((a: any) => a?.name).filter(Boolean)
-            this.playCharacterAnimation(this.restAnimation)
+            setTimeout(() => this.playCharacterAnimation(this.restAnimation), Math.random() * 60)
         }
         // 如果是Spine
         else if (animationType === "Spine") {
@@ -793,7 +786,7 @@ export abstract class BaseUnitComponent extends Component {
             this.$availableAnimations =
                 ((skeleton.skeletonData?.getRuntimeData() as any)?.animations || [])
                     .map((a: any) => a?.name).filter(Boolean)
-            this.playCharacterAnimation(this.restAnimation)
+            setTimeout(() => this.playCharacterAnimation(this.restAnimation), Math.random() * 60)
         }
         return this.updateUi()
     }
@@ -816,34 +809,25 @@ export abstract class BaseUnitComponent extends Component {
     // 初始化音乐
     private async initMusic() {
         const config = getConfig()
-        const self = this
-        const audioSource = self.getComponent(AudioSource)
-        const promiseQueue: Promise<any>[] = []
-        promiseQueue.push(new Promise(res => {
-            resources.load(this.resourceDir + "/" + this.state.id + "/music/skill" , AudioClip , (err , clip) => {
-                if (err) res(err)
-                self.playSkillMusic = function() {
-                    if(!clip) return
-                    audioSource.clip = clip
-                    audioSource.volume = config.volume * config.volumeDetail.character
-                    audioSource.play()
-                }
-                res(null)
-            })
-        }))
-        promiseQueue.push(new Promise(res => {
-            resources.load(this.resourceDir + "/" + this.state.id + "/music/attack" , AudioClip , (err , clip) => {
-                if (err) res(err)
-                self.playAttackMusic = function() {
-                    if(!clip) return
-                    audioSource.clip = clip
-                    audioSource.volume = config.volume * config.volumeDetail.character
-                    audioSource.play()
-                }
-                res(null)
-            })
-        }))
-        return Promise.all(promiseQueue)
+        const audioSource = this.getComponent(AudioSource)
+        const skillClip = await util.resource.loadResource<AudioClip>(
+            this.resourceDir + "/" + this.state.id + "/music/skill", AudioClip)
+        if (skillClip) {
+            this.playSkillMusic = () => {
+                audioSource.clip = skillClip
+                audioSource.volume = config.volume * config.volumeDetail.character
+                audioSource.play()
+            }
+        }
+        const attackClip = await util.resource.loadResource<AudioClip>(
+            this.resourceDir + "/" + this.state.id + "/music/attack", AudioClip)
+        if (attackClip) {
+            this.playAttackMusic = () => {
+                audioSource.clip = attackClip
+                audioSource.volume = config.volume * config.volumeDetail.character
+                audioSource.play()
+            }
+        }
     }
 
 }

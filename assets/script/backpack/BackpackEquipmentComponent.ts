@@ -1,4 +1,4 @@
-import {find , Prefab , _decorator, Component, Node , Label} from 'cc';
+﻿import {find , Prefab , _decorator, Component, Node , Label} from 'cc';
 import {getConfig, stockConfig, syncResourceToServer} from "../../common/Config";
 import {util} from "../../common/util/Util";
 import {EquipmentAvatarComponent} from "../../resources/prefab-resource/EquipmentAvatarComponent";

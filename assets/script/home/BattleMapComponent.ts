@@ -1,4 +1,4 @@
-import { _decorator, Component, director, find, Label, Node } from 'cc';
+import { _decorator, Component, director, find, Label, Node, tween, Vec3 } from 'cc';
 import { CharacterComponent } from '../../resources/prefab-resource/CharacterComponent';
 import { util } from '../../common/util/Util';
 import { getConfig } from '../../common/Config';
@@ -15,12 +15,7 @@ export class BattleMapComponent extends Component {
 
     update(deltaTime: number) {
         const config = getConfig()
-        if (this.node.scale.x < 1)
-            this.node.setScale(
-                this.node.scale.x + 0.1 ,
-                this.node.scale.y + 0.1 ,
-                this.node.scale.z ,
-            )
+        if (!this.node.active) return
         const gapTime = Date.now() - config.userData.challengeTime.goldMap
         if (gapTime >= 12 * 60 * 60 * 1000) {
             this.timeShowNode.getComponent(Label).string = ""
@@ -38,8 +33,10 @@ export class BattleMapComponent extends Component {
     }
 
     public closeGoldMap() {
-        this.node.setScale( 0 , 0 , this.node.scale.z )
-        this.node.active = false
+        tween(this.node)
+            .to(0.2, { scale: new Vec3(0, 0, 1) }, { easing: 'backIn' })
+            .call(() => { this.node.active = false; this.node.setScale(1, 1, 1); })
+            .start()
     }
 
     // 开始战斗

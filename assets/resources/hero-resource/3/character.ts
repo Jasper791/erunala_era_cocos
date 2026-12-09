@@ -73,10 +73,15 @@ export class Character extends CharacterMateState {
 
     getSkillBehavior(): (self: CharacterComponent, fightMap: FightMapComponent) => Promise<any> {
         return async (self: CharacterComponent, fightMap: FightMapComponent) => {
-            // 播放音乐
+            let enemyQueue = [...self.getEnemyQueue(fightMap.allLiveCharacterQueue)]
+            enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
+            const enemy = enemyQueue[0]
+            if (!enemy) return
+            const returnFunction =
+                await self.moveCharacterToEnemyCoordinate(enemy.coordinate.row , enemy.coordinate.clo)
             self.playSkillMusic()
-            // 播放攻击动画
             await self.playCharacterAnimation("skill" , 1)
+            await returnFunction()
         }
     }
 

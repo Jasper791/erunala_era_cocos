@@ -87,17 +87,20 @@ export class LoginUiComponent extends Component {
 
         if (UserTokenManager.hasToken) {
             LogUtils.log("检测到本地 token，尝试自动登录...");
-            const result = await LoginServiceNet.LoginWithToken();
-            if (result.success) {
-                LogUtils.log("自动登录成功", result);
-                this.onLoginSuccess(result.resource);
-            } else if (result.networkError) {
-                LogUtils.error("自动登录失败，网络未连接:", result.msg);
-                util.message.showUpMessage(find("Canvas"), result.msg || "网络未连接，请稍后重试");
-            } else {
-                LogUtils.log("自动登录失败，等待用户重新连接钱包:", result.msg);
-                // token 失效，停留在 login 场景，提示用户重新连接钱包签名
-                util.message.showUpMessage(find("Canvas"), "登录已过期，请重新连接钱包");
+            this._loggingIn = true;
+            try {
+                const result = await LoginServiceNet.LoginWithToken();
+                if (result.success) {
+                    LogUtils.log("自动登录成功", result);
+                    this.onLoginSuccess(result.resource);
+                } else if (result.networkError) {
+                    LogUtils.error("自动登录失败，网络未连接:", result.msg);
+                    util.message.showUpMessage(find("Canvas"), result.msg || "网络未连接，请稍后重试");
+                } else {
+                    LogUtils.log("自动登录失败，等待用户重新连接钱包:", result.msg);
+                }
+            } finally {
+                this._loggingIn = false;
             }
         }
     }

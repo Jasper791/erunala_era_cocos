@@ -1,4 +1,4 @@
-import { _decorator } from 'cc';
+﻿import { _decorator } from 'cc';
 import { CharacterEnum } from '../../common/game/character/CharacterEnum';
 import { CharacterState } from '../../common/game/character/CharacterState';
 import { UnitMateState } from '../../common/game/UnitMateState';

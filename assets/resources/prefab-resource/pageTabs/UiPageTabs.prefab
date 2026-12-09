@@ -62,7 +62,7 @@
       }
     ],
     "_prefab": {
-      "__id__": 175
+      "__id__": 176
     },
     "_lpos": {
       "__type__": "cc.Vec3",
@@ -627,7 +627,7 @@
         "__id__": 31
       }
     ],
-    "_active": false,
+    "_active": true,
     "_components": [
       {
         "__id__": 39
@@ -1178,7 +1178,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -300.1,
+      "x": -170.10000000000002,
       "y": 0,
       "z": 0
     },
@@ -1439,9 +1439,9 @@
     "_dstBlendFactor": 4,
     "_color": {
       "__type__": "cc.Color",
-      "r": 36,
-      "g": 38,
-      "b": 49,
+      "r": 60,
+      "g": 60,
+      "b": 60,
       "a": 255
     },
     "_string": "精灵",
@@ -1696,7 +1696,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -110.10000000000002,
+      "x": -10.100000000000023,
       "y": -2.5119999999999365,
       "z": 0
     },
@@ -1957,9 +1957,9 @@
     "_dstBlendFactor": 4,
     "_color": {
       "__type__": "cc.Color",
-      "r": 36,
-      "g": 38,
-      "b": 49,
+      "r": 60,
+      "g": 60,
+      "b": 60,
       "a": 255
     },
     "_string": "关卡",
@@ -2216,7 +2216,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 79.89999999999998,
+      "x": 149.89999999999998,
       "y": 0,
       "z": 0
     },
@@ -2477,9 +2477,9 @@
     "_dstBlendFactor": 4,
     "_color": {
       "__type__": "cc.Color",
-      "r": 36,
-      "g": 38,
-      "b": 49,
+      "r": 60,
+      "g": 60,
+      "b": 60,
       "a": 255
     },
     "_string": "背包",
@@ -2734,7 +2734,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 269.9,
+      "x": 309.9,
       "y": -2.0190000000000055,
       "z": 0
     },
@@ -2995,9 +2995,9 @@
     "_dstBlendFactor": 4,
     "_color": {
       "__type__": "cc.Color",
-      "r": 36,
-      "g": 38,
-      "b": 49,
+      "r": 60,
+      "g": 60,
+      "b": 60,
       "a": 255
     },
     "_string": "竞技",
@@ -3254,7 +3254,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 459.9,
+      "x": 469.9,
       "y": 0,
       "z": 0
     },
@@ -3515,9 +3515,9 @@
     "_dstBlendFactor": 4,
     "_color": {
       "__type__": "cc.Color",
-      "r": 36,
-      "g": 38,
-      "b": 49,
+      "r": 60,
+      "g": 60,
+      "b": 60,
       "a": 255
     },
     "_string": "资产",
@@ -3890,7 +3890,7 @@
     "_paddingRight": 0,
     "_paddingTop": 0,
     "_paddingBottom": 0,
-    "_spacingX": 90,
+    "_spacingX": 60,
     "_spacingY": 0,
     "_verticalDirection": 1,
     "_horizontalDirection": 0,
@@ -3934,8 +3934,12 @@
       },
       {
         "__id__": 174
+      },
+      {
+        "__id__": 175
       }
     ],
+    "navMode": 0,
     "loadingPrefab": null,
     "loadingMessage": "加载中...",
     "activeColor": {
@@ -3970,9 +3974,16 @@
   {
     "__type__": "PageTabItem",
     "node": {
-      "__id__": 47
+      "__id__": 24
     },
     "sceneName": "Hero"
+  },
+  {
+    "__type__": "PageTabItem",
+    "node": {
+      "__id__": 47
+    },
+    "sceneName": "Elves"
   },
   {
     "__type__": "PageTabItem",

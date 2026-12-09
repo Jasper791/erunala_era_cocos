@@ -35,7 +35,6 @@ export default class HeroServiceNet extends ServiceNetBasic {
       (data: Uint8Array) => {
         try {
           const res = decodeResponseProto(data)
-          LogUtils.log("HeroServiceNet.QueryHeroAll response:", res)
           if (res.success) {
             const page = typeof res.data === "string" ? JSON.parse(res.data) : res.data
             HeroServiceNet.applyHeroPage(page)

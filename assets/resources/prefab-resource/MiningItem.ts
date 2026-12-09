@@ -1,4 +1,4 @@
-import { _decorator, Component, Label, Node, Sprite, Button } from "cc";
+﻿import { _decorator, Component, Label, Node, Sprite, Button } from "cc";
 const { ccclass, property } = _decorator;
 
 export interface MiningItemData {

@@ -2,7 +2,7 @@
   "ver": "1.0.27",
   "importer": "image",
   "imported": true,
-  "uuid": "1b00f0e4-65e0-4fc5-aa79-a11b32dbd471",
+  "uuid": "892a2943-fb71-478e-a413-75e33fbf5d1c",
   "files": [
     ".json",
     ".png"
@@ -10,7 +10,7 @@
   "subMetas": {
     "6c48a": {
       "importer": "texture",
-      "uuid": "1b00f0e4-65e0-4fc5-aa79-a11b32dbd471@6c48a",
+      "uuid": "892a2943-fb71-478e-a413-75e33fbf5d1c@6c48a",
       "displayName": "attack",
       "id": "6c48a",
       "name": "texture",
@@ -22,7 +22,7 @@
         "mipfilter": "none",
         "anisotropy": 0,
         "isUuid": true,
-        "imageUuidOrDatabaseUri": "1b00f0e4-65e0-4fc5-aa79-a11b32dbd471",
+        "imageUuidOrDatabaseUri": "892a2943-fb71-478e-a413-75e33fbf5d1c",
         "visible": false
       },
       "ver": "1.0.22",
@@ -34,7 +34,7 @@
     },
     "f9941": {
       "importer": "sprite-frame",
-      "uuid": "1b00f0e4-65e0-4fc5-aa79-a11b32dbd471@f9941",
+      "uuid": "892a2943-fb71-478e-a413-75e33fbf5d1c@f9941",
       "displayName": "attack",
       "id": "f9941",
       "name": "spriteFrame",
@@ -114,7 +114,7 @@
           ]
         },
         "isUuid": true,
-        "imageUuidOrDatabaseUri": "1b00f0e4-65e0-4fc5-aa79-a11b32dbd471@6c48a",
+        "imageUuidOrDatabaseUri": "892a2943-fb71-478e-a413-75e33fbf5d1c@6c48a",
         "atlasUuid": ""
       },
       "ver": "1.0.12",
@@ -129,6 +129,6 @@
     "fixAlphaTransparencyArtifacts": true,
     "hasAlpha": true,
     "type": "sprite-frame",
-    "redirect": "1b00f0e4-65e0-4fc5-aa79-a11b32dbd471@6c48a"
+    "redirect": "892a2943-fb71-478e-a413-75e33fbf5d1c@6c48a"
   }
 }

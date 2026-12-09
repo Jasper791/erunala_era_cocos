@@ -1,4 +1,4 @@
-import { _decorator, Component, director, find, Node } from 'cc';
+﻿import { _decorator, Component, director, find, Node } from 'cc';
 import { util } from '../../common/util/Util';
 const { ccclass, property } = _decorator;
 

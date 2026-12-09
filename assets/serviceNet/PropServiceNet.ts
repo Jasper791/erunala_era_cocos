@@ -20,7 +20,6 @@ export default class PropServiceNet extends ServiceNetBasic {
     PropServiceNet.registered = true;
     HandleMgr.addHandler(CmdDataModel.PropCmd, PropCmd.QueryPropAll, (data: Uint8Array) => {
       const list = ResponseHelper.parseList(data, "Prop.queryPropAll");
-      LogUtils.log("[PropServiceNet] queryPropAll 返回 list.length=", list ? list.length : 0, list);
       if (list) {
         PropServiceNet.propList = list;
         PropServiceNet.applyPropList(list);
@@ -53,12 +52,10 @@ export default class PropServiceNet extends ServiceNetBasic {
     list.forEach((p) => {
       const num = Number(p?.amount ?? 0);
       const propId = p?.propId;
-      LogUtils.log("[PropServiceNet] applyPropList item:", { propId, amount: num, raw: p });
       if (!isFinite(num) || num <= 0) return;
       if (propId == null) return;
       config.userData.addNewItem(String(propId), num);
     });
-    LogUtils.log("[PropServiceNet] applyPropList 完成, backpack.length=", config.userData.backpack.length);
     stockConfig();
   }
 

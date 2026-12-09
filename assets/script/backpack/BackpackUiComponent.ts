@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, director, find } from "cc";
+﻿import { _decorator, Component, Node, director, find } from "cc";
 import { util } from "../../common/util/Util";
 import { PreLoadingManager } from "../../resources/prefab-resource/pre-loading/PreLoadingManager";
 import { BackpackEquipmentComponent } from "./BackpackEquipmentComponent";

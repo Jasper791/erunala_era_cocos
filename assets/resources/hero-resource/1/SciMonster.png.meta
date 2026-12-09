@@ -2,7 +2,7 @@
   "ver": "1.0.27",
   "importer": "image",
   "imported": true,
-  "uuid": "b6b0b240-7d9e-43f0-8211-76ebb2e6bc48",
+  "uuid": "14e478f8-f51a-4c3a-afeb-91d052ee5fce",
   "files": [
     ".json",
     ".png"
@@ -10,7 +10,7 @@
   "subMetas": {
     "6c48a": {
       "importer": "texture",
-      "uuid": "b6b0b240-7d9e-43f0-8211-76ebb2e6bc48@6c48a",
+      "uuid": "14e478f8-f51a-4c3a-afeb-91d052ee5fce@6c48a",
       "displayName": "SciMonster",
       "id": "6c48a",
       "name": "texture",
@@ -22,7 +22,7 @@
         "mipfilter": "none",
         "anisotropy": 0,
         "isUuid": true,
-        "imageUuidOrDatabaseUri": "b6b0b240-7d9e-43f0-8211-76ebb2e6bc48",
+        "imageUuidOrDatabaseUri": "14e478f8-f51a-4c3a-afeb-91d052ee5fce",
         "visible": false
       },
       "ver": "1.0.22",
@@ -37,6 +37,6 @@
     "fixAlphaTransparencyArtifacts": false,
     "hasAlpha": true,
     "type": "texture",
-    "redirect": "b6b0b240-7d9e-43f0-8211-76ebb2e6bc48@6c48a"
+    "redirect": "14e478f8-f51a-4c3a-afeb-91d052ee5fce@6c48a"
   }
 }

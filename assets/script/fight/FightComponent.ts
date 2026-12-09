@@ -49,18 +49,15 @@ export class FightMapComponent extends Component {
         await loading.show('战斗加载中...');
         let progress = 0.1;
         loading.setProgress(progress)
-        await this.createCharacterToMap([
-            ...common.leftCharacterQueue , ...common.rightCharacterQueue
-        ] , () => {
-            loading.setProgress(progress + 0.1)
-        })
-        progress = 0.4
-        loading.setProgress(progress)
-        await this.createElvesToMap([
-            ...common.leftElvesQueue , ...common.rightElvesQueue
-        ] , () => {
-            loading.setProgress(progress + 0.15)
-        })
+        const heroQueue = [ ...common.leftCharacterQueue , ...common.rightCharacterQueue ]
+        const elfQueue = [ ...common.leftElvesQueue , ...common.rightElvesQueue ]
+        let heroProgress = 0.1, elfProgress = 0.4
+        const onHeroStep = () => { heroProgress = Math.min(0.3, heroProgress + 0.2 / Math.max(heroQueue.length, 1)); loading.setProgress(heroProgress) }
+        const onElfStep = () => { elfProgress = Math.min(0.55, elfProgress + 0.15 / Math.max(elfQueue.length, 1)); loading.setProgress(elfProgress) }
+        await Promise.all([
+            this.createCharacterToMap(heroQueue, onHeroStep),
+            this.createElvesToMap(elfQueue, onElfStep),
+        ])
         loading.setProgress(0.8)
         await this.setFightScene()
         loading.setProgress(1)

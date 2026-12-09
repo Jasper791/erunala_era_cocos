@@ -73,10 +73,15 @@ export class Elves001 extends ElvesMateState {
 
     getSkillBehavior(): (self: ElvesComponent, fightMap: FightMapComponent) => Promise<any> {
         return async (self: ElvesComponent, fightMap: FightMapComponent) => {
-            // 播放音乐
+            let enemyQueue = [...self.getEnemyQueue(fightMap.allLiveElvesQueue)]
+            enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
+            const enemy = enemyQueue[0]
+            if (!enemy) return
+            const returnFunction =
+                await self.moveCharacterToEnemyCoordinate(enemy.coordinate.row , enemy.coordinate.clo)
             self.playSkillMusic()
-            // 播放攻击动画
             await self.playCharacterAnimation("skill1" , 1)
+            await returnFunction()
         }
     }
 

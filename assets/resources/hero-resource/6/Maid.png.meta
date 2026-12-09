@@ -2,7 +2,7 @@
   "ver": "1.0.27",
   "importer": "image",
   "imported": true,
-  "uuid": "8c744d45-fdaf-4d42-9eb2-7db00553581f",
+  "uuid": "8289cdf2-13ff-49ec-ba66-b5cda1ffe73b",
   "files": [
     ".json",
     ".png"
@@ -10,7 +10,7 @@
   "subMetas": {
     "6c48a": {
       "importer": "texture",
-      "uuid": "8c744d45-fdaf-4d42-9eb2-7db00553581f@6c48a",
+      "uuid": "8289cdf2-13ff-49ec-ba66-b5cda1ffe73b@6c48a",
       "displayName": "Maid",
       "id": "6c48a",
       "name": "texture",
@@ -22,7 +22,7 @@
         "mipfilter": "none",
         "anisotropy": 0,
         "isUuid": true,
-        "imageUuidOrDatabaseUri": "8c744d45-fdaf-4d42-9eb2-7db00553581f",
+        "imageUuidOrDatabaseUri": "8289cdf2-13ff-49ec-ba66-b5cda1ffe73b",
         "visible": false
       },
       "ver": "1.0.22",
@@ -37,6 +37,6 @@
     "fixAlphaTransparencyArtifacts": false,
     "hasAlpha": true,
     "type": "texture",
-    "redirect": "8c744d45-fdaf-4d42-9eb2-7db00553581f@6c48a"
+    "redirect": "8289cdf2-13ff-49ec-ba66-b5cda1ffe73b@6c48a"
   }
 }
