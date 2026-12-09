@@ -1,0 +1,61 @@
+import { _decorator, Component, Label, Sprite, Button, SpriteFrame } from 'cc';
+const { ccclass, property } = _decorator;
+
+export interface MiningPet {
+    id: number;
+    name: string;
+    level: number;
+    type: 'pet' | 'equip';      // 精灵 / 装备
+    icon?: SpriteFrame;         // 图标，可后续异步加载
+    isMining: boolean;          // 是否正在挖矿
+    startTime: number;          // 开始挖矿时间戳(ms)
+    reward: string;             // 例如 "100ERA、100ERG"
+}
+
+/** 时长格式化: 0天20时20分 */
+export function formatDuration(ms: number): string {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const d = Math.floor(total / 86400);
+    const h = Math.floor((total % 86400) / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    return `${d}天${h}时${m}分`;
+}
+
+/** 「挖矿中」列表的一行, 挂在 miningItemPrefab 根节点 */
+@ccclass('MiningItem')
+export class MiningItem extends Component {
+    @property(Sprite) iconSprite: Sprite = null!;
+    @property(Label) levelLabel: Label = null!;
+    @property(Label) nameLabel: Label = null!;
+    @property(Label) timeLabel: Label = null!;
+    @property(Label) rewardLabel: Label = null!;
+    @property(Button) stopBtn: Button = null!;     // 停挖
+    @property(Button) harvestBtn: Button = null!;  // 收获
+
+    public data: MiningPet = null!;
+    private _onStop: ((d: MiningPet) => void) | null = null;
+    private _onHarvest: ((d: MiningPet) => void) | null = null;
+
+    onLoad() {
+        this.stopBtn.node.on(Button.EventType.CLICK, () => this._onStop?.(this.data), this);
+        this.harvestBtn.node.on(Button.EventType.CLICK, () => this._onHarvest?.(this.data), this);
+    }
+
+    setData(data: MiningPet, cbs: { onStop?: (d: MiningPet) => void; onHarvest?: (d: MiningPet) => void }) {
+        this.data = data;
+        this._onStop = cbs.onStop ?? null;
+        this._onHarvest = cbs.onHarvest ?? null;
+
+        if (data.icon) this.iconSprite.spriteFrame = data.icon;
+        this.levelLabel && (this.levelLabel.string = String(data.level));
+        this.nameLabel.string = data.name;
+        this.rewardLabel.string = `收益: ${data.reward}`;
+        this.refreshTime();
+    }
+
+    /** 每秒调用刷新时长 */
+    refreshTime() {
+        if (!this.data) return;
+        this.timeLabel.string = `时长: ${formatDuration(Date.now() - this.data.startTime)}`;
+    }
+}

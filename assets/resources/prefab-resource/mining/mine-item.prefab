@@ -47,10 +47,13 @@
       },
       {
         "__id__": 66
+      },
+      {
+        "__id__": 68
       }
     ],
     "_prefab": {
-      "__id__": 68
+      "__id__": 70
     },
     "_lpos": {
       "__type__": "cc.Vec3",
@@ -83,7 +86,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Sprite",
+    "_name": "icon",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -1176,7 +1179,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "stop-mining-btn-001",
+    "_name": "harvest-btn",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -1688,6 +1691,43 @@
   {
     "__type__": "cc.CompPrefabInfo",
     "fileId": "6c0Q6aJRVCtoDXcalWi0SP"
+  },
+  {
+    "__type__": "fbba7h5TqdIVqcN2I4O6Jtt",
+    "_name": "",
+    "_objFlags": 0,
+    "__editorExtras__": {},
+    "node": {
+      "__id__": 1
+    },
+    "_enabled": true,
+    "__prefab": {
+      "__id__": 69
+    },
+    "iconSprite": {
+      "__id__": 5
+    },
+    "levelLabel": null,
+    "nameLabel": {
+      "__id__": 13
+    },
+    "timeLabel": {
+      "__id__": 21
+    },
+    "rewardLabel": {
+      "__id__": 27
+    },
+    "stopBtn": {
+      "__id__": 41
+    },
+    "harvestBtn": {
+      "__id__": 57
+    },
+    "_id": ""
+  },
+  {
+    "__type__": "cc.CompPrefabInfo",
+    "fileId": "0ey9/g9w5Os48ToOWd7Y5B"
   },
   {
     "__type__": "cc.PrefabInfo",

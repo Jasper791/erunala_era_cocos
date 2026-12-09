@@ -4,10 +4,10 @@ import type { FightMapComponent } from "../../../script/fight/FightComponent";
 import type { CharacterComponent } from "../../prefab-resource/CharacterComponent";
 import {CharacterState, OtherState} from "../../../common/game/character/CharacterState";
 import {util} from "../../../common/util/Util";
-import {RegisterCharacter} from "../../../common/game/character/CharacterEnum";
-import {math} from "cc";
+// import {RegisterCharacter} from "../../../common/game/character/CharacterEnum";
+// import {math} from "cc";
 
-@RegisterCharacter({id: "006"})
+// @RegisterCharacter({id: "006"})
 export class Character extends CharacterMateState {
 
     name: string = "女仆"
