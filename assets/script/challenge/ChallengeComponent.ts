@@ -44,7 +44,6 @@ export class ChallengeComponent extends Component {
     );
     // 所有的待渲染角色
     this.allElvesData = [
-      ...config.userData.elvesQueue,
       ...config.userData.elves,
     ];
 

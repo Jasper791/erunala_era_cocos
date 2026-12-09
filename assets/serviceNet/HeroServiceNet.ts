@@ -24,6 +24,8 @@ export default class HeroServiceNet extends ServiceNetBasic {
   /** 最近一次写操作（升级/融合/孵化/改名/经验/血量/激活/铸造/销毁）的响应 */
   public static lastWriteResult: any = null
 
+  private static pendingQueryHeroAll: Array<(success: boolean) => void> = []
+
   public static registerHandlers(): void {
     if (HeroServiceNet.registered) return
     HeroServiceNet.registered = true
@@ -34,11 +36,18 @@ export default class HeroServiceNet extends ServiceNetBasic {
         try {
           const res = decodeResponseProto(data)
           LogUtils.log("HeroServiceNet.QueryHeroAll response:", res)
-          if (!res.success) return
-          const page = typeof res.data === "string" ? JSON.parse(res.data) : res.data
-          HeroServiceNet.applyHeroPage(page)
+          if (res.success) {
+            const page = typeof res.data === "string" ? JSON.parse(res.data) : res.data
+            HeroServiceNet.applyHeroPage(page)
+          }
+          const pending = HeroServiceNet.pendingQueryHeroAll.slice()
+          HeroServiceNet.pendingQueryHeroAll.length = 0
+          pending.forEach(r => r(!!res.success))
         } catch (e) {
           LogUtils.error("HeroServiceNet.QueryHeroAll error:", e)
+          const pending = HeroServiceNet.pendingQueryHeroAll.slice()
+          HeroServiceNet.pendingQueryHeroAll.length = 0
+          pending.forEach(r => r(false))
         }
       }
     )
@@ -81,11 +90,11 @@ export default class HeroServiceNet extends ServiceNetBasic {
     })
   }
 
+  private static readonly VOCA_TEMPLATE: number[] = [6, 1, 2, 3, 4]
+
   private static applyHeroPage(page: any): void {
     const config = getConfig()
-    // 服务端 QueryHeroAll 直接返回英雄数组（非分页对象），需兼容两种形态
     const list = Array.isArray(page) ? page : (page?.heroProtoList || page?.list)
-    // 响应结构异常时保留本地数据，避免一次坏包清空全部英雄
     if (!Array.isArray(list)) {
       LogUtils.warn("HeroServiceNet.applyHeroPage 响应不是英雄数组，忽略本次同步")
       return
@@ -94,20 +103,41 @@ export default class HeroServiceNet extends ServiceNetBasic {
     config.userData.characterQueue.length = 0
     list.forEach((h) => {
       const serverId = String(h.heroId ?? h.id)
-      // TODO(临时方案): 服务端英雄编号(100001+)与客户端资源编号(001-006)不一致，
-      // 长期方案是服务端扫链(NFT)决定英雄类型后两端对齐；当前运行时映射：减 100000 后按 6 个英雄资源循环
-      const n = Number(serverId)
-      const id = isFinite(n) && n > 100000 ? String((n - 100001) % 6 + 1).padStart(3, "0") : serverId
+      const vocation = h.vocation
+      let resourceId: number | null = null
+      if (vocation != null && vocation >= 0 && vocation < HeroServiceNet.VOCA_TEMPLATE.length) {
+        resourceId = HeroServiceNet.VOCA_TEMPLATE[vocation]
+      }
+      const id = resourceId != null
+        ? String(resourceId)
+        : String((Number(serverId) - 100001) % 6 + 1)
       const cc: CharacterCreateData = {
         id,
         serverId,
         lv: h.lv ?? 1,
         star: h.star ?? 1,
         extra: {
+          name: h.nickName ?? undefined,
+          vocation: h.vocation ?? undefined,
+          sex: h.sex ?? undefined,
+          exp: h.exp ?? undefined,
           maxHp: h.hp ?? undefined,
           hp: h.hp ?? undefined,
+          tmpHp: h.tmpHp ?? undefined,
           attack: h.ad ?? undefined,
+          ap: h.ap ?? undefined,
           defence: h.addef ?? undefined,
+          apdef: h.apdef ?? undefined,
+          speed: h.speed ?? undefined,
+          block: h.block ?? undefined,
+          pierce: h.pierce ?? undefined,
+          critical: h.critical ?? undefined,
+          dodeg: h.dodeg ?? undefined,
+          curePercent: h.curePercent != null ? h.curePercent / 100 : undefined,
+          rarityTier: h.rarityTier ?? undefined,
+          isShiny: h.isShiny ?? undefined,
+          mintQuality: h.mintQuality ?? undefined,
+          psaScore: h.psaScore ?? undefined,
         } as any,
       }
       config.userData.addNewCharacter(cc)
@@ -122,9 +152,18 @@ export default class HeroServiceNet extends ServiceNetBasic {
     stockConfig()
   }
 
-  public static queryHeroAll(): void {
+  public static async queryHeroAll(): Promise<boolean> {
     HeroServiceNet.registerHandlers()
-    this.query(CmdDataModel.HeroCmd, HeroCmd.QueryHeroAll, "查询所有英雄")
+    return new Promise<boolean>((resolve) => {
+      HeroServiceNet.pendingQueryHeroAll.push(resolve)
+      if (HeroServiceNet.pendingQueryHeroAll.length === 1) {
+        const sent = this.query(CmdDataModel.HeroCmd, HeroCmd.QueryHeroAll, "查询所有英雄")
+        if (!sent) {
+          HeroServiceNet.pendingQueryHeroAll.pop()
+          resolve(false)
+        }
+      }
+    })
   }
 
   public static queryHeroAllPage(pageNum: number, pageSize: number): void {

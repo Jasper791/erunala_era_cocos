@@ -14,7 +14,7 @@
 export type EnvMode = 'dev' | 'pre' | 'prod'
 
 /** 当前运行环境：dev / pre / prod */
-export const envMode: EnvMode = 'pre'
+export const envMode: EnvMode = 'dev'
 
 /**
  * WebSocket 连接地址（按环境区分）
@@ -23,7 +23,7 @@ export const envMode: EnvMode = 'pre'
  */
 export const wsConfig: Record<EnvMode, { url: string }> = {
     dev: {
-        url: 'ws://192.168.10.8:10100/websocket',
+        url: 'ws://192.168.10.2:10100/websocket',
     },
     pre: {
         url: 'wss://ws-connector-pre.pokemontv.org/websocket',
@@ -36,7 +36,7 @@ export const wsConfig: Record<EnvMode, { url: string }> = {
 /** HTTP API 接口地址（按环境区分，pre 同理省略 6868 端口，由反代 443 转发） */
 export const apiConfig: Record<EnvMode, { host: string }> = {
     dev: {
-        host: 'http://192.168.10.8:6868/api',
+        host: 'http://192.168.10.2:6868/api',
     },
     pre: {
         host: 'https://gate-pre-api.pokemontv.org/api',
@@ -76,4 +76,3 @@ export const apiHost: string = apiConfig[envMode].host
  * 若需在运行时切换环境，请直接通过 wsConfig[mode].url / apiConfig[mode].host 读取，
  * 并在切换后重新建立 WebSocket 连接。
  */
-

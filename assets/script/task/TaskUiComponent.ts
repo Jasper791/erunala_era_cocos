@@ -1,5 +1,5 @@
 import { _decorator, Component, director, find, Node, Prefab } from 'cc';
-import {LoadSceneComponent} from "../../resources/prefab-resource/LoadSceneComponent";
+import { PreLoadingManager } from "../../resources/prefab-resource/pre-loading/PreLoadingManager";
 import { util } from '../../common/util/Util';
 import ChainBizServiceNet from '../../serviceNet/ChainBizServiceNet';
 import { TaskItem } from '../../resources/prefab-resource/taskItem/TaskItem';
@@ -17,14 +17,13 @@ export class TaskUiComponent extends Component {
 
     // 开始渲染
     protected async start() {
-        const loadScenesComponent = this.node.parent?.getChildByName("LoadScene")?.getComponent(LoadSceneComponent)
-        if (loadScenesComponent) loadScenesComponent.node.active = true
-        loadScenesComponent?.setProgress(70)
-      
+        const loading = PreLoadingManager.instance;
+        await loading.show('加载中...');
+        loading.setProgress(0.7);
         //await this.rerender()
-        loadScenesComponent?.setProgress(100)
-        await loadScenesComponent?.awaitProgressEnd()
-        if (loadScenesComponent) loadScenesComponent.node.active = false
+        loading.setProgress(1);
+        await new Promise(res => setTimeout(res, 400));
+        await loading.hide();
         await this.renderList()
     }
 
@@ -48,7 +47,7 @@ export class TaskUiComponent extends Component {
     
     // 回主界面
     public async goHome() {
-        await util.scene.go("Home")
+        await util.scene.home()
     }
 
 }

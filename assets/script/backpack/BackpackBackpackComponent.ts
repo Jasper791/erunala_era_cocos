@@ -10,7 +10,7 @@ import {ItemMateState} from "../../common/game/item/ItemMateState";
 import {ItemEnum} from "../../common/game/item/ItemEnum";
 import {ItemState} from "../../common/game/item/ItemState";
 import {ItemCreateData} from "../../common/game/item/ItemCreateData";
-import PropServiceNet from "../../serviceNet/PropServiceNet";
+import LogUtils from "../../common/util/LogUtils";
 const { ccclass, property } = _decorator;
 
 @ccclass('BackpackBackpackComponent')
@@ -20,10 +20,7 @@ export class BackpackBackpackComponent extends Component {
     @property(Node)
     NumberEditNode: Node
 
-    protected async onLoad() {
-        // 进场景补拉一次背包道具（登录时已预取，此处兜底）
-        PropServiceNet.queryPropAll()
-        await this.rerender()
+    protected onLoad() {
     }
 
     // 当前选择
@@ -52,32 +49,41 @@ export class BackpackBackpackComponent extends Component {
         this.ContentNode.children.forEach(c => {c.destroy()})
         this.ContentNode.removeAllChildren()
         const introduceNode = this.node.getChildByName("Introduce")
-        let i = 0
-        for (const item of config.userData.backpack) {
-            const node = await util.resource.createNodeByPrefab(prefab)
-            await node.getComponent(ItemAvatarComponent).setItem(item)
-            this.ContentNode.addChild(node)
-            const mateState: ItemMateState = ItemEnum[item.id]
-            const state = ItemState.createState(mateState , item.number)
-            // 打开简介
-            node.on("click" , () => {
-                this.$currentItem = node.getComponent(ItemAvatarComponent)
-                // 设置信息
-                introduceNode.active = true
-                introduceNode.getChildByName("Name").getComponent(Label).string
-                    = state.mateData.name
-                introduceNode.getChildByName("Detail").getComponent(Label).string
-                    = state.mateData.description
-                // 对于无法使用的道具,它的使用和数字应该移除
-                if (!state.mateData.canUse) {
-                    introduceNode.getChildByName("Use").active = false
-                    introduceNode.getChildByName("Number").active = false
-                } else {
-                    introduceNode.getChildByName("Use").active = true
-                    introduceNode.getChildByName("Number").active = true
+        const items = config.userData.backpack
+        LogUtils.log("[Backpack] rerender backpack count=", items.length, items)
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i]
+            try {
+                LogUtils.log(`[Backpack] rendering item[${i}]`, item, "ItemEnum[", item.id, "]=", !!ItemEnum[item.id])
+                const node = await util.resource.createNodeByPrefab(prefab)
+                await node.getComponent(ItemAvatarComponent).setItem(item)
+                this.ContentNode.addChild(node)
+                const mateState: ItemMateState = ItemEnum[item.id]
+                if (!mateState) {
+                    LogUtils.warn(`[Backpack] item.id=${item.id} 无对应 ItemEnum 元数据, 点击事件可能异常`)
+                    continue
                 }
-            })
+                const state = ItemState.createState(mateState , item.number)
+                node.on("click" , () => {
+                    this.$currentItem = node.getComponent(ItemAvatarComponent)
+                    introduceNode.active = true
+                    introduceNode.getChildByName("Name").getComponent(Label).string
+                        = state.mateData.name
+                    introduceNode.getChildByName("Detail").getComponent(Label).string
+                        = state.mateData.description
+                    if (!state.mateData.canUse) {
+                        introduceNode.getChildByName("Use").active = false
+                        introduceNode.getChildByName("Number").active = false
+                    } else {
+                        introduceNode.getChildByName("Use").active = true
+                        introduceNode.getChildByName("Number").active = true
+                    }
+                })
+            } catch (err) {
+                LogUtils.error(`[Backpack] 渲染 item[${i}] 失败:`, item, err)
+            }
         }
+        LogUtils.log("[Backpack] rerender done, children=", this.ContentNode.children.length)
         return close()
     }
 
@@ -123,5 +129,3 @@ export class BackpackBackpackComponent extends Component {
     }
 
 }
-
-

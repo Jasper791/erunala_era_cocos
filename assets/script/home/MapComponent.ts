@@ -66,20 +66,17 @@ export class MapComponent extends Component {
 
     // 打开盲盒
     public async OpenBlindBoxMap() {
-        const blindboxMap = this.node.parent.getChildByName("BlindboxMap")
-        blindboxMap.active = true
+        await util.scene.go("BlindBox")
     }
 
     // 打开竞技场
     public async OpenBattleMap() {
-        const battleMap = this.node.parent.getChildByName("BattleMap")
-        battleMap.active = true
+        await util.scene.go("Challenge")
     }
     
     // 打开融合
     public async OpenMergeMap() {
-        const battleMap = this.node.parent.getChildByName("BattleMap")
-        battleMap.active = true
+        await util.scene.go("Merge")
     }
 
     // 打开繁殖
@@ -102,5 +99,3 @@ export class MapComponent extends Component {
         await util.scene.go("Attack")
     }
 }
-
-

@@ -8,6 +8,8 @@ import type { EquipmentEnum } from "./game/equipment/EquipmentEnum"
 import type { ItemState } from "./game/item/ItemState";
 import type { ItemEnum } from "./game/item/ItemEnum";
 import type { ItemCreateData } from "./game/item/ItemCreateData";
+import LogUtils from "./util/LogUtils";
+import ResourceServiceNet from "../serviceNet/ResourceServiceNet";
 
 export class Resource {
     gold: number = 1000
@@ -19,11 +21,11 @@ export class Resource {
 // 长期方案是服务端扫链(NFT)决定类型后两端对齐；此处与 HeroServiceNet/ElvesServiceNet 保持同款运行时映射
 function mapCharacterServerId(id: string): string {
     const n = Number(id)
-    return isFinite(n) && n > 100000 ? String((n - 100001) % 6 + 1).padStart(3, "0") : id
+    return isFinite(n) && n > 100000 ? String((n - 100001) % 6 + 1) : id
 }
 function mapElvesServerId(id: string): string {
     const n = Number(id)
-    return isFinite(n) && n > 200000 ? String((n - 200001) % 3 + 1).padStart(3, "0") : id
+    return isFinite(n) && n > 200000 ? String((n - 200001) % 3 + 1) : id
 }
 
 class VolumeDetail {
@@ -43,25 +45,18 @@ class VolumeDetail {
 class UserData extends Resource{
 
     public lv: number = 1
-
     public exp: number = 0
-
     public name: string = "用户12138"
-
     // uuid 计数器（持久化，保证跨会话不重复）
     public lastUuid: number = 0
-
     // 生成下一个 uuid
     public nextUuid(): number {
         return ++this.lastUuid
     }
 
     public backpack: ItemCreateData[] = []
-
     public equipments: EquipmentCreateData[] = []
-
     public characters: CharacterCreateData[] = []
-
     public characterQueue: CharacterCreateData[] = []
 
     
@@ -126,12 +121,13 @@ class UserData extends Resource{
     }
 
     // 添加新装备
-    public addNewEquipment(id: string , lv?: number,name?:string) {
+    public addNewEquipment(id: string, lv?: number, name?: string, extra?: any) {
         this.equipments.push({
-            id ,
-            lv: lv || 1 ,
+            id,
+            lv: lv || 1,
             uuid: this.nextUuid(),
-            name:name
+            name,
+            extra
         })
     }
 
@@ -198,11 +194,45 @@ export function stockConfig() {
     localStorage.setItem("UserConfigData" , JSON.stringify(config))
 }
 
+let syncing = false;
+export async function syncResourceToServer(): Promise<void> {
+    if (syncing) return;
+    const cfg = getConfig();
+    if (!cfg) return;
+    syncing = true;
+    try {
+        const r = await ResourceServiceNet.syncResource({
+            gold: cfg.userData.gold,
+            diamond: cfg.userData.diamond,
+            soul: cfg.userData.soul,
+            nickname: cfg.userData.name,
+            lv: cfg.userData.lv,
+            exp: cfg.userData.exp,
+        });
+        if (r.success && r.data) {
+            LogUtils.log("[Config] 资源同步成功:", r.data);
+            cfg.userData.gold = Number(r.data.gold ?? cfg.userData.gold);
+            cfg.userData.diamond = Number(r.data.diamond ?? cfg.userData.diamond);
+            cfg.userData.soul = Number(r.data.soul ?? cfg.userData.soul);
+            if (r.data.nickname) cfg.userData.name = r.data.nickname;
+            if (r.data.lv) cfg.userData.lv = Number(r.data.lv);
+            if (r.data.exp) cfg.userData.exp = Number(r.data.exp);
+            stockConfig();
+        } else {
+            LogUtils.warn("[Config] 资源同步失败:", r.msg);
+        }
+    } catch (e) {
+        LogUtils.error("[Config] 资源同步异常:", e);
+    } finally {
+        syncing = false;
+    }
+}
+
 // 获取config
 export function getConfig() {
     if (config) return config
     const configJSON = localStorage.getItem("UserConfigData")
-    console.log("configJSON："+configJSON);
+    LogUtils.log("[Config] 本地缓存已加载，大小=" + (configJSON ? configJSON.length : 0) + " 字节，" + (configJSON ? "有效" : "空（首次启动）"));
     if(configJSON){
         try {
             config = new Config(JSON.parse(configJSON))

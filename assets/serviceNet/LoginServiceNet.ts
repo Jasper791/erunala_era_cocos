@@ -7,6 +7,15 @@ import LogUtils from "../common/util/LogUtils";
 import UserTokenManager from "./mgr/UserTokenManager";
 import { LinkKit } from "../common/3rd/LinkKit";
 
+export type LoginResource = {
+  gold?: number;
+  diamond?: number;
+  soul?: number;
+  nickname?: string;
+  lv?: number;
+  exp?: number;
+};
+
 export type LoginResult = {
   success: boolean;
   token?: string;
@@ -17,6 +26,7 @@ export type LoginResult = {
   msg?: string;
   /** 请求未发出（网络未连接），此时不应清除本地 token */
   networkError?: boolean;
+  resource?: LoginResource;
 };
 
 type PendingLoginResolver = (result: LoginResult) => void;
@@ -78,7 +88,15 @@ export default class LoginServiceNet extends ServiceNetBasic {
         UserTokenManager.save(token, address, account);
         LinkKit.instance.token = token;
         LinkKit.instance.address = address;
-        pendingLoginResolver({ success: true, token, address, msg: res.msg });
+        const resource: LoginResource = {
+          gold: Number(dataObj.gold ?? 0),
+          diamond: Number(dataObj.diamond ?? 0),
+          soul: Number(dataObj.soul ?? 0),
+          nickname: dataObj.nickname || "",
+          lv: Number(dataObj.lv ?? 1),
+          exp: Number(dataObj.exp ?? 0),
+        };
+        pendingLoginResolver({ success: true, token, address, msg: res.msg, resource });
       } else {
         pendingLoginResolver({ success: false, msg: "登录成功但未收到 token" });
       }

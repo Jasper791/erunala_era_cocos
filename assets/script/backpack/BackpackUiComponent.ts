@@ -1,6 +1,6 @@
 import { _decorator, Component, Node, director, find } from "cc";
 import { util } from "../../common/util/Util";
-import { LoadSceneComponent } from "../../resources/prefab-resource/LoadSceneComponent";
+import { PreLoadingManager } from "../../resources/prefab-resource/pre-loading/PreLoadingManager";
 import { BackpackEquipmentComponent } from "./BackpackEquipmentComponent";
 import { BackpackBackpackComponent } from "./BackpackBackpackComponent";
 import PropServiceNet from "../../serviceNet/PropServiceNet";
@@ -16,15 +16,17 @@ export class BackpackUiComponent extends Component {
 
   // 开始渲染
   protected async start() {
-    const loadScenesComponent = this.node.parent?.getChildByName("LoadScene")?.getComponent(LoadSceneComponent);
-    if (loadScenesComponent) loadScenesComponent.node.active = true;
-    loadScenesComponent?.setProgress(70);
-    this.queryArmsAll()
-    this.queryPropAll()
-    //await this.rerender()
-    loadScenesComponent?.setProgress(100);
-    await loadScenesComponent?.awaitProgressEnd();
-    if (loadScenesComponent) loadScenesComponent.node.active = false;
+    const loading = PreLoadingManager.instance;
+    await loading.show('加载中...');
+    loading.setProgress(0.3);
+    await Promise.all([this.queryArmsAll(), this.queryPropAll()]);
+    loading.setProgress(0.8);
+    await this.backpackNode
+      .getComponent(BackpackBackpackComponent)
+      .rerender();
+    loading.setProgress(1);
+    await new Promise(res => setTimeout(res, 300));
+    await loading.hide();
   }
 
   //网络请求 查询钱包地址的背包道具
@@ -55,6 +57,6 @@ export class BackpackUiComponent extends Component {
 
   // 返回HOME
   async goHome() {
-    await util.scene.go("Home");
+    await util.scene.home();
   }
 }

@@ -28,7 +28,7 @@ export interface PreLoadingRunOptions {
 
 export class PreLoadingManager {
     /** 预制体在 resources 下的路径(不带扩展名),请按实际位置修改 */
-    static PREFAB_PATH = 'pre-loading/pre-loading';
+    static PREFAB_PATH = 'prefab-resource/pre-loading/pre-loading';
 
     private static _instance: PreLoadingManager | null = null;
     static get instance(): PreLoadingManager {

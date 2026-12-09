@@ -1,62 +1,55 @@
-import {Label , _decorator, Button, Component, director, Node, Prefab, UITransform} from 'cc';
-import {util} from "../../common/util/Util";
-import {ElvesAvatarComponent} from "../../resources/prefab-resource/ElvesAvatarComponent";
-import {getConfig} from "../../common/Config";
-import {CampEnum} from "../../common/game/UnitCampEnum";
-import {ElvesEnum} from "../../common/game/elves/ElvesEnum";
-import {ElvesCreateData} from "../../common/game/elves/ElvesCreateData";
-import {LoadSceneComponent} from "../../resources/prefab-resource/LoadSceneComponent";
-import {ElvesComponent} from "../../resources/prefab-resource/ElvesComponent";
-import {getLevelFromRare} from "../../common/game/character/CharacterMateState";
+import { Label, _decorator, Button, Component, Node, Prefab, SpriteFrame, resources, Sprite, Size, Layout } from 'cc';
+import { util } from "../../common/util/Util";
+import { getConfig } from "../../common/Config";
+import { CampEnum } from "../../common/game/UnitCampEnum";
+import { ElvesEnum } from "../../common/game/elves/ElvesEnum";
+import { ElvesCreateData } from "../../common/game/elves/ElvesCreateData";
+import { getLevelFromRare } from "../../common/game/character/CharacterMateState";
 import { ElvesDetailCharacterComponent } from './ElvesDetailCharacterComponent';
 import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
+import { ElveItem, ElveData, ElveLevel, ElveAttr } from '../../resources/prefab-resource/elves-item/ElveItem';
 
 const { ccclass, property } = _decorator;
+
+function starToElveLevel(star: number): ElveLevel {
+    if (star >= 10) return ElveLevel.SS;
+    if (star >= 8) return ElveLevel.S_PLUS;
+    if (star >= 5) return ElveLevel.S;
+    if (star >= 3) return ElveLevel.A;
+    return ElveLevel.B;
+}
+
+function mapElveAttr(raw: any): ElveAttr {
+    if (!raw) return ElveAttr.FIRE;
+    const s = String(raw).toLowerCase();
+    if (s.includes('fire') || s.includes('火') || s.includes('1')) return ElveAttr.FIRE;
+    if (s.includes('water') || s.includes('水') || s.includes('2')) return ElveAttr.WATER;
+    if (s.includes('grass') || s.includes('草') || s.includes('plant') || s.includes('3')) return ElveAttr.GRASS;
+    if (s.includes('electric') || s.includes('电') || s.includes('thunder') || s.includes('4')) return ElveAttr.ELECTRIC;
+    if (s.includes('ice') || s.includes('冰') || s.includes('5')) return ElveAttr.ICE;
+    return ElveAttr.FIRE;
+}
 
 @ccclass('ElvesAllCharacterComponent')
 export class ElvesAllCharacterComponent extends Component {
 
-    // 详细节点
     @property(Node)
     public detailNode: Node
 
-    // 容器节点
     @property(Node)
     public contentNode: Node
 
-    // 排序方式
     private $currentSort = 0
     public allSortModel = [
-        {
-            title: "默认排序" ,
-            sort: () => 0
-        } ,
-        {
-            title: "等级降序" ,
-            sort: (a: ElvesCreateData , b: ElvesCreateData) => b.lv - a.lv
-        } ,
-        {
-            title: "等级升序" ,
-            sort: (a: ElvesCreateData , b: ElvesCreateData) => a.lv - b.lv
-        } ,
-        {
-            title: "星级降序" ,
-            sort: (a: ElvesCreateData , b: ElvesCreateData) => b.star - a.star
-        } ,
-        {
-            title: "星级升序" ,
-            sort: (a: ElvesCreateData , b: ElvesCreateData) => a.star - b.star
-        } ,
-        {
-            title: "品质降序" ,
-            sort: (a: ElvesCreateData , b: ElvesCreateData) => getLevelFromRare(ElvesEnum[b.id].rare) - getLevelFromRare(ElvesEnum[a.id].rare)
-        } ,
-        {
-            title: "品质升序" ,
-            sort: (a: ElvesCreateData , b: ElvesCreateData) => getLevelFromRare(ElvesEnum[a.id].rare) - getLevelFromRare(ElvesEnum[b.id].rare)
-        } ,
-
+        { title: "默认排序", sort: () => 0 },
+        { title: "等级降序", sort: (a: ElvesCreateData, b: ElvesCreateData) => b.lv - a.lv },
+        { title: "等级升序", sort: (a: ElvesCreateData, b: ElvesCreateData) => a.lv - b.lv },
+        { title: "星级降序", sort: (a: ElvesCreateData, b: ElvesCreateData) => (b.star || 0) - (a.star || 0) },
+        { title: "星级升序", sort: (a: ElvesCreateData, b: ElvesCreateData) => (a.star || 0) - (b.star || 0) },
+        { title: "品质降序", sort: (a: ElvesCreateData, b: ElvesCreateData) => getLevelFromRare(ElvesEnum[b.id]?.rare || '') - getLevelFromRare(ElvesEnum[a.id]?.rare || '') },
+        { title: "品质升序", sort: (a: ElvesCreateData, b: ElvesCreateData) => getLevelFromRare(ElvesEnum[a.id]?.rare || '') - getLevelFromRare(ElvesEnum[b.id]?.rare || '') },
     ]
+
     public async changeSortModel() {
         this.$currentSort++
         if (this.$currentSort >= this.allSortModel.length)
@@ -72,100 +65,112 @@ export class ElvesAllCharacterComponent extends Component {
         close()
     }
 
-    // 开始渲染
-    protected async start() {
-
-        this.detailNode.active = false
-
-        const loadScenesComponent = this.node.parent?.getChildByName("LoadScene")?.getComponent(LoadSceneComponent)
-        if (loadScenesComponent) loadScenesComponent.node.active = true
-        loadScenesComponent?.setProgress(70)
-        this.queryElvesAll()
-        await this.rerender()
-        loadScenesComponent?.setProgress(100)
-        await loadScenesComponent?.awaitProgressEnd()
-        if (loadScenesComponent) loadScenesComponent.node.active = false
+    private ensureBindings() {
+        if (!this.contentNode) {
+            const view = this.node.getChildByName("View")
+            this.contentNode = view ? view.getChildByName("Content") : null
+            if (!this.contentNode) console.error("[ElvesAllCharacterComponent] contentNode 未绑定且自动查找失败!")
+        }
+        if (!this.detailNode) {
+            const parent = this.node.parent
+            this.detailNode = parent ? parent.getChildByName("DetailElves") : null
+            if (!this.detailNode) console.error("[ElvesAllCharacterComponent] detailNode 未绑定且自动查找失败!")
+        }
     }
 
-    //网络请求 查询钱包地址的所有精灵
-    public async queryElvesAll(){
+    protected async start() {
+        this.ensureBindings()
+        if (this.detailNode) this.detailNode.active = false
+        await this.queryElvesAll()
+        await this.rerender()
+    }
+
+    public async queryElvesAll() {
         await ElvesServiceNet.queryElvesAll();
     }
 
-    // 当前队列
     public allElvesData: ElvesCreateData[] = []
 
-    // uuid对应的所有ElvesAvatarComponent
-    public allElvesComponent: Map<number , ElvesAvatarComponent> = new Map
-
-    // 当前过滤类型
-    private $filterCamp: CampEnum|"ALL" = "ALL"
-    public set filterCamp(c: CampEnum|"ALL") {
+    private $filterCamp: CampEnum | "ALL" = "ALL"
+    public set filterCamp(c: CampEnum | "ALL") {
         this.$filterCamp = c
-        util.message.loadData().then(close => this.rerender().then(close) )
+        util.message.loadData().then(close => this.rerender().then(close))
     }
 
-    // 渲染所有角色
+    private $rerenderLock = false
+
     public async rerender() {
-        const config = getConfig()
-
-        // 详细界面组件
-        const detailCharacterComponent = this.detailNode.getComponent(ElvesDetailCharacterComponent)
-        // 预制体
-        const elvesAvatarPrefab =
-            await util.resource.loadResource("prefab-resource/ElvesAvatar" , Prefab)
-        // 所有的待渲染角色
-        this.allElvesData = [
-            ...config.userData.elvesQueue ,
-            ...config.userData.elves
-        ].sort(this.allSortModel[this.$currentSort].sort)
-        // 过滤角色
-        if (this.$filterCamp !== "ALL")
-            this.allElvesData = this.allElvesData.filter(c => ElvesEnum[c.id].camp === this.$filterCamp)
-        // 全部隐藏
-        this.contentNode.removeAllChildren()
-        // 遍历所有
-        for (const elves of this.allElvesData) {
-            let avatarComponent = this.allElvesComponent.get(elves.uuid)
-            
-            // 如果不存在则创建
-            if (!avatarComponent) {
-                const avatarNode =
-                    await util.resource.createNodeByPrefab(elvesAvatarPrefab)
-                const button = avatarNode.addComponent(Button)
-                button.transition = 3
-                button.zoomScale = 0.9
-                avatarComponent = avatarNode.getComponent(ElvesAvatarComponent)
-                await avatarComponent.setCharacter(elves)
-                this.allElvesComponent.set(elves.uuid , avatarComponent)
-
-                this.contentNode.addChild(avatarComponent.node)
-            }
-            // 存在则修改信息就行
-            else await avatarComponent.setCharacter(elves)
-            avatarComponent.node.off("click")
-            avatarComponent.node.on("click" , async (e) => {
-                await detailCharacterComponent.setCharacter(elves)
-            })
-            /*
-            avatarComponent.node.setScale(
-                this.node.scale.x + 2 ,
-                this.node.scale.y + 2 ,
-                this.node.scale.z ,)
-            */
-            //avatarComponent.getComponent(UITransform).setContentSize(300,300)
-            this.contentNode.addChild(avatarComponent.node)
+        if (!this.node || !this.node.isValid) return
+        this.ensureBindings()
+        if (!this.contentNode || !this.contentNode.isValid) return
+        if (this.$rerenderLock) {
+            console.warn("[ElvesAllCharacterComponent] rerender 正在执行中，跳过本次调用")
+            return
         }
+        this.$rerenderLock = true
+        try {
+            const config = getConfig()
+            if (!this.detailNode || !this.detailNode.isValid) return
+            const detailCharacterComponent = this.detailNode.getComponent(ElvesDetailCharacterComponent)
+            const elveItemPrefab = await util.resource.loadResource("prefab-resource/elves-item/ElveItem", Prefab)
 
+            this.allElvesData = [
+                ...config.userData.elves
+            ].sort(this.allSortModel[this.$currentSort].sort)
+
+            if (this.$filterCamp !== "ALL") {
+                this.allElvesData = this.allElvesData.filter(c => ElvesEnum[c.id]?.camp === this.$filterCamp)
+            }
+
+            const fightUuids = new Set(config.userData.elvesQueue.map(e => e.uuid))
+
+            this.contentNode.removeAllChildren()
+
+            const layout = this.contentNode.getComponent(Layout)
+            if (layout) {
+                layout.cellSize = new Size(210, 255)
+            }
+
+            let added = 0
+            for (const elves of this.allElvesData) {
+                const elveItemNode = await util.resource.createNodeByPrefab(elveItemPrefab)
+                this.contentNode.addChild(elveItemNode)
+                added++
+
+                const elveItem = elveItemNode.getComponent(ElveItem)
+
+                const mateData = ElvesEnum[elves.id]
+                const elveData: ElveData = {
+                    id: Number(elves.id),
+                    name: elves.extra?.name || mateData?.name || "精灵",
+                    level: starToElveLevel(elves.star || 1),
+                    attr: mapElveAttr(elves.extra?.attr),
+                    num: elves.lv,
+                    isFight: !!fightUuids.has(elves.uuid),
+                }
+
+                try {
+                    const icon = await util.resource.loadResource<SpriteFrame>(
+                        "elves-resource/" + elves.id + "/avatar/spriteFrame",
+                        SpriteFrame,
+                    )
+                    if (icon) elveData.icon = icon
+                } catch (e) { }
+
+                elveItem.init(elveData, () => {
+                    detailCharacterComponent.setCharacter(elves).then()
+                })
+            }
+        } finally {
+            this.$rerenderLock = false
+        }
     }
 
-    // 返回主界面
     public async goHome() {
         await util.scene.go("Home")
     }
 
-    // 判断是否一样以及清空所有的灯光
-    private clearLightAndJudgeIsSame(e: any , type: any) {
+    private clearLightAndJudgeIsSame(e: any, type: any) {
         e.target.parent.children.forEach(n => {
             n.getChildByName("Bk").active = false
         })
@@ -177,41 +182,33 @@ export class ElvesAllCharacterComponent extends Component {
         return true
     }
 
-    // 切换到普通属性
     public SwitchOrdinary(e: any) {
-        if (this.clearLightAndJudgeIsSame(e , CampEnum.ORDINARY))
+        if (this.clearLightAndJudgeIsSame(e, CampEnum.ORDINARY))
             this.filterCamp = CampEnum.ORDINARY
     }
 
-    // 切换到神圣属性
     public SwitchSacred(e: any) {
-        if (this.clearLightAndJudgeIsSame(e , CampEnum.SACRED))
+        if (this.clearLightAndJudgeIsSame(e, CampEnum.SACRED))
             this.filterCamp = CampEnum.SACRED
     }
 
-    // 切换到黑夜属性
     public SwitchDark(e: any) {
-        if (this.clearLightAndJudgeIsSame(e , CampEnum.DARK))
+        if (this.clearLightAndJudgeIsSame(e, CampEnum.DARK))
             this.filterCamp = CampEnum.DARK
     }
 
-    // 切换到机械属性
     public SwitchMachine(e: any) {
-        if (this.clearLightAndJudgeIsSame(e , CampEnum.MACHINE))
+        if (this.clearLightAndJudgeIsSame(e, CampEnum.MACHINE))
             this.filterCamp = CampEnum.MACHINE
     }
 
-    // 切换到自然属性
     public SwitchNature(e: any) {
-        if (this.clearLightAndJudgeIsSame(e , CampEnum.NATURE))
+        if (this.clearLightAndJudgeIsSame(e, CampEnum.NATURE))
             this.filterCamp = CampEnum.NATURE
     }
 
-    // 切换到深渊属性
     public SwitchAbyss(e: any) {
-        if (this.clearLightAndJudgeIsSame(e , CampEnum.ABYSS))
+        if (this.clearLightAndJudgeIsSame(e, CampEnum.ABYSS))
             this.filterCamp = CampEnum.ABYSS
     }
 }
-
-

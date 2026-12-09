@@ -4,13 +4,16 @@ import { LinkKit } from '../../common/3rd/LinkKit';
 import SocketClient from '../../common/socket/SocketClient';
 import { ser } from '../../serviceLogic/Index';
 import LoginServiceNet from '../../serviceNet/LoginServiceNet';
+import type { LoginResource } from '../../serviceNet/LoginServiceNet';
 import HeroServiceNet from '../../serviceNet/HeroServiceNet';
 import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
 import SystemServiceNet from '../../serviceNet/SystemServiceNet';
 import PropServiceNet from '../../serviceNet/PropServiceNet';
+import ArmsServiceNet from '../../serviceNet/ArmsServiceNet';
 import HandleMgr from '../../serviceNet/mgr/HandleMgr';
 import LogUtils from '../../common/util/LogUtils';
 import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
+import { getConfig, stockConfig } from '../../common/Config';
 const { ccclass, property } = _decorator;
 
 @ccclass('LoginUiComponent')
@@ -87,7 +90,7 @@ export class LoginUiComponent extends Component {
             const result = await LoginServiceNet.LoginWithToken();
             if (result.success) {
                 LogUtils.log("自动登录成功", result);
-                this.onLoginSuccess();
+                this.onLoginSuccess(result.resource);
             } else if (result.networkError) {
                 LogUtils.error("自动登录失败，网络未连接:", result.msg);
                 util.message.showUpMessage(find("Canvas"), result.msg || "网络未连接，请稍后重试");
@@ -99,12 +102,23 @@ export class LoginUiComponent extends Component {
         }
     }
 
-    private onLoginSuccess(): void {
-        // 登录成功后先拉取合约配置（缓存新鲜则直接用缓存），后续合约交互依赖该配置
+    private onLoginSuccess(resource?: LoginResource): void {
+        if (resource) {
+            const config = getConfig();
+            config.userData.gold = resource.gold ?? config.userData.gold;
+            config.userData.diamond = resource.diamond ?? config.userData.diamond;
+            config.userData.soul = resource.soul ?? config.userData.soul;
+            if (resource.nickname) config.userData.name = resource.nickname;
+            config.userData.lv = resource.lv ?? config.userData.lv;
+            config.userData.exp = resource.exp ?? config.userData.exp;
+            stockConfig();
+            LogUtils.log("[Login] 已从服务端同步资源 gold=" + config.userData.gold + " diamond=" + config.userData.diamond + " soul=" + config.userData.soul + " name=" + config.userData.name + " lv=" + config.userData.lv);
+        }
         SystemServiceNet.initFromCacheOrQuery();
         HeroServiceNet.queryHeroAll();
         ElvesServiceNet.queryElvesAll();
         PropServiceNet.queryPropAll();
+        ArmsServiceNet.queryArmsAll();
         this.goPreloadForm();
     }
 
@@ -136,7 +150,7 @@ export class LoginUiComponent extends Component {
                 LogUtils.log("登录成功", result);
                 LinkKit.instance.token = result.token;
                 LinkKit.instance.address = result.address;
-                this.onLoginSuccess();
+                this.onLoginSuccess(result.resource);
             } else {
                 LogUtils.error("登录失败:", result.msg);
                 util.message.showUpMessage(find("Canvas"), result.msg || "登录失败，请重试");

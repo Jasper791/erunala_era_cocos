@@ -1,12 +1,11 @@
-import {Label , _decorator, Button, Component, director, Node, Prefab, UITransform} from 'cc';
+import {Label , _decorator, Button, Component, director, Node, Prefab, UITransform, Size, Layout} from 'cc';
 import {util} from "../../common/util/Util";
 import {CharacterAvatarComponent} from "../../resources/prefab-resource/CharacterAvatarComponent";
 import {getConfig} from "../../common/Config";
 import {CampEnum} from "../../common/game/UnitCampEnum";
 import {CharacterEnum} from "../../common/game/character/CharacterEnum";
 import {CharacterCreateData} from "../../common/game/character/CharacterCreateData";
-import {LoadSceneComponent} from "../../resources/prefab-resource/LoadSceneComponent";
-import {CharacterComponent} from "../../resources/prefab-resource/CharacterComponent";
+import { CharacterComponent } from "../../resources/prefab-resource/CharacterComponent";
 import {getLevelFromRare} from "../../common/game/character/CharacterMateState";
 import { HeroDetailCharacterComponent } from './HeroDetailCharacterComponent';
 import HeroServiceNet from '../../serviceNet/HeroServiceNet';
@@ -72,19 +71,27 @@ export class HeroAllCharacterComponent extends Component {
         close()
     }
 
+    private ensureBindings() {
+        if (!this.contentNode) {
+            const view = this.node.getChildByName("View")
+            this.contentNode = view ? view.getChildByName("Content") : null
+            if (!this.contentNode) console.error("[HeroAllCharacterComponent] contentNode 未绑定且自动查找失败!")
+        }
+        if (!this.detailNode) {
+            const parent = this.node.parent
+            this.detailNode = parent ? parent.getChildByName("DetailCharacter") : null
+            if (!this.detailNode) console.error("[HeroAllCharacterComponent] detailNode 未绑定且自动查找失败!")
+        }
+    }
+
     // 开始渲染
     protected async start() {
 
-        this.detailNode.active = false
+        this.ensureBindings()
+        if (this.detailNode) this.detailNode.active = false
 
-        const loadScenesComponent = this.node.parent?.getChildByName("LoadScene")?.getComponent(LoadSceneComponent)
-        if (loadScenesComponent) loadScenesComponent.node.active = true
-        loadScenesComponent?.setProgress(70)
-        this.queryHeroAll()
+        await this.queryHeroAll()
         await this.rerender()
-        loadScenesComponent?.setProgress(100)
-        await loadScenesComponent?.awaitProgressEnd()
-        if (loadScenesComponent) loadScenesComponent.node.active = false
     }
 
     //网络请求 查询钱包地址的所有英雄
@@ -106,17 +113,27 @@ export class HeroAllCharacterComponent extends Component {
     }
 
     // 渲染所有角色
+    private $rerenderLock = false
+
     public async rerender() {
+        if (!this.node || !this.node.isValid) return
+        this.ensureBindings()
+        if (!this.contentNode || !this.contentNode.isValid) return
+        if (this.$rerenderLock) {
+            console.warn("[HeroAllCharacterComponent] rerender 正在执行中，跳过本次调用")
+            return
+        }
+        this.$rerenderLock = true
+        try {
         const config = getConfig()
 
-        // 详细界面组件
+        if (!this.detailNode || !this.detailNode.isValid) return
         const detailCharacterComponent = this.detailNode.getComponent(HeroDetailCharacterComponent)
         // 预制体
         const characterAvatarPrefab =
             await util.resource.loadResource("prefab-resource/CharacterAvatar" , Prefab)
         // 所有的待渲染角色
         this.allCharacterData = [
-            ...config.userData.characterQueue ,
             ...config.userData.characters
         ].sort(this.allSortModel[this.$currentSort].sort)
         // 过滤角色
@@ -124,6 +141,11 @@ export class HeroAllCharacterComponent extends Component {
             this.allCharacterData = this.allCharacterData.filter(c => CharacterEnum[c.id].camp === this.$filterCamp)
         // 全部隐藏
         this.contentNode.removeAllChildren()
+        // 修正 Layout cellSize 匹配预制体尺寸
+        const layout = this.contentNode.getComponent(Layout)
+        if (layout) {
+            layout.cellSize = new Size(235, 285)
+        }
         // 遍历所有
         for (const character of this.allCharacterData) {
             let avatarComponent = this.allCharacterComponent.get(character.uuid)
@@ -138,8 +160,6 @@ export class HeroAllCharacterComponent extends Component {
                 avatarComponent = avatarNode.getComponent(CharacterAvatarComponent)
                 await avatarComponent.setCharacter(character)
                 this.allCharacterComponent.set(character.uuid , avatarComponent)
-
-                this.contentNode.addChild(avatarComponent.node)
             }
             // 存在则修改信息就行
             else await avatarComponent.setCharacter(character)
@@ -147,16 +167,11 @@ export class HeroAllCharacterComponent extends Component {
             avatarComponent.node.on("click" , async (e) => {
                 await detailCharacterComponent.setCharacter(character)
             })
-            /*
-            avatarComponent.node.setScale(
-                this.node.scale.x + 2 ,
-                this.node.scale.y + 2 ,
-                this.node.scale.z ,)
-            */
-            //avatarComponent.getComponent(UITransform).setContentSize(300,300)
             this.contentNode.addChild(avatarComponent.node)
         }
-
+        } finally {
+            this.$rerenderLock = false
+        }
     }
 
     // 返回主界面
@@ -213,5 +228,3 @@ export class HeroAllCharacterComponent extends Component {
             this.filterCamp = CampEnum.ABYSS
     }
 }
-
-

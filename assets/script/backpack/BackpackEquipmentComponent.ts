@@ -1,10 +1,11 @@
 import {find , Prefab , _decorator, Component, Node , Label} from 'cc';
-import {getConfig, stockConfig} from "../../common/Config";
+import {getConfig, stockConfig, syncResourceToServer} from "../../common/Config";
 import {util} from "../../common/util/Util";
 import {EquipmentAvatarComponent} from "../../resources/prefab-resource/EquipmentAvatarComponent";
 import {EquipmentState} from "../../common/game/equipment/EquipmentState";
 import {EquipmentEnum} from "../../common/game/equipment/EquipmentEnum";
 import {EquipmentMateState, getWorthResource} from "../../common/game/equipment/EquipmentMateState";
+import LogUtils from "../../common/util/LogUtils";
 const { ccclass, property } = _decorator;
 
 @ccclass('BackpackEquipmentComponent')
@@ -25,47 +26,50 @@ export class BackpackEquipmentComponent extends Component {
         this.ContentNode.children.forEach(c => {c.destroy()})
         this.ContentNode.removeAllChildren()
         const introduceNode = this.node.getChildByName("Introduce")
-        for (const equipment of config.userData.equipments) {
-            const node = await util.resource.createNodeByPrefab(prefab)
-            await node.getComponent(EquipmentAvatarComponent).setEquipment(equipment)
-            this.ContentNode.addChild(node)
-            const mateState: EquipmentMateState = EquipmentEnum[equipment.id]
-            const state = EquipmentState.createState(equipment.lv , mateState)
-            // 打开简介
-            node.on("click" , () => {
-                this.$currentEquipment = node.getComponent(EquipmentAvatarComponent)
-                // 设置信息
-                introduceNode.active = true
+        const equipments = config.userData.equipments
+        LogUtils.log("[Equipment] rerender count=", equipments.length, equipments)
+        for (let i = 0; i < equipments.length; i++) {
+            const equipment = equipments[i]
+            try {
+                LogUtils.log(`[Equipment] rendering equipment[${i}]`, equipment, "EquipmentEnum[", equipment.id, "]=", !!EquipmentEnum[equipment.id])
+                const node = await util.resource.createNodeByPrefab(prefab)
+                await node.getComponent(EquipmentAvatarComponent).setEquipment(equipment)
+                this.ContentNode.addChild(node)
+                const mateState: EquipmentMateState = EquipmentEnum[equipment.id]
+                if (!mateState) {
+                    LogUtils.warn(`[Equipment] equipment.id=${equipment.id} 无对应 EquipmentEnum 元数据, 点击事件跳过`)
+                    continue
+                }
+                const state = EquipmentState.createState(equipment.lv , mateState)
+                node.on("click" , () => {
+                    this.$currentEquipment = node.getComponent(EquipmentAvatarComponent)
+                    introduceNode.active = true
 
-                introduceNode.getChildByName("Name")
-                    .getComponent(Label).string = state.name
+                    introduceNode.getChildByName("Name")
+                        .getComponent(Label).string = state.name
                     
-                const LvSprite = introduceNode.getChildByName("LvSprite")
-                LvSprite.getChildByName("Lv")
-                    .getComponent(Label).string = ""+ Math.ceil(state.lv)
+                    const LvSprite = introduceNode.getChildByName("LvSprite")
+                    LvSprite.getChildByName("Lv")
+                        .getComponent(Label).string = ""+ Math.ceil(state.lv)
 
-                introduceNode.getChildByName("Attack")
-                    .getComponent(Label).string = "攻击力: " + Math.ceil(state.attack)
-                introduceNode.getChildByName("Defence")
-                    .getComponent(Label).string = "防御力: " + Math.ceil(state.defence)
-                introduceNode.getChildByName("Pierce")
-                    .getComponent(Label).string = "穿透值: " + Math.ceil(state.pierce)
-                introduceNode.getChildByName("Speed")
-                    .getComponent(Label).string = "速度值: " + Math.ceil(state.speed)
-                introduceNode.getChildByName("Block")
-                    .getComponent(Label).string = "格挡值: " + Math.ceil(state.block)
-                introduceNode.getChildByName("Introduce")
-                    .getComponent(Label).string = mateState.description
-                // 设置价格
-                const resource = getWorthResource(this.$currentEquipment.equipment)
-                introduceNode.getChildByName("SlateResource").getChildByName("Gold")
-                    .getChildByName("Number").getComponent(Label)
-                    .string = util.normalData(resource.gold)
-                introduceNode.getChildByName("SlateResource").getChildByName("Diamond")
-                    .getChildByName("Number").getComponent(Label)
-                    .string = util.normalData(resource.diamond)
-            })
+                    introduceNode.getChildByName("Attack")
+                        .getComponent(Label).string = "攻击力: " + Math.ceil(state.attack)
+                    introduceNode.getChildByName("Defence")
+                        .getComponent(Label).string = "防御力: " + Math.ceil(state.defence)
+                    introduceNode.getChildByName("Pierce")
+                        .getComponent(Label).string = "穿透值: " + Math.ceil(state.pierce)
+                    introduceNode.getChildByName("Speed")
+                        .getComponent(Label).string = "速度值: " + Math.ceil(state.speed)
+                    introduceNode.getChildByName("Block")
+                        .getComponent(Label).string = "格挡值: " + Math.ceil(state.block)
+                    introduceNode.getChildByName("Introduce")
+                        .getComponent(Label).string = mateState.description
+                })
+            } catch (err) {
+                LogUtils.error(`[Equipment] 渲染 equipment[${i}] 失败:`, equipment, err)
+            }
         }
+        LogUtils.log("[Equipment] rerender done, children=", this.ContentNode.children.length)
         return close()
     }
 
@@ -95,5 +99,3 @@ export class BackpackEquipmentComponent extends Component {
         await this.rerender()
     }
 }
-
-

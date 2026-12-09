@@ -4,19 +4,16 @@ import ResponseHelper from "./mgr/ResponseHelper";
 import ServiceNetBasic from "./ServiceNetBasic";
 import { getConfig, stockConfig } from "../common/Config";
 import { EquipmentEnum } from "../common/game/equipment/EquipmentEnum";
+import LogUtils from "../common/util/LogUtils";
 
 export default class ArmsServiceNet extends ServiceNetBasic {
   private static registered: boolean = false;
+  private static _pendingArmsAll: Array<() => void> = [];
 
-  /** 所有装备列表（最近一次 queryArmsAll 结果） */
   public static armsList: any[] = [];
-  /** 最近一次 queryArmsAllPage 分页结果 */
   public static armsAllPage: any = null;
-  /** 最近一次 queryArmsOne 结果 */
   public static armsOne: any = null;
-  /** 最近一次 queryArmsEqualData 结果 */
   public static armsEqualData: any = null;
-  /** 最近一次 queryArmsEqualDataPage 分页结果 */
   public static armsEqualDataPage: any = null;
 
   public static registerHandlers(): void {
@@ -24,10 +21,14 @@ export default class ArmsServiceNet extends ServiceNetBasic {
     ArmsServiceNet.registered = true;
     HandleMgr.addHandler(CmdDataModel.ArmsCmd, ArmsCmd.QueryArmsAll, (data: Uint8Array) => {
       const list = ResponseHelper.parseList(data, "Arms.queryArmsAll");
+      LogUtils.log("[ArmsServiceNet] queryArmsAll 返回 list.length=", list ? list.length : 0, list);
       if (list) {
         ArmsServiceNet.armsList = list;
         ArmsServiceNet.applyArmsList(list);
       }
+      const pending = ArmsServiceNet._pendingArmsAll.slice();
+      ArmsServiceNet._pendingArmsAll.length = 0;
+      pending.forEach(r => r());
     });
     HandleMgr.addHandler(CmdDataModel.ArmsCmd, ArmsCmd.QueryArmsAllPage, (d: Uint8Array) => {
       const v = ResponseHelper.parse(d, "Arms.queryArmsAllPage");
@@ -47,28 +48,44 @@ export default class ArmsServiceNet extends ServiceNetBasic {
     });
   }
 
-  /**
-   * 把服务端装备列表写入 config.userData.equipments（BackpackEquipmentComponent 从 config 读取渲染）。
-   * TODO(临时方案): 服务端装备编号(300001+)与客户端资源编号(equipment-resource/001-004)不一致，
-   * 长期方案是服务端扫链(NFT)决定装备类型后两端对齐；当前运行时映射：减 300000 后按已注册装备类型数循环
-   */
   private static applyArmsList(list: any[]): void {
     const config = getConfig();
     config.userData.equipments.length = 0;
-    const typeCount = Object.keys(EquipmentEnum).length || 4;
     list.forEach((a) => {
-      const serverId = String(a.armsId ?? a.id);
-      const n = Number(serverId);
-      const id = isFinite(n) && n > 300000 ? String((n - 300001) % typeCount + 1).padStart(3, "0") : serverId;
-      config.userData.addNewEquipment(id, a.lv ?? 1, a.name);
+      const armsType = a.armsType;
+      const id = armsType != null && armsType > 0
+        ? String(armsType)
+        : String(a.armsId ?? a.id);
+      const extra: any = {
+        name: a.name ?? undefined,
+        attack: a.ad ?? a.attack ?? undefined,
+        defence: a.addef ?? a.defence ?? undefined,
+        ap: a.ap ?? undefined,
+        apdef: a.apdef ?? undefined,
+        speed: a.speed ?? undefined,
+        pierce: a.pierce ?? undefined,
+        block: a.block ?? undefined,
+        hp: a.hp ?? undefined,
+        lv: a.lv ?? 1,
+        rarityTier: a.rarityTier ?? undefined,
+        isShiny: a.isShiny ?? undefined,
+        isFirstEdition: a.isFirstEdition ?? undefined,
+      };
+      LogUtils.log("[ArmsServiceNet] applyArmsList item:", { rawId: a.id, armsId: a.armsId, armsType, finalId: id, lv: a.lv, name: a.name });
+      config.userData.addNewEquipment(id, a.lv ?? 1, a.name, extra);
     });
+    LogUtils.log("[ArmsServiceNet] applyArmsList 完成, equipments.length=", config.userData.equipments.length);
     stockConfig();
   }
 
-  // 查询所有装备
-  public static queryArmsAll(): void {
+  public static queryArmsAll(): Promise<void> {
     ArmsServiceNet.registerHandlers();
-    this.query(CmdDataModel.ArmsCmd, ArmsCmd.QueryArmsAll, "查询所有装备");
+    return new Promise((resolve) => {
+      ArmsServiceNet._pendingArmsAll.push(resolve);
+      if (ArmsServiceNet._pendingArmsAll.length === 1) {
+        this.query(CmdDataModel.ArmsCmd, ArmsCmd.QueryArmsAll, "查询所有装备");
+      }
+    });
   }
 
   public static queryArmsAllPage(pageNum: number, pageSize: number): void {

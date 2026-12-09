@@ -6,7 +6,6 @@ const { ccclass, property } = _decorator;
 export class ElvesPropertyScene extends Component {
     start() {
         const params = SceneNavigator.takeParams<{ id: number }>();
-         console.log('ElvesPropertyScene received params:', params);
     }
 
     onBackClick() {
@@ -37,4 +36,3 @@ export class ElvesPropertyScene extends Component {
 
     }
 }
-

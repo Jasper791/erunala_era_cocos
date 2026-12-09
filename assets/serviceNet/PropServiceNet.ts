@@ -7,16 +7,12 @@ import ServiceNetBasic from "./ServiceNetBasic";
 
 export default class PropServiceNet extends ServiceNetBasic {
   private static registered: boolean = false;
+  private static _pendingPropAll: Array<() => void> = [];
 
-  /** 所有道具列表（最近一次 queryPropAll 结果） */
   public static propList: any[] = [];
-  /** 最近一次 queryPropAllPage 分页结果 */
   public static propAllPage: any = null;
-  /** 最近一次 queryPropOne 结果 */
   public static propOne: any = null;
-  /** 最近一次 queryPropEqualData 结果 */
   public static propEqualData: any = null;
-  /** 最近一次 queryPropEqualDataPage 分页结果 */
   public static propEqualDataPage: any = null;
 
   public static registerHandlers(): void {
@@ -24,10 +20,14 @@ export default class PropServiceNet extends ServiceNetBasic {
     PropServiceNet.registered = true;
     HandleMgr.addHandler(CmdDataModel.PropCmd, PropCmd.QueryPropAll, (data: Uint8Array) => {
       const list = ResponseHelper.parseList(data, "Prop.queryPropAll");
+      LogUtils.log("[PropServiceNet] queryPropAll 返回 list.length=", list ? list.length : 0, list);
       if (list) {
         PropServiceNet.propList = list;
         PropServiceNet.applyPropList(list);
       }
+      const pending = PropServiceNet._pendingPropAll.slice();
+      PropServiceNet._pendingPropAll.length = 0;
+      pending.forEach(r => r());
     });
     HandleMgr.addHandler(CmdDataModel.PropCmd, PropCmd.QueryPropAllPage, (d: Uint8Array) => {
       const v = ResponseHelper.parse(d, "Prop.queryPropAllPage");
@@ -47,22 +47,29 @@ export default class PropServiceNet extends ServiceNetBasic {
     });
   }
 
-  // 将服务端道具列表落到用户背包（propId 补足三位对应客户端道具 id，amount 即数量）
   private static applyPropList(list: any[]): void {
     const config = getConfig();
     config.userData.backpack.length = 0;
     list.forEach((p) => {
       const num = Number(p?.amount ?? 0);
+      const propId = p?.propId;
+      LogUtils.log("[PropServiceNet] applyPropList item:", { propId, amount: num, raw: p });
       if (!isFinite(num) || num <= 0) return;
-      config.userData.addNewItem(String(p.propId).padStart(3, "0"), num);
+      if (propId == null) return;
+      config.userData.addNewItem(String(propId), num);
     });
+    LogUtils.log("[PropServiceNet] applyPropList 完成, backpack.length=", config.userData.backpack.length);
     stockConfig();
   }
 
-  // 查询所有道具
-  public static queryPropAll(): void {
+  public static queryPropAll(): Promise<void> {
     PropServiceNet.registerHandlers();
-    this.query(CmdDataModel.PropCmd, PropCmd.QueryPropAll, "查询所有道具");
+    return new Promise((resolve) => {
+      PropServiceNet._pendingPropAll.push(resolve);
+      if (PropServiceNet._pendingPropAll.length === 1) {
+        this.query(CmdDataModel.PropCmd, PropCmd.QueryPropAll, "查询所有道具");
+      }
+    });
   }
 
   public static queryPropAllPage(pageNum: number, pageSize: number): void {

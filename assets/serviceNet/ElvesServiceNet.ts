@@ -20,6 +20,8 @@ export default class ElvesServiceNet extends ServiceNetBasic {
   /** 最近一次 queryElvesEqualDataPage 分页结果 */
   public static elvesEqualDataPage: any = null
 
+  private static pendingQueryElvesAll: Array<(success: boolean) => void> = []
+
   public static registerHandlers(): void {
     if (ElvesServiceNet.registered) return
     ElvesServiceNet.registered = true
@@ -30,11 +32,18 @@ export default class ElvesServiceNet extends ServiceNetBasic {
         try {
           const res = decodeResponseProto(data)
           LogUtils.log("ElvesServiceNet.QueryElvesAll response:", res)
-          if (!res.success) return
-          const page = typeof res.data === "string" ? JSON.parse(res.data) : res.data
-          ElvesServiceNet.applyElvesPage(page)
+          if (res.success) {
+            const page = typeof res.data === "string" ? JSON.parse(res.data) : res.data
+            ElvesServiceNet.applyElvesPage(page)
+          }
+          const pending = ElvesServiceNet.pendingQueryElvesAll.slice()
+          ElvesServiceNet.pendingQueryElvesAll.length = 0
+          pending.forEach(r => r(!!res.success))
         } catch (e) {
           LogUtils.error("ElvesServiceNet.QueryElvesAll error:", e)
+          const pending = ElvesServiceNet.pendingQueryElvesAll.slice()
+          ElvesServiceNet.pendingQueryElvesAll.length = 0
+          pending.forEach(r => r(false))
         }
       }
     )
@@ -60,24 +69,45 @@ export default class ElvesServiceNet extends ServiceNetBasic {
     const config = getConfig()
     // 服务端 QueryElvesAll 直接返回精灵数组（非分页对象），需兼容两种形态
     const list: any[] = Array.isArray(page) ? page : (page?.elvesProtoList || page?.list || [])
+    LogUtils.log("[ElvesServiceNet] applyElvesPage 收到条数:", list.length, "page类型:", Array.isArray(page) ? "array" : typeof page)
     config.userData.elves.length = 0
     config.userData.elvesQueue.length = 0
     list.forEach((e) => {
       const serverId = String(e.elvesId ?? e.id)
-      // TODO(临时方案): 服务端精灵编号(200001+)与客户端资源编号(001-003)不一致，
-      // 长期方案是服务端扫链(NFT)决定精灵类型后两端对齐；当前运行时映射：减 200000 后按 3 个精灵资源循环
-      const n = Number(serverId)
-      const id = isFinite(n) && n > 200000 ? String((n - 200001) % 3 + 1).padStart(3, "0") : serverId
+      const elvesType = e.elvesType
+      const id = elvesType != null && elvesType > 0
+        ? String(elvesType)
+        : String((Number(serverId) - 200001) % 3 + 1)
       const ec: ElvesCreateData = {
         id,
         serverId,
         lv: e.lv ?? 1,
         star: e.star ?? 1,
         extra: {
+          name: e.name ?? undefined,
+          attr: e.attr ?? undefined,
+          sex: e.sex ?? undefined,
+          exp: e.exp ?? undefined,
           maxHp: e.hp ?? undefined,
           hp: e.hp ?? undefined,
+          tmpHp: e.tmpHp ?? undefined,
           attack: e.ad ?? undefined,
+          ap: e.ap ?? undefined,
           defence: e.addef ?? undefined,
+          apdef: e.apdef ?? undefined,
+          speed: e.speed ?? undefined,
+          block: e.block ?? undefined,
+          pierce: e.pierce ?? undefined,
+          critical: e.critical ?? undefined,
+          dodeg: e.dodeg ?? undefined,
+          curePercent: e.curePercent != null ? e.curePercent / 100 : undefined,
+          rarityTier: e.rarityTier ?? undefined,
+          isShiny: e.isShiny ?? undefined,
+          mintQuality: e.mintQuality ?? undefined,
+          psaScore: e.psaScore ?? undefined,
+          generation: e.generation ?? undefined,
+          lastBreedTime: e.lastBreedTime ?? undefined,
+          gene: e.gene ?? undefined,
         } as any,
       }
       config.userData.addNewElves(ec)
@@ -92,12 +122,22 @@ export default class ElvesServiceNet extends ServiceNetBasic {
         clo: (i % 3) + 1,
       })
     }
+    LogUtils.log("[ElvesServiceNet] applyElvesPage 处理完成: elves.length=", config.userData.elves.length, "elvesQueue.length=", config.userData.elvesQueue.length)
     stockConfig()
   }
 
-  public static queryElvesAll(): void {
+  public static async queryElvesAll(): Promise<boolean> {
     ElvesServiceNet.registerHandlers()
-    this.query(CmdDataModel.ElvesCmd, ElvesCmd.QueryElvesAll, "查询所有精灵")
+    return new Promise<boolean>((resolve) => {
+      ElvesServiceNet.pendingQueryElvesAll.push(resolve)
+      if (ElvesServiceNet.pendingQueryElvesAll.length === 1) {
+        const sent = this.query(CmdDataModel.ElvesCmd, ElvesCmd.QueryElvesAll, "查询所有精灵")
+        if (!sent) {
+          ElvesServiceNet.pendingQueryElvesAll.pop()
+          resolve(false)
+        }
+      }
+    })
   }
 
   public static queryElvesAllPage(pageNum: number, pageSize: number): void {

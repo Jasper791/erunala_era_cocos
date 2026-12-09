@@ -1,5 +1,5 @@
 import { _decorator, AudioSource, Component, director, Node , Label} from 'cc';
-import { getConfig, stockConfig } from '../../common/Config';
+import { getConfig, stockConfig, syncResourceToServer } from '../../common/Config';
 import {util} from "../../common/util/Util";
 import { common, FightReward } from '../../common/Common';
 import { FightMapComponent } from './FightComponent';
@@ -45,6 +45,7 @@ export class EndComponent extends Component {
         common.rightCharacterQueue.length = 0
         // 保存数据
         stockConfig()
+        syncResourceToServer()
     }
 
     update(deltaTime: number) {
@@ -89,5 +90,3 @@ export class EndComponent extends Component {
         util.scene.go("Hero")
     }
 }
-
-

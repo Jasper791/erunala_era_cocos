@@ -4,7 +4,7 @@ import { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
 import { CharacterComponent } from '../../resources/prefab-resource/CharacterComponent';
 import { ElvesComponent } from '../../resources/prefab-resource/ElvesComponent';
 import { BaseUnitComponent } from '../../resources/prefab-resource/BaseUnitComponent';
-import { LoadSceneComponent } from '../../resources/prefab-resource/LoadSceneComponent';
+import { PreLoadingManager } from '../../resources/prefab-resource/pre-loading/PreLoadingManager';
 import {util} from "../../common/util/Util";
 import { getConfig } from '../../common/Config';
 import { common } from '../../common/Common';
@@ -45,26 +45,27 @@ export class FightMapComponent extends Component {
     private progressNode: Node
 
     protected async onLoad() {
-        const loadSceneComponent = this.progressNode.getComponent(LoadSceneComponent)
-        this.progressNode.active = true
-        let progress = 10
-        loadSceneComponent.setProgress(progress)
+        const loading = PreLoadingManager.instance;
+        await loading.show('战斗加载中...');
+        let progress = 0.1;
+        loading.setProgress(progress)
         await this.createCharacterToMap([
             ...common.leftCharacterQueue , ...common.rightCharacterQueue
         ] , () => {
-            loadSceneComponent.setProgress(progress + 10)
+            loading.setProgress(progress + 0.1)
         })
-        progress = 40
-        loadSceneComponent.setProgress(progress)
+        progress = 0.4
+        loading.setProgress(progress)
         await this.createElvesToMap([
             ...common.leftElvesQueue , ...common.rightElvesQueue
         ] , () => {
-            loadSceneComponent.setProgress(progress + 15)
+            loading.setProgress(progress + 0.15)
         })
-        loadSceneComponent.setProgress(80)
+        loading.setProgress(0.8)
         await this.setFightScene()
-        loadSceneComponent.setProgress(100)
-        await loadSceneComponent.awaitProgressEnd()
+        loading.setProgress(1)
+        await new Promise(res => setTimeout(res, 400));
+        await loading.hide();
         if (await this.nextRound()) this.fightSuccess()
         else this.fightFailure()
     }

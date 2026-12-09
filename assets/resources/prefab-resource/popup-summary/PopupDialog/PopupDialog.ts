@@ -67,11 +67,11 @@ export class PopupDialog extends Component {
     }
 
     protected onDestroy() {
-        this.maskNode?.off(Node.EventType.TOUCH_END, this.onMaskClick, this);
-        this.content?.off(Node.EventType.SIZE_CHANGED, this.refresh, this);
-        this.content?.off(Node.EventType.CHILD_ADDED, this.scheduleRefresh, this);
-        this.content?.off(Node.EventType.CHILD_REMOVED, this.scheduleRefresh, this);
-        view.off('canvas-resize', this.refresh, this);
+        try { this.maskNode?.off(Node.EventType.TOUCH_END, this.onMaskClick, this); } catch (_) {}
+        try { this.content?.off(Node.EventType.SIZE_CHANGED, this.refresh, this); } catch (_) {}
+        try { this.content?.off(Node.EventType.CHILD_ADDED, this.scheduleRefresh, this); } catch (_) {}
+        try { this.content?.off(Node.EventType.CHILD_REMOVED, this.scheduleRefresh, this); } catch (_) {}
+        try { view.off('canvas-resize', this.refresh, this); } catch (_) {}
     }
 
     /** 内容填充完后调用 */

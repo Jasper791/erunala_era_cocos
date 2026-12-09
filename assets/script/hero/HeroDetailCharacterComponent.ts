@@ -4,7 +4,7 @@ import {util} from "../../common/util/Util";
 import {CharacterComponent} from "../../resources/prefab-resource/CharacterComponent";
 import {CharacterEnum} from "../../common/game/character/CharacterEnum";
 import {getLevelFromRare} from "../../common/game/character/CharacterMateState";
-import {getConfig, stockConfig} from "../../common/Config";
+import {getConfig, stockConfig, syncResourceToServer} from "../../common/Config";
 import {UserResourceUiComponent} from "../../resources/prefab-resource/UserResourceUiComponent";
 import { HeroAllCharacterComponent } from './HeroAllCharacterComponent';
 
@@ -25,57 +25,101 @@ export class HeroDetailCharacterComponent extends Component {
     // 加载角色
     private async initCharacter(character: CharacterCreateData) {
         this.currentCharacterData = character
-        // 角色预制体
         const characterPrefab = await util.resource.loadResource("prefab-resource/Character" , Prefab)
-        // 角色节点
         const characterNode = await util.resource.createNodeByPrefab(characterPrefab)
-        // 几个节点移除
         characterNode.getChildByName("State").active = false
         characterNode.getChildByName("EnergeMaxEffect").active = false
-        // 设置角色
-        await characterNode.getComponent(CharacterComponent)
+        const initResult = await characterNode.getComponent(CharacterComponent)
             .initCharacter({
                 ...character ,
                 direction: "left" ,
                 characterScale: 1.3
             } , null)
-        // 设置位置
+        if (!initResult) {
+            console.error("[HeroDetailCharacterComponent] initCharacter failed, aborting")
+            return
+        }
+        const characterNodeParent = this.node.getChildByName("CharacterNode")
+        characterNodeParent.addChild(characterNode)
         characterNode.setPosition(0,0,0)
-        this.node.getChildByName("CharacterNode").addChild(characterNode)
+        characterNode.setSiblingIndex(characterNodeParent.children.length - 1)
         this.currentCharacterComponent = characterNode.getComponent(CharacterComponent)
-        // 注意：此处不能播放动画，面板尚未激活(this.node.active=false)，
-        // sp.Skeleton 激活时会重建清空动画轨道；待机播放见 setCharacter
     }
 
-    // 设置角色属性面包
+    // 设置角色属性面板
     private async initProperty() {
         const characterState = this.currentCharacterComponent.state
-        // 背景显示
-        //const backgroundNode = this.node.getChildByName("Background")
-        //backgroundNode.children.forEach(n => n.active = false)
-        //this.node.getChildByName("Background").getChildByName(characterState.camp.split(" ")[1]).active = true
-        // Ui渲染
-        
         const characterNode = this.node.getChildByName("CharacterNode")
-        characterNode.getChildByName("Name").getComponent(Label).string = characterState.name.toString()
+        const propertyNode = this.node.getChildByName("Property")
+
+        // === CharacterNode 头部基础信息（激活 Hero.scene 预设的静态 UI 节点） ===
+        const nodeName = characterNode.getChildByName("Name")
+        nodeName.active = true
+        nodeName.getComponent(Label).string = characterState.name.toString()
 
         const lvImg = characterNode.getChildByName("LvImg")
-        lvImg.getChildByName("Lv").getComponent(Label).string =  characterState.lv.toString()
+        lvImg.active = true
+        lvImg.getChildByName("Lv").getComponent(Label).string = characterState.lv.toString()
 
-        const propertyNode = this.node.getChildByName("Property")
-        // 星级设置
+        // === BattleNum 战力 ===
+        const battleNumNode = this.node.getChildByName("BattleNum")
+        const battlePower = characterState.power > 0
+            ? characterState.power
+            : Math.floor(
+                characterState.maxHp * 0.1 +
+                characterState.attack + characterState.ap +
+                characterState.defence + characterState.apdef +
+                characterState.speed * 0.5 +
+                characterState.pierce + characterState.block +
+                characterState.critical + characterState.dodeg
+              )
+        battleNumNode.getChildByName("Label").getComponent(Label).string = "战力: " + battlePower
+
+        // === info-sub: 等级 / 性别 / 经验（节点默认全 active=true，只填值） ===
+        const infoSub = propertyNode.getChildByName("info-sub")
+        infoSub.getChildByName("level-num").getComponent(Label).string = characterState.lv.toString()
+        const sexLabel = infoSub.getChildByName("sex").getComponent(Label)
+        sexLabel.string = characterState.sex === 1 ? "性别:雄" : (characterState.sex === 2 ? "性别:雌" : "性别:—")
+        infoSub.getChildByName("jinyan").getComponent(Label).string = "经验:" + characterState.exp.toString()
+
+        // === Info (ScrollView) 属性列表 ===
+        const infoContent = propertyNode.getChildByName("Info")
+            .getChildByName("ScrollView")
+            .getChildByName("view")
+            .getChildByName("content")
+        const setPropValue = (rowIndex: number, colIndex: number, value: number) => {
+            const rows = infoContent.children
+            if (rowIndex >= rows.length) return
+            const props = rows[rowIndex].children
+            if (colIndex >= props.length) return
+            const valueLabel = props[colIndex].getChildByName("Value")
+            if (valueLabel) valueLabel.getComponent(Label).string = Math.ceil(value) + ""
+        }
+        setPropValue(0, 0, characterState.exp)
+        setPropValue(0, 1, characterState.defence)
+        setPropValue(1, 0, characterState.attack)
+        setPropValue(1, 1, characterState.apdef)
+        setPropValue(2, 0, characterState.ap)
+        setPropValue(2, 1, characterState.dodeg)
+        setPropValue(3, 0, characterState.maxHp)
+        setPropValue(3, 1, characterState.pierce)
+        setPropValue(4, 0, characterState.block)
+        setPropValue(4, 1, characterState.critical)
+
+        // === 星级设置 ===
         const allStars = propertyNode.getChildByName("Stars").children
         allStars.forEach(s => s.getChildByName("teamupgrade_icon").active = false)
-        for (let i = 0; i < characterState.star; i++)
+        const starCount = Math.min(characterState.star || 0, allStars.length)
+        for (let i = 0; i < starCount; i++)
             allStars[i].getChildByName("teamupgrade_icon").active = true
 
-        // 升级材料设置
+        // === 升级材料设置 ===
         propertyNode.getChildByName("LevelUpGold")
             .getComponent(Label).string = util.normalData(this.getLevelUpGold())
         propertyNode.getChildByName("LevelUpSoul")
             .getComponent(Label).string = util.normalData(this.getLevelUpSoul())
 
-        // 升星材料设置
+        // === 升星材料设置 ===
         propertyNode.getChildByName("StarUpGold").active = false
         propertyNode.getChildByName("StarUpDiamond").active = false
         propertyNode.getChildByName("HeroStar").active = false
@@ -89,87 +133,78 @@ export class HeroDetailCharacterComponent extends Component {
                 .getComponent(Label).string = util.normalData(this.getStarUpDiamond())
         }
 
-        // 阵营设置
-        propertyNode.getChildByName("Camp").getComponent(Sprite)
-            .spriteFrame = await util.resource.loadResource(
-             "ui-resource/camp/" + characterState.camp.split(" ")[1] + "/spriteFrame"
-            , SpriteFrame
-        )
+        // === 阵营设置 ===
+        const campNode = propertyNode.getChildByName("Camp")
+        if (campNode.active) {
+            campNode.getComponent(Sprite).spriteFrame = await util.resource.loadResource(
+                "ui-resource/camp/" + characterState.camp.split(" ")[1] + "/spriteFrame",
+                SpriteFrame
+            )
+        }
 
-        // 职业设置
-        propertyNode.getChildByName("Career").getComponent(Sprite)
-            .spriteFrame = await util.resource.loadResource(
-            "ui-resource/career/" + characterState.mateData.career + "/spriteFrame"
-            , SpriteFrame
-        )
+        // === 职业设置 ===
+        const careerNode = propertyNode.getChildByName("Career")
+        if (careerNode.active) {
+            careerNode.getComponent(Sprite).spriteFrame = await util.resource.loadResource(
+                "ui-resource/career/" + characterState.mateData.career + "/spriteFrame",
+                SpriteFrame
+            )
+        }
 
-        // 生命属性设置
-        propertyNode.getChildByName("HpNumber")
-            .getChildByName("Value").getComponent(Label).string = Math.ceil(characterState.maxHp) + ''
-        // 攻击属性设置
-        propertyNode.getChildByName("AttackNumber")
-            .getChildByName("Value").getComponent(Label).string = Math.ceil(characterState.attack) + ''
-        // 防御属性设置
-        propertyNode.getChildByName("DefenceNumber")
-            .getChildByName("Value").getComponent(Label).string = Math.ceil(characterState.defence) + ''
-        // 速度属性设置
-        propertyNode.getChildByName("SpeedNumber")
-            .getChildByName("Value").getComponent(Label).string = Math.ceil(characterState.speed) + ''
+        // === 旧的属性显示节点（当前 active=false 暂跳过，保留兼容） ===
+        const hpNumNode = propertyNode.getChildByName("HpNumber")
+        if (hpNumNode.active)
+            hpNumNode.getChildByName("Value").getComponent(Label).string = Math.ceil(characterState.maxHp) + ''
+        const atkNumNode = propertyNode.getChildByName("AttackNumber")
+        if (atkNumNode.active)
+            atkNumNode.getChildByName("Value").getComponent(Label).string = Math.ceil(characterState.attack) + ''
+        const defNumNode = propertyNode.getChildByName("DefenceNumber")
+        if (defNumNode.active)
+            defNumNode.getChildByName("Value").getComponent(Label).string = Math.ceil(characterState.defence) + ''
+        const spdNumNode = propertyNode.getChildByName("SpeedNumber")
+        if (spdNumNode.active)
+            spdNumNode.getChildByName("Value").getComponent(Label).string = Math.ceil(characterState.speed) + ''
 
+        // === 技能组合设置 ===
         const skill = propertyNode.getChildByName("Skill")
-        // 技能组合设置
         const skillsNode = skill.getChildByName("Skills")
 
-        // 设置技能图标
         skillsNode.getChildByName("Attack").getComponent(Sprite).spriteFrame =
-            await util.resource.loadResource("character-resource/" + characterState.id + "/attack/spriteFrame" , SpriteFrame)
+            await util.resource.loadResource("hero-resource/" + characterState.id + "/attack/spriteFrame" , SpriteFrame)
         skillsNode.getChildByName("Addition-1").getComponent(Sprite).spriteFrame =
-            await util.resource.loadResource("character-resource/" + characterState.id + "/addition_1/spriteFrame" , SpriteFrame)
+            await util.resource.loadResource("hero-resource/" + characterState.id + "/addition_1/spriteFrame" , SpriteFrame)
         skillsNode.getChildByName("Addition-2").getComponent(Sprite).spriteFrame =
-            await util.resource.loadResource("character-resource/" + characterState.id + "/addition_2/spriteFrame" , SpriteFrame)
+            await util.resource.loadResource("hero-resource/" + characterState.id + "/addition_2/spriteFrame" , SpriteFrame)
         skillsNode.getChildByName("Skill").getComponent(Sprite).spriteFrame =
-            await util.resource.loadResource("character-resource/" + characterState.id + "/skill/spriteFrame" , SpriteFrame)
-        // 如果没有则隐藏
+            await util.resource.loadResource("hero-resource/" + characterState.id + "/skill/spriteFrame" , SpriteFrame)
         skillsNode.children.forEach(c => {
             c.active = false;
             (c.getComponent(Sprite).spriteFrame) && (c.active = true)
         })
-        // 设置技能简介
         skillsNode.getChildByName("Attack")
-            .getChildByName("Introduce")
-            .getChildByName("Message")
+            .getChildByName("Introduce").getChildByName("Message")
             .getComponent(Label).string = characterState.mateData.attackIntroduce
         skillsNode.getChildByName("Addition-1")
-            .getChildByName("Introduce")
-            .getChildByName("Message")
+            .getChildByName("Introduce").getChildByName("Message")
             .getComponent(Label).string = characterState.mateData.addition_1_introduce
-        // 2星以上才解锁技能
         if (characterState.star < 2) {
-            skillsNode.getChildByName("Addition-1").getChildByName("UnOpen")
-                .active = true
-        } else  {
-            skillsNode.getChildByName("Addition-1").getChildByName("UnOpen")
-                .active = false
+            skillsNode.getChildByName("Addition-1").getChildByName("UnOpen").active = true
+        } else {
+            skillsNode.getChildByName("Addition-1").getChildByName("UnOpen").active = false
         }
         skillsNode.getChildByName("Addition-2")
-            .getChildByName("Introduce")
-            .getChildByName("Message")
+            .getChildByName("Introduce").getChildByName("Message")
             .getComponent(Label).string = characterState.mateData.addition_2_introduce
-        // 4星以上才解锁技能
         if (characterState.star < 4) {
-            skillsNode.getChildByName("Addition-2").getChildByName("UnOpen")
-                .active = true
-        } else  {
-            skillsNode.getChildByName("Addition-2").getChildByName("UnOpen")
-                .active = false
+            skillsNode.getChildByName("Addition-2").getChildByName("UnOpen").active = true
+        } else {
+            skillsNode.getChildByName("Addition-2").getChildByName("UnOpen").active = false
         }
         skillsNode.getChildByName("Skill")
-            .getChildByName("Introduce")
-            .getChildByName("Message")
+            .getChildByName("Introduce").getChildByName("Message")
             .getComponent(Label).string = characterState.mateData.skillIntroduce
-        // 当前显示的
+
         let currentShowSkillIntroduceNode: Node = null
-        // 全部绑定事件
         skillsNode.children.forEach(node => {
             node.getChildByName("Introduce").active = false
             node.off("click")
@@ -179,13 +214,11 @@ export class HeroDetailCharacterComponent extends Component {
                     currentShowSkillIntroduceNode = node
                     return
                 } else if (currentShowSkillIntroduceNode === node) {
-                    currentShowSkillIntroduceNode.getChildByName("Introduce")
-                        .active = false
+                    currentShowSkillIntroduceNode.getChildByName("Introduce").active = false
                     currentShowSkillIntroduceNode = null
                     return;
                 } else {
-                    currentShowSkillIntroduceNode.getChildByName("Introduce")
-                        .active = false
+                    currentShowSkillIntroduceNode.getChildByName("Introduce").active = false
                     node.getChildByName("Introduce").active = true
                     currentShowSkillIntroduceNode = node
                 }
@@ -198,35 +231,53 @@ export class HeroDetailCharacterComponent extends Component {
     // 设置并显示界面
     public async setCharacter(character: CharacterCreateData) {
         const closeFunction = await util.message.loadData()
-        // 如果上一次的还在
-        if (this.currentCharacterComponent) {
-            this.currentCharacterComponent.node.destroy()
-            this.currentCharacterComponent = null
+        try {
+            if (this.currentCharacterComponent) {
+                this.currentCharacterComponent.node.destroy()
+                this.currentCharacterComponent = null
+            }
+            await this.initCharacter({
+                ...character ,
+                isBoss: true ,
+            })
+            if (!this.currentCharacterComponent) {
+                console.error("[HeroDetailCharacterComponent] currentCharacterComponent is null after initCharacter, aborting")
+                return
+            }
+            await this.initProperty()
+            this.node.active = true
+            await new Promise(res => setTimeout(res, 10))
+            await this.currentCharacterComponent.playCharacterAnimation("rest").then()
+        } catch (e) {
+            console.error("[HeroDetailCharacterComponent.setCharacter] EXCEPTION:", e)
+        } finally {
+            closeFunction()
         }
-        await this.initCharacter({
-            ...character ,
-            isBoss: true ,
-        })
-        await this.initProperty()
-        this.node.active = true
-        // sp.Skeleton 在节点激活(onEnable)时会重建内部动画状态并清空已设置的轨道，
-        // 待机动画必须在面板激活之后再播放，否则角色保持静止
-        if (this.currentCharacterComponent)
-            this.currentCharacterComponent.playCharacterAnimation("rest").then()
-        closeFunction()
     }
 
-    // 退出时
     protected onDisable() {
-        if (this.currentCharacterComponent)
+        if (this.currentCharacterComponent) {
             this.currentCharacterComponent.node.destroy()
+        }
         this.currentCharacterComponent = null
-        this.allCharacterNode.getComponent(HeroAllCharacterComponent).rerender()
-            .then()
+        if (this.node && this.node.isValid && this.allCharacterNode && this.allCharacterNode.isValid) {
+            const allComp = this.allCharacterNode.getComponent(HeroAllCharacterComponent)
+            if (allComp && allComp.node && allComp.node.isValid) {
+                allComp.rerender().catch(() => {})
+            }
+        }
     }
 
     // 返回界面
     public goBack() { this.node.active = false }
+
+    public async goMining() {
+        await util.scene.go("Mining")
+    }
+
+    public async goChallenge() {
+        await util.scene.go("Challenge")
+    }
 
     // 播放Spine动画
     public playSpineAnimation(skeleton: sp.Skeleton , name: string) {
@@ -270,7 +321,7 @@ export class HeroDetailCharacterComponent extends Component {
             .updateUI();
         let character:  CharacterCreateData
         // 升级
-        [...config.userData.characterQueue , ...config.userData.characters].forEach(c => {
+        [...config.userData.characters].forEach(c => {
             if (c.uuid !== this.currentCharacterData.uuid) return
             c.lv++
             character = c
@@ -320,7 +371,7 @@ export class HeroDetailCharacterComponent extends Component {
             .updateUI();
         let character:  CharacterCreateData
         // 升级
-        [...config.userData.characterQueue , ...config.userData.characters].forEach(c => {
+        [...config.userData.characters].forEach(c => {
             if (c.uuid !== this.currentCharacterData.uuid) return
             c.star = (c.star || 1) + 1
             character = c

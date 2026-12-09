@@ -1,4 +1,5 @@
 import { director } from 'cc';
+import { SceneLoader } from './SceneLoader';
 
 interface StackItem {
     name: string;                       // 场景名
@@ -18,22 +19,21 @@ export class SceneNavigator {
      * @param params       传给目标场景的参数
      * @param currentState 当前场景要保存的状态（返回时交还）
      */
-    static push(name: string, params?: Record<string, any>, currentState?: Record<string, any>) {
+    static async push(name: string, params?: Record<string, any>, currentState?: Record<string, any>) {
         const cur = director.getScene()?.name;
         if (cur) this._stack.push({ name: cur, state: currentState });
         this._params = params ?? null;
-        director.loadScene(name);
+        await SceneLoader.instance.load(name);
     }
 
-    /** 返回上一个场景，并把之前保存的状态交还给它 */
-    static back() {
+    static async back() {
         const prev = this._stack.pop();
         if (!prev) {
             console.warn('[SceneNavigator] 已经没有上一页了');
             return;
         }
         this._params = prev.state ?? null;
-        director.loadScene(prev.name);
+        await SceneLoader.instance.load(prev.name);
     }
 
     /** 读取一次性参数 / 返回时还原的状态（读完即清空） */

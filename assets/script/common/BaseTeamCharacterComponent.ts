@@ -1,6 +1,6 @@
 import { _decorator, Component, Node, Prefab , EventMouse , NodeEventType , find} from 'cc';
 import {CharacterAvatarComponent} from "../../resources/prefab-resource/CharacterAvatarComponent";
-import {LoadSceneComponent} from "../../resources/prefab-resource/LoadSceneComponent";
+import { PreLoadingManager } from "../../resources/prefab-resource/pre-loading/PreLoadingManager";
 import {util} from "../../common/util/Util";
 import {getConfig, stockConfig} from "../../common/Config";
 const { property } = _decorator;
@@ -37,14 +37,14 @@ export class BaseTeamCharacterComponent extends Component {
     // 开始渲染
     protected async start() {
         // 场景未内嵌 LoadScene 节点时容错（进度条流程可选）
-        const loadScenesComponent = this.node.parent?.getChildByName("LoadScene")?.getComponent(LoadSceneComponent)
-        if (loadScenesComponent) loadScenesComponent.node.active = true
-        loadScenesComponent?.setProgress(70)
+        const loading = PreLoadingManager.instance;
+        await loading.show('加载中...');
+        loading.setProgress(0.7);
         // 第一次渲染
         await this.rerender()
-        loadScenesComponent?.setProgress(100)
-        await loadScenesComponent?.awaitProgressEnd()
-        if (loadScenesComponent) loadScenesComponent.node.active = false
+        loading.setProgress(1);
+        await new Promise(res => setTimeout(res, 400));
+        await loading.hide();
     }
 
     // 渲染
@@ -54,7 +54,7 @@ export class BaseTeamCharacterComponent extends Component {
         // 角色头像预制体
         const characterAvatarPrefab =
             await util.resource.loadResource("prefab-resource/CharacterAvatar" , Prefab);
-        const allCharacter = [...config.userData.characterQueue , ...config.userData.characters]
+        const allCharacter = [...config.userData.characters]
         for (const character of allCharacter) {
             let characterAvatarComponent = this.allCharacterAvatar.get(character.uuid)
             if (!characterAvatarComponent) {

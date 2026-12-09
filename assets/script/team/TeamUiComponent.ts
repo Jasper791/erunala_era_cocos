@@ -7,7 +7,7 @@ export class TeamUiComponent extends Component {
 
     // 回主界面
     public async goHome() {
-        await util.scene.go("Home")
+        await util.scene.home()
     }
 
 }

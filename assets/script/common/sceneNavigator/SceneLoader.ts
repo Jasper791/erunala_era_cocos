@@ -1,4 +1,6 @@
 import { director } from 'cc';
+import { PreLoadingManager } from '../../../resources/prefab-resource/pre-loading/PreLoadingManager';
+import { BackBtnBinder } from '../BackBtnBinder';
 
 export type ProgressCallback = (progress: number) => void;
 
@@ -90,11 +92,26 @@ export class SceneLoader {
         if (this._switching) return false;
         this._switching = true;
 
-        const ok = await this.preload(name, onProgress);
+        const loading = PreLoadingManager.instance;
+        try {
+            await loading.show('加载中...');
+        } catch (e) {
+            console.warn('[SceneLoader] 无法显示 Loading 遮罩,继续无遮罩切换', e);
+        }
+
+        const ok = await this.preload(name, (p) => {
+            loading.setProgress(p);
+            onProgress?.(p);
+        });
+
         if (!ok) {
             this._switching = false;
+            loading.hide().catch(() => { });
             return false;
         }
+
+        loading.setProgress(1);
+        await new Promise(res => setTimeout(res, 250));
 
         if (beforeSwitch) {
             try { await beforeSwitch(); }
@@ -104,11 +121,17 @@ export class SceneLoader {
         return new Promise<boolean>((resolve) => {
             const started = director.loadScene(name, (err: Error | null) => {
                 this._switching = false;
+                loading.hide().catch(() => { });
                 if (err) console.error(`[SceneLoader] 场景启动失败: ${name}`, err);
+                else {
+                    BackBtnBinder.ensureBound();
+                    BackBtnBinder._bindNow();
+                }
                 resolve(!err);
             });
-            if (!started) { // 场景名不存在等情况
+            if (!started) {
                 this._switching = false;
+                loading.hide().catch(() => { });
                 resolve(false);
             }
         });

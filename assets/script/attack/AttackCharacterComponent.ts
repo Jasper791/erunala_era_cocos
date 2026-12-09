@@ -3,7 +3,7 @@ import { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
 import { ElvesComponent } from '../../resources/prefab-resource/ElvesComponent';
 import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
 import { getLevelFromRare } from '../../common/game/character/CharacterMateState';
-import { getConfig, stockConfig } from '../../common/Config';
+import { getConfig, stockConfig, syncResourceToServer } from '../../common/Config';
 import { util } from '../../common/util/Util';
 const { ccclass } = _decorator;
 
@@ -23,7 +23,7 @@ export class AttackCharacterComponent extends Component {
 
     protected async start() {
         const config = getConfig()
-        this.elvesList = [...config.userData.elvesQueue, ...config.userData.elves]
+        this.elvesList = [...config.userData.elves]
         if (this.elvesList.length) await this.showCurrent()
     }
 
@@ -89,10 +89,11 @@ export class AttackCharacterComponent extends Component {
         }
         config.userData.gold -= gold
         config.userData.soul -= soul
-        ;[...config.userData.elvesQueue, ...config.userData.elves].forEach(c => {
+        ;[...config.userData.elves].forEach(c => {
             if (c.uuid === this.currentData.uuid) c.lv++
         })
         stockConfig()
+        syncResourceToServer()
         await this.showCurrent()
     }
 

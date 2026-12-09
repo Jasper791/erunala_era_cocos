@@ -145,21 +145,21 @@ export class ElveItem extends Component {
         if (this.petIcon && data.icon) this.petIcon.spriteFrame = data.icon;
 
         // 等级：背景 / 星星 / 稀有度图标
-        const levelStyle = this._levelMap.get(data.level);
-        if (levelStyle) {
-            if (this.bg) this.bg.spriteFrame = levelStyle.bgFrame;
-            if (this.start) this.start.spriteFrame = levelStyle.starFrame;
-            if (this.xiyouIcon) this.xiyouIcon.spriteFrame = levelStyle.rarityFrame;
-        } else {
-            console.warn(`[ElveItem] 未配置等级 ${data.level} 的样式`);
+        if (this._levelMap.size > 0) {
+            const levelStyle = this._levelMap.get(data.level);
+            if (levelStyle) {
+                if (this.bg) this.bg.spriteFrame = levelStyle.bgFrame;
+                if (this.start) this.start.spriteFrame = levelStyle.starFrame;
+                if (this.xiyouIcon) this.xiyouIcon.spriteFrame = levelStyle.rarityFrame;
+            }
         }
 
         // 属性图标
-        const attrStyle = this._attrMap.get(data.attr);
-        if (attrStyle) {
-            if (this.shuxingIcon) this.shuxingIcon.spriteFrame = attrStyle.iconFrame;
-        } else {
-            console.warn(`[ElveItem] 未配置属性 ${data.attr} 的图标`);
+        if (this._attrMap.size > 0) {
+            const attrStyle = this._attrMap.get(data.attr);
+            if (attrStyle && this.shuxingIcon) {
+                this.shuxingIcon.spriteFrame = attrStyle.iconFrame;
+            }
         }
 
         // 出战标签

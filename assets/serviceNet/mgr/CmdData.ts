@@ -23,6 +23,7 @@ export enum LoginCmd {
   RegisterVerify = 2,
   Logout = 3,
   Response = 4,
+  SyncResource = 5,
 }
 
 export enum HeroCmd {
@@ -69,6 +70,8 @@ export enum PropCmd {
 export enum MarketCmd {
   QueryGoodsAll = 0,
   QueryGoodsOne = 1,
+  QueryShopGoodsAll = 2,
+  QueryShopGoodsOne = 3,
 }
 
 export enum TradeTypeCmd {

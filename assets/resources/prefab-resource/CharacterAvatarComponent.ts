@@ -18,7 +18,7 @@ export class CharacterAvatarComponent extends Component {
         // 加载头像资源
         const avatarSpriteFrame =
             await util.resource.loadResource<SpriteFrame>(
-                "character-resource/" + characterData.id + "/avatar/spriteFrame" ,
+                "hero-resource/" + characterData.id + "/avatar/spriteFrame" ,
                 SpriteFrame ,
             )
        

@@ -66,7 +66,7 @@ export abstract class BaseUnitComponent extends Component {
     // 死亡动画名（精灵资源没有 dead，防御逻辑会跳过播放直接隐藏节点）
     protected deadAnimation: UnitAnimationName = "dead"
 
-    // 单位资源目录（character-resource / elves-resource）
+    // 单位资源目录（hero-resource / elves-resource）
     // TODO(资源编号临时方案): initAnimation 按 resourceDir + "/" + id 拼接资源路径，id 即
     // 001-006/001-003 的临时目录编号，后期随目录归类优化一并调整（见 CharacterEnum/ElvesEnum 的 TODO）
     protected abstract get resourceDir(): string
@@ -325,16 +325,22 @@ export abstract class BaseUnitComponent extends Component {
             complete && complete()
             return true
         }
-        let track: sp.spine.TrackEntry
+        // 循环动画判断提前 —— Spine setAnimation/DragonBones playAnimation 都要用到
+        const isLoop = times == null ? (name === "rest" || name === "standby_loop" || name === "run_loop" || name === "win_loop") : times <= 0
         let animationControl: dragonBones.ArmatureDisplay|sp.Skeleton
         if (this.$state.mateData.animationType === "DragonBones") {
             animationControl =
                 this.node.getChildByName("DrangoNode").getComponent(dragonBones.ArmatureDisplay);
-            animationControl.playAnimation(name , times)
+            animationControl.playAnimation(name , isLoop ? -1 : (times ?? 1))
         } else if (this.$state.mateData.animationType === "Spine") {
             animationControl =
                 this.node.getChildByName("DrangoNode").getComponent(sp.Skeleton);
-            track = animationControl.setAnimation(0 , name , false)
+            animationControl.setAnimation(0 , name , isLoop)
+        }
+
+        if (isLoop) {
+            complete && complete()
+            return true
         }
 
         return new Promise(res => {
@@ -757,8 +763,10 @@ export abstract class BaseUnitComponent extends Component {
         const animationType = this.getMateData(unitCreateData.id).animationType
         // 如果是龙骨动画
         if (animationType === "DragonBones") {
-            const armatureDisplay =
-                this.node.getChildByName("DrangoNode").addComponent(dragonBones.ArmatureDisplay)
+            const drangoNode = this.node.getChildByName("DrangoNode")
+            let armatureDisplay = drangoNode.getComponent(dragonBones.ArmatureDisplay)
+            if (!armatureDisplay)
+                armatureDisplay = drangoNode.addComponent(dragonBones.ArmatureDisplay)
             resource.forEach(asset => {
                 if (asset instanceof dragonBones.DragonBonesAsset)
                     armatureDisplay.dragonAsset = asset
@@ -770,16 +778,18 @@ export abstract class BaseUnitComponent extends Component {
             this.$availableAnimations =
                 (JSON.parse(armatureDisplay.dragonAsset?.dragonBonesJson!).armature[0].animation || [])
                     .map((a: any) => a?.name).filter(Boolean)
-            this.playCharacterAnimation("rest")
+            this.playCharacterAnimation(this.restAnimation)
         }
         // 如果是Spine
         else if (animationType === "Spine") {
-            const skeleton = this.node.getChildByName("DrangoNode").addComponent(sp.Skeleton)
+            const drangoNode = this.node.getChildByName("DrangoNode")
+            let skeleton = drangoNode.getComponent(sp.Skeleton)
+            if (!skeleton)
+                skeleton = drangoNode.addComponent(sp.Skeleton)
             resource.forEach(asset => {
                 if (asset instanceof sp.SkeletonData)
                     skeleton.skeletonData = asset
             })
-            // 记录 spine 资源实际存在的动画名
             this.$availableAnimations =
                 ((skeleton.skeletonData?.getRuntimeData() as any)?.animations || [])
                     .map((a: any) => a?.name).filter(Boolean)

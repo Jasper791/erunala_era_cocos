@@ -21,31 +21,16 @@ export function getLevelFromRare(rare: "legend"|"epic"|"uncommon"|"excellent"|"o
 
 // 单位元数据（角色/精灵通用），T 为挂载组件类型
 export class UnitMateState<T extends BaseUnitComponent = BaseUnitComponent> extends UnitMateStateBasic<T> {
-    // id
     id: string
-    // 名字
     name: string = "Undefind"
-    // 能量条
     energy: number = 100
-    // 格挡率 1 - 150
     block: number = 10
-    // 生命成长
-    hpGrowth: number  = 50
-    // 防御成长
-    defenceGrowth: number = 10
-    // 攻击成长
-    attackGrowth: number = 20
-    // 穿透成长
-    pierceGrowth: number = 0
-    // 速度成长
-    speedGrowth: number = 15
-    // 治疗效率
     curePercent: number = 1
-    // 稀有程度
+    attr: number = 0
+    critical: number = 0
+    dodeg: number = 0
     rare: "legend"|"epic"|"uncommon"|"excellent"|"ordinary" = "legend"
-    // 职业
     career: "assassin"|"knight"|"mage"|"priest"|"ranger" = "ranger"
-    // 单位阵营
     camp: CampEnum = CampEnum.ORDINARY
 
     // 动画缩放

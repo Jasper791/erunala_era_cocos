@@ -10,7 +10,7 @@ const { ccclass } = _decorator;
 @ccclass('CharacterComponent')
 export class CharacterComponent extends BaseUnitComponent {
 
-    protected get resourceDir(): string { return "character-resource" }
+    protected get resourceDir(): string { return "hero-resource" }
 
     protected getMateData(id: string): UnitMateState<any> { return CharacterEnum[id] }
 
