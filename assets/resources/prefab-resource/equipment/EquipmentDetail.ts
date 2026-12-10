@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Label, instantiate, SpriteFrame } from 'cc';
+import { _decorator, Component, Node, Label, RichText, instantiate, SpriteFrame } from 'cc';
 import { EquipmentItem, EquipmentData } from './EquipmentItem';
 const { ccclass, property } = _decorator;
 
@@ -18,8 +18,13 @@ export interface EquipmentDetailData {
     level?: number;             // 等级（决定 EquipmentItem 背景）
     stars?: number;             // 星级
     attrs?: EquipmentAttr[];    // 基础属性
-    equipped?: boolean;         // 是否已穿戴（决定按钮文案）
+    equipped?: boolean;         // 是否已穿戴（决定按钮文案 / 是否可修复）
+    durability?: number;        // 当前耐久
+    maxDurability?: number;     // 最大耐久
 }
+
+/** 耐久有损耗时的高亮颜色 */
+const DAMAGED_COLOR = '#FF3B30';
 
 @ccclass('EquipmentDetail')
 export class EquipmentDetail extends Component {
@@ -30,8 +35,11 @@ export class EquipmentDetail extends Component {
     @property({ type: Label, tooltip: '装备名称 (content/EquipmentName/Name)' })
     nameLabel: Label = null!;
 
-    @property({ type: Label, tooltip: '装备类型 (content/EquipmentName/Label)' })
-    typeLabel: Label = null!;
+    @property({ type: Label, tooltip: '装备类型 (content/EquipmentName/Label)，可选' })
+    typeLabel: Label | null = null;
+
+    @property({ type: RichText, tooltip: '耐久度富文本 (content/EquipmentName/RichText)' })
+    durabilityText: RichText | null = null;
 
     // ===== 描述 =====
     @property({ type: Label, tooltip: '装备描述 (content/Desc)，建议 Overflow=Clamp 并限制两行高度' })
@@ -45,11 +53,14 @@ export class EquipmentDetail extends Component {
     attrTemplate: Node = null!;
 
     // ===== 按钮 / 遮罩 =====
-    @property({ type: Node, tooltip: '穿戴按钮 (content/chuandai-btn)' })
+    @property({ type: Node, tooltip: '穿戴按钮 (content/operation-section/chuandai-btn)' })
     equipBtn: Node = null!;
 
     @property({ type: Label, tooltip: '穿戴按钮上的文字（可选）' })
     equipBtnLabel: Label | null = null;
+
+    @property({ type: Node, tooltip: '修复按钮 (content/operation-section/xiufu-btn)，仅已装备时显示' })
+    repairBtn: Node | null = null;
 
     @property({ type: Node, tooltip: '遮罩 (mask)，点击关闭' })
     mask: Node = null!;
@@ -57,9 +68,17 @@ export class EquipmentDetail extends Component {
     private _data: EquipmentDetailData | null = null;
     private _attrNodes: Node[] = [];
     private _onEquip: ((data: EquipmentDetailData) => void) | null = null;
+    private _onRepair: ((data: EquipmentDetailData) => void) | null = null;
     private _onClose: (() => void) | null = null;
 
     get data() { return this._data; }
+
+    /** 是否有耐久损耗 */
+    get isDamaged(): boolean {
+        const d = this._data;
+        if (!d || d.durability == null || d.maxDurability == null) return false;
+        return d.durability < d.maxDurability;
+    }
 
     onLoad() {
         // 模板仅用于克隆，默认隐藏
@@ -71,11 +90,13 @@ export class EquipmentDetail extends Component {
             this.equipmentItem.setCheckable(false);
         }
         this.equipBtn?.on(Node.EventType.TOUCH_END, this.onEquipClick, this);
+        this.repairBtn?.on(Node.EventType.TOUCH_END, this.onRepairClick, this);
         this.mask?.on(Node.EventType.TOUCH_END, this.onMaskClick, this);
     }
 
     onDestroy() {
         this.equipBtn?.off(Node.EventType.TOUCH_END, this.onEquipClick, this);
+        this.repairBtn?.off(Node.EventType.TOUCH_END, this.onRepairClick, this);
         this.mask?.off(Node.EventType.TOUCH_END, this.onMaskClick, this);
     }
 
@@ -99,6 +120,7 @@ export class EquipmentDetail extends Component {
         if (this.descLabel) this.descLabel.string = data.desc ?? '';
 
         this.setAttrs(data.attrs ?? []);
+        this.setDurability(data.durability, data.maxDurability);
         this.setEquipped(data.equipped ?? false);
     }
 
@@ -122,17 +144,52 @@ export class EquipmentDetail extends Component {
         });
     }
 
-    /** 设置穿戴状态（改变按钮文案） */
+    /**
+     * 设置耐久度：有损耗（当前 < 最大）时，当前值用红色凸显；满耐久保持默认颜色。
+     * 修复后调用 setDurability(max, max) 即可恢复。
+     */
+    setDurability(durability?: number, maxDurability?: number) {
+        if (this._data) {
+            this._data.durability = durability;
+            this._data.maxDurability = maxDurability;
+        }
+        if (this.durabilityText) {
+            if (durability == null || maxDurability == null) {
+                this.durabilityText.node.active = false;
+            } else {
+                this.durabilityText.node.active = true;
+                const cur = durability < maxDurability
+                    ? `<color=${DAMAGED_COLOR}>${durability}</color>`
+                    : `${durability}`;
+                this.durabilityText.string = `耐久度：${cur}/${maxDurability}`;
+            }
+        }
+        this.refreshRepairBtn();
+    }
+
+    /** 设置穿戴状态（改变按钮文案，并决定是否显示修复按钮） */
     setEquipped(equipped: boolean) {
         if (this._data) this._data.equipped = equipped;
         if (this.equipBtnLabel) {
             this.equipBtnLabel.string = equipped ? '卸下' : '穿戴';
         }
+        this.refreshRepairBtn();
+    }
+
+    /** 仅已装备的装备才显示修复按钮 */
+    private refreshRepairBtn() {
+        if (!this.repairBtn) return;
+        this.repairBtn.active = !!this._data?.equipped;
     }
 
     /** 穿戴 / 卸下按钮回调 */
     setEquipCallback(cb: (data: EquipmentDetailData) => void) {
         this._onEquip = cb;
+    }
+
+    /** 修复按钮回调（外部扣费/请求成功后，请调用 setDurability(max, max)） */
+    setRepairCallback(cb: (data: EquipmentDetailData) => void) {
+        this._onRepair = cb;
     }
 
     /** 关闭回调 */
@@ -155,6 +212,13 @@ export class EquipmentDetail extends Component {
     private onEquipClick() {
         if (!this._data) return;
         this._onEquip?.(this._data);
+    }
+
+    private onRepairClick() {
+        if (!this._data || !this._data.equipped) return;
+        // 耐久已满，无需修复
+        if (!this.isDamaged) return;
+        this._onRepair?.(this._data);
     }
 
     private onMaskClick() {

@@ -8,6 +8,7 @@ export interface EquipmentData {
     stars?: number;              // 星级
     checkable?: boolean;         // 是否可勾选（配置）
     checked?: boolean;           // 当前是否已勾选
+    isUse?: boolean;             // 是否使用中（默认 false）
 }
 
 @ccclass('EquipmentItem')
@@ -17,6 +18,9 @@ export class EquipmentItem extends Component {
 
     @property({ type: Sprite, tooltip: '装备图标 (equiment-icon)' })
     equipmentIcon: Sprite = null!;
+
+    @property({ type: Node, tooltip: '使用中标记 (is-use-tag)' })
+    isUseTag: Node = null!;
 
     @property({ type: Node, tooltip: '星星容器 (starts-wrap)' })
     startsWrap: Node = null!;
@@ -39,6 +43,7 @@ export class EquipmentItem extends Component {
     private _data: EquipmentData | null = null;
     private _level = 1;
     private _checked = false;
+    private _isUse = false;          // 是否使用中，默认 false
     private _starNodes: Node[] = [];
     private _onClick: ((item: EquipmentItem) => void) | null = null;
     private _onCheckedChange: ((item: EquipmentItem, checked: boolean) => void) | null = null;
@@ -46,6 +51,7 @@ export class EquipmentItem extends Component {
     get data() { return this._data; }
     get level() { return this._level; }
     get checked() { return this._checked; }
+    get isUse() { return this._isUse; }
 
     onLoad() {
         // 星星模板仅用于克隆，默认隐藏
@@ -54,13 +60,14 @@ export class EquipmentItem extends Component {
         }
         this.node.on(Node.EventType.TOUCH_END, this.onTouchEnd, this);
         this.refreshChecked();
+        this.refreshIsUse();
     }
 
     onDestroy() {
         this.node.off(Node.EventType.TOUCH_END, this.onTouchEnd, this);
     }
 
-    /** 设置数据并刷新显示 */
+    /** 设置数据并刷新显示（未传的字段会回落到默认值，方便列表复用 item） */
     setData(data: EquipmentData) {
         this._data = data;
 
@@ -73,6 +80,7 @@ export class EquipmentItem extends Component {
         this.setLevel(data.level ?? 1);
         this.setStars(data.stars ?? 0);
         this.setChecked(data.checked ?? false);
+        this.setIsUse(data.isUse ?? false);
     }
 
     /** 设置等级并切换对应背景图（等级从 1 开始） */
@@ -86,6 +94,16 @@ export class EquipmentItem extends Component {
         if (frame) {
             this.bg.spriteFrame = frame;
         }
+    }
+
+    /** 设置是否使用中：控制 is-use-tag 的显隐 */
+    setIsUse(isUse: boolean) {
+        if (this._isUse === isUse) {
+            this.refreshIsUse();   // 状态未变也同步一次，防止节点初始 active 与状态不一致
+            return;
+        }
+        this._isUse = isUse;
+        this.refreshIsUse();
     }
 
     /** 单独修改"是否可勾选"配置 */
@@ -144,6 +162,12 @@ export class EquipmentItem extends Component {
     private refreshChecked() {
         if (this.checkedTag) {
             this.checkedTag.active = this.checkable && this._checked;
+        }
+    }
+
+    private refreshIsUse() {
+        if (this.isUseTag) {
+            this.isUseTag.active = this._isUse;
         }
     }
 
