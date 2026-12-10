@@ -2,11 +2,26 @@ import { _decorator, Component, Node, Prefab, SpriteFrame, ScrollView, instantia
 
 import { FilterTabs } from '../../resources/prefab-resource/filter-tabs/FilterTabs';
 import { EquipmentItem } from '../../resources/prefab-resource/equipment/EquipmentItem';
+import { EquipmentDetail, EquipmentAttr } from '../../resources/prefab-resource/equipment/EquipmentDetail';
 import { PropItem } from '../../resources/prefab-resource/prop/PropItem';
+import { PropUsePop } from '../../resources/prefab-resource/prop/PropUsePop';
 
 import { BackpackTab, MockData, PropVO, EquipmentVO } from './MockData';
 
 const { ccclass, property } = _decorator;
+
+/**
+ * 详情 / 使用弹窗需要的额外字段。
+ * 如果 MockData 里的 PropVO / EquipmentVO 已经有这些字段，可以直接删掉这两个类型，
+ * 并把下面的 PropVOEx / EquipmentVOEx 换回 PropVO / EquipmentVO。
+ */
+type PropVOEx = PropVO & { desc?: string };
+type EquipmentVOEx = EquipmentVO & {
+    desc?: string;
+    typeName?: string;        // 装备类型文案（手套等）
+    attrs?: EquipmentAttr[];  // 基础属性
+    equipped?: boolean;       // 是否已穿戴
+};
 
 /** 标签页配置：想加"全部 / 精灵"等，在这里追加并在 refresh() 里处理即可 */
 const TAB_CONFIG: { title: string; type: BackpackTab }[] = [
@@ -31,11 +46,21 @@ export class BackpackView extends Component {
     @property({ type: Node, tooltip: '空数据时的提示节点' })
     emptyTipNode: Node | null = null;
 
+    @property({ type: PropUsePop, tooltip: '道具使用弹窗（场景里的 PropUsePop 节点，默认可隐藏）' })
+    propUsePop: PropUsePop | null = null;
+
+    @property({ type: EquipmentDetail, tooltip: '装备详情弹窗（场景里的 EquipmentDetail 节点，默认可隐藏）' })
+    equipmentDetail: EquipmentDetail | null = null;
+
     private _currentTab: BackpackTab | null = null;
     private _renderToken = 0;                                   // 防止快速切换标签时旧请求覆盖新结果
     private _iconCache = new Map<string, SpriteFrame | null>(); // 图标缓存
 
     start() {
+        // 弹窗初始隐藏
+        if (this.propUsePop) this.propUsePop.node.active = false;
+        if (this.equipmentDetail) this.equipmentDetail.node.active = false;
+
         this.initFilterTabs();
         this.setFilter(TAB_CONFIG[0].type);   // 已处理重复调用，不会重复渲染
     }
@@ -66,10 +91,11 @@ export class BackpackView extends Component {
     setFilter(tab: BackpackTab) {
         if (this._currentTab === tab) return;
         this._currentTab = tab;
+        this.closePopups();
         this.refresh();
     }
 
-    /** 手动刷新当前分类（比如使用道具后数量变化） */
+    /** 手动刷新当前分类（比如从服务器重新拉取数据后） */
     async refresh() {
         const tab = this._currentTab;
         if (tab === null || !this.contentNode) return;
@@ -156,14 +182,82 @@ export class BackpackView extends Component {
 
     // ================= 点击事件 =================
 
-    private onPropClick(_item: PropItem, vo: PropVO) {
-        console.log(`[BackpackView] 点击道具: ${vo.name} x${vo.count}`);
-        // TODO: 打开道具详情 / 使用弹窗
+    /** 点击道具：打开使用弹窗 */
+    private async onPropClick(item: PropItem, voBase: PropVO) {
+        const vo = voBase as PropVOEx;
+        if (!this.propUsePop) {
+            console.warn('[BackpackView] 未配置 propUsePop');
+            return;
+        }
+        const icon = await this.loadIcon(vo.iconPath);
+        if (!isValid(this.node)) return;
+
+        this.propUsePop.openPop(
+            {
+                id: vo.id,
+                name: vo.name,
+                desc: vo.desc ?? '',
+                count: vo.count,
+                quality: vo.quality,
+                icon,
+            },
+            (_data, useCount) => this.onPropUsed(item, vo, useCount),
+        );
     }
 
-    private onEquipmentClick(_item: EquipmentItem, vo: EquipmentVO) {
-        console.log(`[BackpackView] 点击装备: ${vo.name} Lv.${vo.level} ${vo.stars}星`);
-        // TODO: 打开装备详情弹窗
+    /** 道具使用完成：更新数量，用完则移除格子 */
+    private onPropUsed(item: PropItem, vo: PropVOEx, useCount: number) {
+        console.log(`[BackpackView] 使用道具: ${vo.name} x${useCount}`);
+        // TODO: 这里调用服务器 / 数据层真正扣除道具；成功后再更新界面
+
+        vo.count = Math.max(0, vo.count - useCount);
+        if (!isValid(item.node)) return;
+
+        if (vo.count <= 0) {
+            item.node.destroy();
+            const remain = this.contentNode?.children.filter(c => c !== item.node).length ?? 0;
+            this.setEmpty(remain === 0);
+        } else {
+            item.setCount(vo.count);
+        }
+    }
+
+    /** 点击装备：打开装备详情弹窗 */
+    private async onEquipmentClick(_item: EquipmentItem, voBase: EquipmentVO) {
+        const vo = voBase as EquipmentVOEx;
+        if (!this.equipmentDetail) {
+            console.warn('[BackpackView] 未配置 equipmentDetail');
+            return;
+        }
+        const icon = await this.loadIcon(vo.iconPath);
+        if (!isValid(this.node)) return;
+
+        this.equipmentDetail.setEquipCallback(() => this.onEquipToggle(vo));
+        this.equipmentDetail.show({
+            id: vo.id,
+            name: vo.name,
+            type: vo.typeName ?? '',
+            desc: vo.desc ?? '',
+            icon,
+            level: vo.level,
+            stars: vo.stars,
+            attrs: vo.attrs ?? [],
+            equipped: vo.equipped ?? false,
+        });
+    }
+
+    /** 穿戴 / 卸下 */
+    private onEquipToggle(vo: EquipmentVOEx) {
+        vo.equipped = !vo.equipped;
+        console.log(`[BackpackView] ${vo.equipped ? '穿戴' : '卸下'}装备: ${vo.name}`);
+        // TODO: 这里调用服务器 / 数据层真正穿戴或卸下装备
+        this.equipmentDetail?.hide();
+    }
+
+    /** 关闭所有弹窗（切换标签时调用） */
+    private closePopups() {
+        if (this.propUsePop?.node.active) this.propUsePop.closePop();
+        if (this.equipmentDetail?.node.active) this.equipmentDetail.hide();
     }
 
     // ================= 图标加载 =================

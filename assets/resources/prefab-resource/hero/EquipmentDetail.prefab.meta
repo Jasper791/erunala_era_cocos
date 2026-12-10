@@ -2,12 +2,12 @@
   "ver": "1.1.50",
   "importer": "prefab",
   "imported": true,
-  "uuid": "2abdb110-ec8b-4ecd-b619-586d9bc43965",
+  "uuid": "b67f5969-7694-4f91-92d9-a3f1325fe5db",
   "files": [
     ".json"
   ],
   "subMetas": {},
   "userData": {
-    "syncNodeName": "EquipmentUsePop"
+    "syncNodeName": "EquipmentDetail"
   }
 }

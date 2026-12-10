@@ -37,6 +37,8 @@ export class NumberInput extends Component {
     changeEvents: EventHandler[] = [];
 
     private _value = 0;
+    /** 是否已经被外部或 start 设置过值，避免 start 覆盖外部先设置的值 */
+    private _inited = false;
 
     get value(): number {
         return this._value;
@@ -50,16 +52,20 @@ export class NumberInput extends Component {
         this.plusButton?.on(Node.EventType.TOUCH_END, this.onPlus, this);
         this.minusButton?.on(Node.EventType.TOUCH_END, this.onMinus, this);
         this.editBox?.node.on(EditBox.EventType.EDITING_DID_ENDED, this.onEditEnd, this);
+        this.editBox?.node.on(EditBox.EventType.EDITING_RETURN, this.onEditEnd, this);
     }
 
     start() {
-        this.setValue(this.defaultValue, false);
+        if (!this._inited) {
+            this.setValue(this.defaultValue, false);
+        }
     }
 
     onDestroy() {
         this.plusButton?.off(Node.EventType.TOUCH_END, this.onPlus, this);
         this.minusButton?.off(Node.EventType.TOUCH_END, this.onMinus, this);
         this.editBox?.node.off(EditBox.EventType.EDITING_DID_ENDED, this.onEditEnd, this);
+        this.editBox?.node.off(EditBox.EventType.EDITING_RETURN, this.onEditEnd, this);
     }
 
     /** 设为最大值(由外部脚本调用) */
@@ -80,6 +86,16 @@ export class NumberInput extends Component {
         this.setValue(this._value);
     }
 
+    /** 提交输入框里尚未确认的内容，并返回当前值（读取数值前调用） */
+    commitInput(): number {
+        if (this.editBox) {
+            const str = this.editBox.string;
+            const num = this.integerOnly ? parseInt(str) : parseFloat(str);
+            this.setValue(isNaN(num) ? this._value : num);
+        }
+        return this._value;
+    }
+
     setValue(v: number, emit = true) {
         if (isNaN(v)) v = this.minValue;
         if (this.integerOnly) v = Math.round(v);
@@ -87,6 +103,7 @@ export class NumberInput extends Component {
 
         const changed = v !== this._value;
         this._value = v;
+        this._inited = true;
 
         if (this.editBox) this.editBox.string = String(v);
         this.refreshButtons();
@@ -105,10 +122,8 @@ export class NumberInput extends Component {
         this.setValue(this._value - this.step);
     }
 
-    private onEditEnd(editBox: EditBox) {
-        const num = this.integerOnly ? parseInt(editBox.string) : parseFloat(editBox.string);
-        this.setValue(isNaN(num) ? this._value : num);
-        editBox.string = String(this._value);
+    private onEditEnd() {
+        this.commitInput();
     }
 
     /** 到达边界时禁用对应按钮(若按钮节点上有 Button 组件) */

@@ -114,7 +114,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 0,
+      "x": -3.3682170542635674,
       "y": 0,
       "z": 0
     },
@@ -164,7 +164,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -48,
+      "x": -55.63178294573643,
       "y": 25,
       "z": 0
     },
@@ -205,7 +205,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 98,
+      "width": 113.26356589147287,
       "height": 50
     },
     "_anchorPoint": {
@@ -236,9 +236,9 @@
     "_dstBlendFactor": 4,
     "_color": {
       "__type__": "cc.Color",
-      "r": 255,
-      "g": 255,
-      "b": 255,
+      "r": 65,
+      "g": 76,
+      "b": 96,
       "a": 255
     },
     "_string": "",
@@ -326,7 +326,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 50,
+      "x": 57.63178294573643,
       "y": 25,
       "z": 0
     },
@@ -367,7 +367,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 100,
+      "width": 115.26356589147287,
       "height": 50
     },
     "_anchorPoint": {
@@ -512,7 +512,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 100,
+      "width": 115.26356589147287,
       "height": 50
     },
     "_anchorPoint": {
@@ -691,8 +691,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -109.87200000000001,
-      "y": 0,
+      "x": -117.75799999999998,
+      "y": -1.1368683772161603e-13,
       "z": 0
     },
     "_lrot": {
@@ -1025,7 +1025,7 @@
     },
     "_alignFlags": 8,
     "_target": null,
-    "_left": -5.872000000000014,
+    "_left": -2.7579999999999814,
     "_right": 0,
     "_top": 0,
     "_bottom": 0,
@@ -1093,7 +1093,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 104,
+      "x": 115,
       "y": 0,
       "z": 0
     },
@@ -1476,7 +1476,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 258,
+      "width": 280,
       "height": 58
     },
     "_anchorPoint": {
@@ -1502,7 +1502,7 @@
     "__prefab": {
       "__id__": 61
     },
-    "_alignFlags": 40,
+    "_alignFlags": 0,
     "_target": null,
     "_left": 411,
     "_right": 411,
@@ -1578,7 +1578,7 @@
       "b": 255,
       "a": 255
     },
-    "_radius": 50,
+    "_radius": 30,
     "_individual": false,
     "_radiusTL": 20,
     "_radiusTR": 20,
@@ -1653,6 +1653,7 @@
       "__id__": 0
     },
     "fileId": "f5xzsTWVFCGIS50w7t8mYc",
-    "instance": null
+    "instance": null,
+    "targetOverrides": null
   }
 ]
