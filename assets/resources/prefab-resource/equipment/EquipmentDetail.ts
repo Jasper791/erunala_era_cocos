@@ -35,9 +35,6 @@ export class EquipmentDetail extends Component {
     @property({ type: Label, tooltip: '装备名称 (content/EquipmentName/Name)' })
     nameLabel: Label = null!;
 
-    @property({ type: Label, tooltip: '装备类型 (content/EquipmentName/Label)，可选' })
-    typeLabel: Label | null = null;
-
     @property({ type: RichText, tooltip: '耐久度富文本 (content/EquipmentName/RichText)' })
     durabilityText: RichText | null = null;
 
@@ -116,7 +113,6 @@ export class EquipmentDetail extends Component {
         this.equipmentItem?.setData(itemData);
 
         if (this.nameLabel) this.nameLabel.string = data.name ?? '';
-        if (this.typeLabel) this.typeLabel.string = `类型：${data.type ?? ''}`;
         if (this.descLabel) this.descLabel.string = data.desc ?? '';
 
         this.setAttrs(data.attrs ?? []);
