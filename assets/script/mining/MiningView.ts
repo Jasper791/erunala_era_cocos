@@ -7,6 +7,9 @@ import { Tabs } from './components/Tabs';
 import { EquipmentItem } from '../../resources/prefab-resource/equipment/EquipmentItem';
 import { MiningMock } from './components/MiningMock';
 // TODO: 按实际存放位置修改以下路径
+import { ListItemData } from './components/MineConfrimItem';
+import { ListPopup } from '../../resources/prefab-resource/popup-summary/list-pupop/ListPopup';
+// TODO: 按实际存放位置修改以下路径
 import { HarvestContentTip, MiningReward } from './components/HarvestContentTip';
 import { StopMiningTip } from './components/StopMiningTip';
 import { ConfirmOptions } from '../../resources/prefab-resource/popup-summary/confirm-dialog/ConfirmDialog';
@@ -55,6 +58,15 @@ export class MiningView extends Component {
     @property({ type: Prefab, tooltip: '停止挖矿确认内容预制体: stop-mining-tip' })
     stopTipPrefab: Prefab = null!;
 
+    @property({ type: ListPopup, tooltip: '确认挖矿弹窗: 场景里的 ListPopup 节点(仅作模板, 每次打开会克隆一份, 关闭后销毁克隆)' })
+    minePopup: ListPopup = null!;
+
+    @property({ tooltip: '弹窗里「确认挖矿」按钮的节点名' })
+    confirmBtnName = 'confrim-btn';
+
+    @property({ tooltip: '弹窗里「取消」按钮的节点名' })
+    cancelBtnName = 'btn-cancel';
+
     /** 是否使用 Mock 数据（接入真实后端后设为 false 并替换请求） */
     @property useMock = true;
 
@@ -69,6 +81,7 @@ export class MiningView extends Component {
     private _filterTabs: FilterTabs = null!;
 
     onLoad() {
+        if (this.minePopup) this.minePopup.node.active = false;   // 模板默认隐藏, 点击「挖矿」时克隆一份显示
         this.oneKeyBtn.node.on(Button.EventType.CLICK, this.onHarvestAll, this);
         this.startBtn.node.on(Button.EventType.CLICK, this.onStartMining, this);
     }
@@ -226,11 +239,22 @@ export class MiningView extends Component {
 
     /** 开始挖矿（选择挖矿页底部按钮） */
     private async onStartMining() {
-        if (this._busy) return;
+        if (this._busy || this._popupOpen) return;
         if (this._selectedIds.size === 0) {
             this.toast('请先选择要挖矿的精灵/装备');
             return;
         }
+
+        // 先弹出「确认挖矿」弹窗, 点确认后才执行挖矿逻辑
+        const pets = this._allPets.filter(p => this._selectedIds.has(p.id));
+        console.log('[MiningView] 选中 id:', [...this._selectedIds], '匹配到的精灵数:', pets.length);
+        if (pets.length === 0) {
+            this.toast('选中的精灵/装备数据异常');
+            return;
+        }
+        const ok = await this.showMineConfirmPopup(pets);
+        if (!ok) return;
+
         this._busy = true;
         try {
             const res = this.useMock
@@ -350,6 +374,98 @@ export class MiningView extends Component {
             confirmText: '确认停止',
             cancelText: '继续挖矿',
         });
+    }
+
+    /** 确认挖矿弹窗: 确认=true, 取消 / 点遮罩 / 点关闭=false (确认逻辑都在本脚本内处理) */
+    private showMineConfirmPopup(pets: MiningPet[]): Promise<boolean> {
+        if (!this.minePopup) { console.error('[MiningView] 未设置 minePopup'); return Promise.resolve(true); }
+
+        // ListPopup.close() 会销毁节点, 所以不直接用场景里的节点, 而是克隆一份用; 关闭后克隆被销毁, 模板不受影响
+        const template = this.minePopup.node;
+        const node = instantiate(template);
+        template.parent!.addChild(node);
+        node.active = true;          // 先激活再 show, 保证 ListPopup.onLoad 已执行
+        const popup = node.getComponent(ListPopup)!;
+        // ListPopup.onDestroy 会对 mask / btnClose 调用 off(), 节点销毁时它们可能已失效而报错。
+        // 点击监听已在 onLoad 里注册, 会随节点一起销毁, 这里置空以跳过 onDestroy 里的 off()。
+        popup.mask = null!;
+        popup.btnClose = null!;
+
+        return new Promise<boolean>(resolve => {
+            let done = false;
+            const finish = (v: boolean) => {
+                if (done) return;
+                done = true;
+                this._popupOpen = false;
+                resolve(v);
+            };
+            this._popupOpen = true;
+
+            // 确认按钮: 先标记确认, 再关闭弹窗 (close 会触发 onClose, 此时 finish 已执行, 会被忽略)
+            const confirmBtn = this.findDeep(node, this.confirmBtnName);
+            if (confirmBtn) {
+                confirmBtn.on(Node.EventType.TOUCH_END, () => {
+                    finish(true);
+                    popup.close();
+                });
+            } else {
+                console.error(`[MiningView] 弹窗里找不到确认按钮节点: ${this.confirmBtnName}`);
+            }
+
+            // 取消按钮: 直接关闭 (onClose => false)
+            this.findDeep(node, this.cancelBtnName)?.on(Node.EventType.TOUCH_END, () => popup.close());
+
+            try {
+                const items = this.buildConfirmItems(pets);
+                console.log('[MiningView] 弹窗 items:', items);
+                popup.show<ListItemData>({
+                    title: '确认挖矿',
+                    items,
+                    emptyText: '未选择任何精灵/装备',
+                    onClose: () => finish(false),   // 点遮罩 / 关闭按钮 / 取消
+                });
+                console.log('[MiningView] 弹窗已创建 item 数:', popup.getItems().length);
+            } catch (e) {
+                console.error('[MiningView] 打开确认弹窗失败 (检查 ListPopup 的 itemPrefab 是否已设置):', e);
+                node.destroy();
+                finish(false);
+            }
+        });
+    }
+
+    /** 把选中的精灵/装备转成弹窗列表数据 (缺失字段用 Mock 兜底) */
+    private buildConfirmItems(pets: MiningPet[]): ListItemData[] {
+        return pets.map(pet => {
+            const p = pet as any;
+            return {
+                id: pet.id,
+                title: petName(pet),
+                speed: p.speed ?? this.mockSpeed(pet),   // TODO: 接入后端后使用真实速度
+                icon: p.icon ?? null,
+                level: p.level ?? 1,
+                stars: p.stars ?? 0,
+                isUse: false,
+                checkable: false,
+            };
+        });
+    }
+
+    /** Mock 速度: 取 MiningMock 里 reward 的 ERA 数值 (如 '100ERA、100ERG' => 100), 取不到就按 id 生成 */
+    private mockSpeed(pet: MiningPet): number {
+        const m = /(\d+)\s*ERA/.exec(String((pet as any).reward ?? ''));
+        if (m) return Number(m[1]);
+        const n = Number(pet.id);
+        return 30 + ((Number.isNaN(n) ? 0 : n) * 7) % 71;
+    }
+
+    /** 按名字递归查找子节点 */
+    private findDeep(root: Node, name: string): Node | null {
+        if (root.name === name) return root;
+        for (const c of root.children) {
+            const r = this.findDeep(c, name);
+            if (r) return r;
+        }
+        return null;
     }
 
     /** 通过 DialogManager 打开确认框: 确认=true, 取消/点遮罩=false; 同时维护 _popupOpen */

@@ -1,5 +1,5 @@
 import { _decorator, Node, Label, Sprite, SpriteFrame } from 'cc';
-import { BaseListItem } from './BaseListItem';
+import { BaseListItem } from '../BaseListItem';
 const { ccclass, property } = _decorator;
 
 export interface RewardData {
