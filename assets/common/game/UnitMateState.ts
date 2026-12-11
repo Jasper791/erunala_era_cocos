@@ -5,6 +5,7 @@ import { CampEnum } from "./UnitCampEnum";
 import { UnitMateStateBasic } from "./UnitMateStateBasic";
 import type { UnitBehavior, UnitCheckBehavior, UnitDeBuffBehavior, UnitTargetBehavior } from "./fight-types";
 import type { UnitState } from "./UnitState";
+import SkillRuntimeData from "./skill/SkillRuntimeData";
 
 // 稀有程度对应等级
 const RARE_LEVEL = {
@@ -22,6 +23,10 @@ export function getLevelFromRare(rare: "legend"|"epic"|"uncommon"|"excellent"|"o
 // 单位元数据（角色/精灵通用），T 为挂载组件类型
 export class UnitMateState<T extends BaseUnitComponent = BaseUnitComponent> extends UnitMateStateBasic<T> {
     id: string
+    // 单位种类：hero 英雄 / elves 精灵，决定从哪个接口取技能数据
+    kind: "hero" | "elves" = "hero"
+    // 服务端链上实体 id（英雄/精灵 NFT 编号），运行时由 BaseUnitComponent.initCharacter 注入
+    serverId?: string
     name: string = "Undefind"
     energy: number = 100
     block: number = 10
@@ -102,13 +107,18 @@ export class UnitMateState<T extends BaseUnitComponent = BaseUnitComponent> exte
 
     // 技能结算函数 用于在动画播放完成后进行属性结算
     getSkillSettleAccount(): UnitBehavior<T> {
+        const kind = this.kind
+        const fallbackPct = 130
         return async function(self: T , fightMap: FightMapComponent){
             // 默认获取一个敌人最外侧的敌人
             let enemyQueue = [...self.getEnemyQueue(self.getOwnLiveQueue(fightMap))]
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
-            // 造成130%攻击力的伤害 并且敌方获得10能量
-            await enemy.beHurt(self , self.state.attack * 1.3 , {energy: 10})
+            // 从链上技能 effectiveValue 取伤害系数（effectiveValue 是百分比*100，除以100变成小数系数）
+            const skillPct = await SkillRuntimeData
+                .resolveFirstSkillEffectiveValue(self.state.mateData.serverId, kind, fallbackPct)
+            // 造成 skillPct*100% 攻击力的伤害 并且敌方获得10能量
+            await enemy.beHurt(self , self.state.attack * skillPct , {energy: 10})
         }
     }
 

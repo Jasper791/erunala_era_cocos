@@ -1584,8 +1584,8 @@
     "__prefab": null,
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 88,
-      "height": 110
+      "width": 107,
+      "height": 115
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",

@@ -51,23 +51,30 @@ export class EquipEnhanceUI extends Component {
     private _busy = false;
 
     onLoad() {
+        if (!this.enhanceBtn || !this.numberInput || !this.listContent) {
+            console.warn('[EquipEnhanceUI] 关键属性未绑定，跳过初始化');
+            this.enabled = false;
+            return;
+        }
         this.enhanceBtn.node.on(Button.EventType.CLICK, this.onClickEnhance, this);
         this.numberInput.node.on('value-changed', this.refreshPanel, this);
         this.maxBtn?.node.on(Button.EventType.CLICK, () => this.numberInput.setMax(), this);
         this.minBtn?.node.on(Button.EventType.CLICK, () => this.numberInput.setMin(), this);
-        this.filterTabs.onChange = (tab) => this.switchTab(tab.type as EquipType);
+        if (this.filterTabs) this.filterTabs.onChange = (tab) => this.switchTab(tab.type as EquipType);
     }
 
     start() {
+        if (!this.enabled) return;
         this.initMockData();
-        // 页签名称按设计稿填写,如有出入请自行修改
-        this.filterTabs.setTabs([
-            { title: '爪饰', type: EquipType.Claw },
-            { title: '护甲', type: EquipType.Armor },
-            { title: '头饰', type: EquipType.Head },
-            { title: '耳环', type: EquipType.Earring },
-            { title: '护符', type: EquipType.Amulet },
-        ], EquipType.Claw, false);
+        if (this.filterTabs) {
+            this.filterTabs.setTabs([
+                { title: '爪饰', type: EquipType.Claw },
+                { title: '护甲', type: EquipType.Armor },
+                { title: '头饰', type: EquipType.Head },
+                { title: '耳环', type: EquipType.Earring },
+                { title: '护符', type: EquipType.Amulet },
+            ], EquipType.Claw, false);
+        }
         this.switchTab(EquipType.Claw);
     }
 
@@ -111,6 +118,7 @@ export class EquipEnhanceUI extends Component {
     }
 
     private refreshList() {
+        if (!this.listContent) return;
         this.listContent.removeAllChildren();
         this._views = [];
         this._allEquips

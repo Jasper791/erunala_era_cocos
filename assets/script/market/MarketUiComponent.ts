@@ -21,6 +21,11 @@ export class MarketUiComponent extends Component {
     public emptyTip:Node = null
 
     private _currentTab: TabKey = 'nft';
+    private _destroyed = false
+
+    onDestroy() {
+        this._destroyed = true
+    }
 
     protected async start() {
         MarketServiceNet.registerHandlers();
@@ -34,7 +39,9 @@ export class MarketUiComponent extends Component {
         await this.waitDataReady(1500);
         loading.setProgress(1);
         await new Promise(res => setTimeout(res, 300));
+        if (this._destroyed) return
         await loading.hide();
+        if (this._destroyed) return
         this.renderList();
     }
 
@@ -56,10 +63,12 @@ export class MarketUiComponent extends Component {
     }
 
     async renderList() {
+        if (this._destroyed || !this.node?.isValid) return
         const prefab = await util.resource.loadResource(
             "prefab-resource/marketItem/MarketItem",
             Prefab
         )
+        if (this._destroyed || !this.node?.isValid || !this.content?.isValid) return
         this.content?.children.forEach(c => c.destroy())
         if (this.emptyTip) this.emptyTip.active = false;
 
@@ -71,12 +80,14 @@ export class MarketUiComponent extends Component {
         }
 
         for (const d of list) {
+            if (this._destroyed || !this.node?.isValid || !this.content?.isValid) break
             const node = await util.resource.createNodeByPrefab(prefab)
+            if (this._destroyed || !this.node?.isValid || !this.content?.isValid) break
             const mi = node.getComponent(MarketItem);
             if (mi) {
                 mi.render(d, () => {
                     LogUtils.log('[Market] 点击商品 id=', d.id, ' source=', d.source);
-                    this.detail.active = true;
+                    if (this.detail?.isValid) this.detail.active = true;
                 });
             }
             this.content?.addChild(node)

@@ -1,4 +1,5 @@
 ﻿import { CampEnum } from "../../../common/game/UnitCampEnum";
+import SkillRuntimeData from "../../../common/game/skill/SkillRuntimeData";
 import { CharacterMateState } from "../../../common/game/character/CharacterMateState";
 import type { FightMapComponent } from "../../../script/fight/FightComponent";
 import type { CharacterComponent } from "../../prefab-resource/CharacterComponent";
@@ -81,13 +82,18 @@ export class Character extends CharacterMateState {
     }
 
     // 技能结算函数 用于在动画播放完成后进行属性结算
-    getSkillSettleAccount(): (self: CharacterComponent , fightMap: FightMapComponent) => Promise<any> {
+    getSkillSettleAccount(): (self: CharacterComponent, fightMap: FightMapComponent) => Promise<any> {
+        const kind = this.kind
+        const serverId = this.serverId
+        const fallbackPct = 90
         return async function(self: CharacterComponent , fightMap: FightMapComponent){
+            const skillPct = await SkillRuntimeData
+                .resolveFirstSkillEffectiveValue(serverId, kind, fallbackPct)
             let friendQueue = [...self.getFriendQueue(fightMap.allLiveCharacterQueue)]
             friendQueue = friendQueue.sort((a , b) => a.state.hp - b.state.hp)
             if (friendQueue.length > 3) friendQueue.length = 3
             for (const friend of friendQueue) {
-                await friend.beCure(self , self.state.attack * 0.9 , {curePercent: 0.1})
+                await friend.beCure(self , self.state.attack * skillPct , {curePercent: 0.1})
                 fightMap.listenRoundEvent(2 , () => friend.extra({curePercent: -0.1}))
             }
             return

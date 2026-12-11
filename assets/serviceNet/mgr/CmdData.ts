@@ -15,6 +15,7 @@ export enum CmdDataModel {
   BattleCmd = 11,
   PveBattleCmd = 12,
   SystemCmd = 13,
+  FormationCmd = 14,
 }
 
 export enum LoginCmd {
@@ -128,4 +129,9 @@ export enum PveBattleCmd {
 
 export enum SystemCmd {
   QueryContractConfigs = 0,
+}
+
+export enum FormationCmd {
+  QueryFormation = 0,
+  SaveFormation = 1,
 }

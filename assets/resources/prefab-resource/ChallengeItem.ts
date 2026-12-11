@@ -2,6 +2,7 @@ import { _decorator, Component, Label, Node, Prefab, sp, Sprite } from "cc";
 import { ElvesCreateData } from "../../common/game/elves/ElvesCreateData";
 import { ElvesComponent } from "../../resources/prefab-resource/ElvesComponent";
 import { util } from "../../common/util/Util";
+import { CharacterAvatarComponent } from "../../resources/prefab-resource/CharacterAvatarComponent";
 const { ccclass, property } = _decorator;
 
 @ccclass("ChallengeItem")
@@ -16,10 +17,10 @@ export class ChallengeItem extends Component {
   public icon: Sprite = null;
 
   // 当前精灵数据
-  private currentCharacterData: ElvesCreateData;
+  private currentCharacterData: ElvesCreateData | any;
 
   // 当前渲染的精灵
-  private currentCharacterComponent: ElvesComponent;
+  private currentCharacterComponent: ElvesComponent | CharacterAvatarComponent;
 
   // 加载精灵
   public async initCharacter(character: ElvesCreateData) {
@@ -49,6 +50,22 @@ export class ChallengeItem extends Component {
       .getComponent(ElvesComponent)
       .playCharacterAnimation("standby_loop")
       .then();
+  }
+
+  // 加载英雄
+  public async initHero(character: any) {
+    this.currentCharacterData = character;
+    const avatarPrefab = await util.resource.loadResource(
+      "prefab-resource/CharacterAvatar",
+      Prefab
+    );
+    const avatarNode = await util.resource.createNodeByPrefab(avatarPrefab);
+    const avatarComp = avatarNode.getComponent(CharacterAvatarComponent);
+    await avatarComp.setCharacter(character);
+    avatarNode.setPosition(0, 0, 0);
+    this.node.getChildByName("ElvesNode")?.addChild(avatarNode)
+      ?? this.node.addChild(avatarNode);
+    this.currentCharacterComponent = avatarComp;
   }
 
   // 播放动画

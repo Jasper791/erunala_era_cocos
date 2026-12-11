@@ -1,4 +1,5 @@
 ﻿import { CampEnum } from "../../../common/game/UnitCampEnum";
+import SkillRuntimeData from "../../../common/game/skill/SkillRuntimeData";
 import { CharacterMateState } from "../../../common/game/character/CharacterMateState";
 import type { FightMapComponent } from "../../../script/fight/FightComponent";
 import type { CharacterComponent } from "../../prefab-resource/CharacterComponent";
@@ -94,8 +95,13 @@ export class Character extends CharacterMateState {
     }
 
     getSkillSettleAccount(): (self: CharacterComponent, fightMap: FightMapComponent) => Promise<any> {
+        const kind = this.kind
+        const serverId = this.serverId
+        const fallbackPct = 30
         return async function(self: CharacterComponent , fightMap: FightMapComponent){
-            [...self.getFriendQueue(fightMap.allLiveCharacterQueue)]
+            const skillPct = await SkillRuntimeData
+                .resolveFirstSkillEffectiveValue(serverId, kind, fallbackPct);
+            ;[...self.getFriendQueue(fightMap.allLiveCharacterQueue)]
                 .forEach(c => {
                     let additionAttack = self.state.attack * 0.20
                     let additionDefence = self.state.defence * 0.20
@@ -103,7 +109,7 @@ export class Character extends CharacterMateState {
                         attack: additionAttack ,
                         defence: additionDefence
                     })
-                    c.beCure(self , self.state.attack * 0.3)
+                    c.beCure(self , self.state.attack * skillPct)
                     fightMap.listenRoundEvent(2 , () =>
                         self.extra({attack: -additionAttack , defence: -additionDefence})
                     )

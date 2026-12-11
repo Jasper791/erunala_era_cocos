@@ -8,6 +8,7 @@ export class ElvesMateState extends UnitMateState<ElvesComponent> {
     static getElvesMateData(id: string): ElvesMateState {
         const r = new this()
         r.id = id
+        r.kind = "elves"
         return r
     }
 }

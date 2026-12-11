@@ -1,4 +1,5 @@
 ﻿import { CampEnum } from "../../../common/game/UnitCampEnum";
+import SkillRuntimeData from "../../../common/game/skill/SkillRuntimeData";
 import { CharacterMateState } from "../../../common/game/character/CharacterMateState";
 import type { FightMapComponent } from "../../../script/fight/FightComponent";
 import type { CharacterComponent } from "../../prefab-resource/CharacterComponent";
@@ -69,15 +70,18 @@ export class Character extends CharacterMateState {
     }
 
     getSkillSettleAccount(): (self: CharacterComponent, fightMap: FightMapComponent) => Promise<any> {
+        const kind = this.kind
+        const serverId = this.serverId
+        const fallbackPct = 140
         return async (self: CharacterComponent, fightMap: FightMapComponent) => {
-            // 默认获取一个敌人最外侧的敌人
             let enemyQueue = [...self.getEnemyQueue(fightMap.allLiveCharacterQueue)]
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const targetEnemy = enemyQueue.filter(e => e.coordinate.row === enemyQueue[0].coordinate.row)
-            // 造成伤害
+            const skillPct = await SkillRuntimeData
+                .resolveFirstSkillEffectiveValue(serverId, kind, fallbackPct)
             const promises: Promise<any>[] = []
             for (let i = 0; i < targetEnemy.length; i++) {
-                promises.push(targetEnemy[i].beHurt(self, self.state.attack * 1.4))
+                promises.push(targetEnemy[i].beHurt(self, self.state.attack * skillPct))
                 await targetEnemy[i].beDizziness(self , 2 , fightMap)
             }
             return Promise.all(promises)

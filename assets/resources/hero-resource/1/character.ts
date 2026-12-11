@@ -1,4 +1,5 @@
 ﻿import { CampEnum } from "../../../common/game/UnitCampEnum";
+import SkillRuntimeData from "../../../common/game/skill/SkillRuntimeData";
 import { CharacterMateState } from "../../../common/game/character/CharacterMateState";
 import type { FightMapComponent } from "../../../script/fight/FightComponent";
 import type { CharacterComponent } from "../../prefab-resource/CharacterComponent";
@@ -94,10 +95,15 @@ export class Character extends CharacterMateState {
     }
 
     getSkillSettleAccount(): (self: CharacterComponent, fightMap: FightMapComponent) => Promise<any> {
+        const kind = this.kind
+        const serverId = this.serverId
+        const fallbackPct = 30
         return async (self: CharacterComponent, fightMap: FightMapComponent) => {
+            const skillPct = await SkillRuntimeData
+                .resolveFirstSkillEffectiveValue(serverId, kind, fallbackPct)
             const additionAttack = self.state.attack * 0.1
             const additionDefence = self.state.defence * 0.2
-            await self.beCure(self , (self.state.maxHp - self.state.hp) * 0.3 , {
+            await self.beCure(self , (self.state.maxHp - self.state.hp) * skillPct , {
                 attack: additionAttack ,
                 defence: additionDefence
             })

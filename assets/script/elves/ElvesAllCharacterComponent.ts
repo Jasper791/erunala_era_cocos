@@ -98,21 +98,25 @@ export class ElvesAllCharacterComponent extends Component {
     }
 
     private $rerenderLock = false
+    private _destroyed = false
+
+    onDestroy() {
+        this._destroyed = true
+    }
 
     public async rerender() {
-        if (!this.node || !this.node.isValid) return
+        if (this._destroyed || !this.node || !this.node.isValid) return
         this.ensureBindings()
         if (!this.contentNode || !this.contentNode.isValid) return
-        if (this.$rerenderLock) {
-            console.warn("[ElvesAllCharacterComponent] rerender 正在执行中，跳过本次调用")
-            return
-        }
+        if (this.$rerenderLock) return
         this.$rerenderLock = true
         try {
             const config = getConfig()
             if (!this.detailNode || !this.detailNode.isValid) return
             const detailCharacterComponent = this.detailNode.getComponent(ElvesDetailCharacterComponent)
+            if (!detailCharacterComponent) return
             const elveItemPrefab = await util.resource.loadResource("prefab-resource/elves-item/ElveItem", Prefab)
+            if (this._destroyed || !this.node?.isValid || !this.contentNode?.isValid) return
 
             this.allElvesData = [
                 ...config.userData.elves
@@ -131,13 +135,14 @@ export class ElvesAllCharacterComponent extends Component {
                 layout.cellSize = new Size(210, 255)
             }
 
-            let added = 0
             for (const elves of this.allElvesData) {
+                if (this._destroyed || !this.node?.isValid || !this.contentNode?.isValid) break
                 const elveItemNode = await util.resource.createNodeByPrefab(elveItemPrefab)
+                if (this._destroyed || !this.node?.isValid || !this.contentNode?.isValid) break
                 this.contentNode.addChild(elveItemNode)
-                added++
 
                 const elveItem = elveItemNode.getComponent(ElveItem)
+                if (!elveItem) continue
 
                 const mateData = ElvesEnum[elves.id]
                 const elveData: ElveData = {
@@ -154,11 +159,14 @@ export class ElvesAllCharacterComponent extends Component {
                         "elves-resource/" + elves.id + "/avatar/spriteFrame",
                         SpriteFrame,
                     )
+                    if (this._destroyed || !this.node?.isValid || !this.contentNode?.isValid) break
                     if (icon) elveData.icon = icon
                 } catch (e) { }
 
                 elveItem.init(elveData, () => {
-                    detailCharacterComponent.setCharacter(elves).then()
+                    if (!this._destroyed && detailCharacterComponent?.node?.isValid) {
+                        detailCharacterComponent.setCharacter(elves).then()
+                    }
                 })
             }
         } finally {

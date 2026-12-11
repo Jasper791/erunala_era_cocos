@@ -1,4 +1,5 @@
 ﻿import { CampEnum } from "../../../common/game/UnitCampEnum";
+import SkillRuntimeData from "../../../common/game/skill/SkillRuntimeData";
 import { ElvesMateState } from "../../../common/game/elves/ElvesMateState";
 import type { FightMapComponent } from "../../../script/fight/FightComponent";
 import type { ElvesComponent } from "../../prefab-resource/ElvesComponent";
@@ -86,17 +87,19 @@ export class Elves002 extends ElvesMateState {
     }
 
     getSkillSettleAccount(): (self: ElvesComponent, fightMap: FightMapComponent) => Promise<any> {
+        const kind = this.kind
+        const serverId = this.serverId
+        const fallbackPct = 130
         return async (self: ElvesComponent, fightMap: FightMapComponent) => {
-            // 全体造成伤害
             const enemyQueue = [...self.getEnemyQueue(fightMap.allLiveElvesQueue)]
+            const skillPct = await SkillRuntimeData
+                .resolveFirstSkillEffectiveValue(serverId, kind, fallbackPct)
             const promises: Promise<any>[] = []
             for (let i = 0; i < enemyQueue.length; i++) {
                 const enemy = enemyQueue[i]
                 const reducingDefence = enemy.state.defence * 0.15
-                // 30%概率烧伤敌人
                 if (self.state.star >= 4 && Math.random() < 0.3) await enemy.beBurn(self , 2)
-                // 攻击力降低
-                promises.push(enemy.beHurt(self , self.state.attack * 1.3 , {
+                promises.push(enemy.beHurt(self , self.state.attack * skillPct , {
                     defence: -reducingDefence
                 }))
                 await fightMap.listenRoundEvent(2 , () => enemy.extra({

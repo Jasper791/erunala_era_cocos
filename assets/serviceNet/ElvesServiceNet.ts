@@ -66,10 +66,11 @@ export default class ElvesServiceNet extends ServiceNetBasic {
 
   private static applyElvesPage(page: any): void {
     const config = getConfig()
-    // 服务端 QueryElvesAll 直接返回精灵数组（非分页对象），需兼容两种形态
     const list: any[] = Array.isArray(page) ? page : (page?.elvesProtoList || page?.list || [])
+    const oldQueue = config.userData.elvesQueue.map(q => ({ ...q }))
     config.userData.elves.length = 0
     config.userData.elvesQueue.length = 0
+    const serverIdToNewElves: Record<string, ElvesCreateData> = {}
     list.forEach((e) => {
       const serverId = String(e.elvesId ?? e.id)
       const elvesType = e.elvesType
@@ -82,6 +83,7 @@ export default class ElvesServiceNet extends ServiceNetBasic {
         lv: e.lv ?? 1,
         star: e.star ?? 1,
         extra: {
+          action: e.action ?? 0,
           name: e.name ?? undefined,
           attr: e.attr ?? undefined,
           sex: e.sex ?? undefined,
@@ -109,16 +111,41 @@ export default class ElvesServiceNet extends ServiceNetBasic {
         } as any,
       }
       config.userData.addNewElves(ec)
+      serverIdToNewElves[serverId] = ec
     })
-    // 上阵编队：精灵站 3X3 阵型中后排(row=2/3)，从左到右 clo=1..3，最多 6 个
-    const queueMax = Math.min(6, config.userData.elves.length)
-    for (let i = 0; i < queueMax; i++) {
-      const e = config.userData.elves[i]
-      config.userData.elvesQueue.push({
-        ...e, direction: "left",
-        row: Math.floor(i / 3) + 2,
-        clo: (i % 3) + 1,
-      })
+    const rebuiltQueue: ElvesCreateData[] = []
+    if (oldQueue.length > 0) {
+      for (const oldItem of oldQueue) {
+        if (!oldItem.serverId) continue
+        const newElves = serverIdToNewElves[oldItem.serverId]
+        if (!newElves) continue
+        const action = (newElves.extra as any)?.action ?? 0
+        if (action !== 0) continue
+        rebuiltQueue.push({
+          ...newElves,
+          uuid: config.userData.nextUuid(),
+          direction: oldItem.direction ?? "left",
+          row: oldItem.row ?? 2,
+          clo: oldItem.clo ?? 1,
+        })
+      }
+    }
+    if (rebuiltQueue.length > 0) {
+      config.userData.elvesQueue.push(...rebuiltQueue)
+    } else {
+      let slot = 0
+      for (const e of config.userData.elves) {
+        if (slot >= 6) break
+        const action = (e.extra as any)?.action ?? 0
+        if (action !== 0) continue
+        config.userData.elvesQueue.push({
+          ...e, uuid: config.userData.nextUuid(),
+          direction: "left",
+          row: Math.floor(slot / 3) + 2,
+          clo: (slot % 3) + 1,
+        })
+        slot++
+      }
     }
     stockConfig()
   }

@@ -1,4 +1,5 @@
 ﻿import { CampEnum } from "../../../common/game/UnitCampEnum";
+import SkillRuntimeData from "../../../common/game/skill/SkillRuntimeData";
 import { CharacterMateState } from "../../../common/game/character/CharacterMateState";
 import type { FightMapComponent } from "../../../script/fight/FightComponent";
 import type { CharacterComponent } from "../../prefab-resource/CharacterComponent";
@@ -106,25 +107,26 @@ export class Character extends CharacterMateState {
     }
 
     getSkillSettleAccount(): (self: CharacterComponent, fightMap: FightMapComponent) => Promise<any> {
+        const kind = this.kind
+        const serverId = this.serverId
+        const fallbackPct = 110
         return async function(self: CharacterComponent , fightMap: FightMapComponent){
             let hurtCent = 1
-            // 伤害加成计算
             fightMap.allLiveCharacterQueue
                 .forEach(e => e.state.otherState.isCharm > 0 ? hurtCent += 0.25 : 0)
-            // 默认获取一个敌人最外侧的敌人
             let enemyQueue = [...self.getEnemyQueue(fightMap.allLiveCharacterQueue)]
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             let targetQueue: CharacterComponent[] = [enemyQueue[0]]
-            // 获取两个同排的敌人
             for (let i = 1; i < enemyQueue.length; i++) {
                 if (enemyQueue[i].coordinate.row === targetQueue[0].coordinate.row) {
                     targetQueue.push(enemyQueue[i])
                     break
                 }
             }
-            // 造成伤害 并且敌方获得10能量
+            const skillPct = await SkillRuntimeData
+                .resolveFirstSkillEffectiveValue(serverId, kind, fallbackPct)
             for (const target of targetQueue)
-                await target.beHurt(self , self.state.attack * hurtCent * 1.1 , {energy: 10})
+                await target.beHurt(self , self.state.attack * hurtCent * skillPct , {energy: 10})
             return
         }
     }

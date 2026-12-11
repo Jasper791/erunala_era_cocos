@@ -98,8 +98,10 @@ export default class HeroServiceNet extends ServiceNetBasic {
       LogUtils.warn("HeroServiceNet.applyHeroPage 响应不是英雄数组，忽略本次同步")
       return
     }
+    const oldQueue = config.userData.characterQueue.map(q => ({ ...q }))
     config.userData.characters.length = 0
     config.userData.characterQueue.length = 0
+    const serverIdToNewHero: Record<string, CharacterCreateData> = {}
     list.forEach((h) => {
       const serverId = String(h.heroId ?? h.id)
       const vocation = h.vocation
@@ -116,6 +118,7 @@ export default class HeroServiceNet extends ServiceNetBasic {
         lv: h.lv ?? 1,
         star: h.star ?? 1,
         extra: {
+          action: h.action ?? 0,
           name: h.nickName ?? undefined,
           vocation: h.vocation ?? undefined,
           sex: h.sex ?? undefined,
@@ -140,14 +143,40 @@ export default class HeroServiceNet extends ServiceNetBasic {
         } as any,
       }
       config.userData.addNewCharacter(cc)
+      serverIdToNewHero[serverId] = cc
     })
-    // 上阵编队：英雄站 3X3 阵型前排(row=1)，从左到右 clo=1..3，最多 3 个
-    config.userData.characters.forEach((c, idx) => {
-      if (idx >= 3) return
-      config.userData.characterQueue.push({
-        ...c, direction: "left", row: 1, clo: idx + 1,
-      })
-    })
+    const rebuiltQueue: CharacterCreateData[] = []
+    if (oldQueue.length > 0) {
+      for (const oldItem of oldQueue) {
+        if (!oldItem.serverId) continue
+        const newHero = serverIdToNewHero[oldItem.serverId]
+        if (!newHero) continue
+        const action = (newHero.extra as any)?.action ?? 0
+        if (action !== 0) continue
+        rebuiltQueue.push({
+          ...newHero,
+          uuid: config.userData.nextUuid(),
+          direction: oldItem.direction ?? "left",
+          row: oldItem.row ?? 1,
+          clo: oldItem.clo ?? 1,
+        })
+      }
+    }
+    if (rebuiltQueue.length > 0) {
+      config.userData.characterQueue.push(...rebuiltQueue)
+    } else {
+      let slot = 0
+      for (const c of config.userData.characters) {
+        if (slot >= 3) break
+        const action = (c.extra as any)?.action ?? 0
+        if (action !== 0) continue
+        config.userData.characterQueue.push({
+          ...c, uuid: config.userData.nextUuid(),
+          direction: "left", row: 1, clo: slot + 1,
+        })
+        slot++
+      }
+    }
     stockConfig()
   }
 

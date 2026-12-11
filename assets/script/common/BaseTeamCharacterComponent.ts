@@ -3,7 +3,24 @@ import {CharacterAvatarComponent} from "../../resources/prefab-resource/Characte
 import { PreLoadingManager } from "../../resources/prefab-resource/pre-loading/PreLoadingManager";
 import {util} from "../../common/util/Util";
 import {getConfig, stockConfig} from "../../common/Config";
+import FormationService from "./FormationService";
+import HeroServiceNet from "../../serviceNet/HeroServiceNet";
 const { property } = _decorator;
+
+const ACTION_AVAILABLE = 0
+const ACTION_MINING = 1
+const ACTION_MARKET = 2
+const ACTION_BATTLE = 3
+const ACTION_CHALLENGE = 4
+const ACTION_STATIONED = 5
+const MAX_HERO_QUEUE = 3
+
+function isAvailableHero(character: any): boolean {
+    if (!character) return false
+    const a = character.action
+    if (a == null || a === ACTION_AVAILABLE) return true
+    return false
+}
 
 export class BaseTeamCharacterComponent extends Component {
     @property(Node)
@@ -36,11 +53,17 @@ export class BaseTeamCharacterComponent extends Component {
 
     // 开始渲染
     protected async start() {
-        // 场景未内嵌 LoadScene 节点时容错（进度条流程可选）
+        if (!this.CharacterBackpackNode || !this.CharacterFightsNode) {
+            console.log('[BaseTeam] CharacterBackpackNode/CharacterFightsNode 未绑定，跳过（非对战场景）');
+            return;
+        }
         const loading = PreLoadingManager.instance;
         await loading.show('加载中...');
+        loading.setProgress(0.2);
+        await HeroServiceNet.queryHeroAll();
+        loading.setProgress(0.5);
+        await FormationService.queryFormation();
         loading.setProgress(0.7);
-        // 第一次渲染
         await this.rerender()
         loading.setProgress(1);
         await new Promise(res => setTimeout(res, 400));
@@ -54,8 +77,8 @@ export class BaseTeamCharacterComponent extends Component {
         // 角色头像预制体
         const characterAvatarPrefab =
             await util.resource.loadResource("prefab-resource/CharacterAvatar" , Prefab);
-        const allCharacter = [...config.userData.characters]
-        for (const character of allCharacter) {
+        const availableHeroes = config.userData.characters.filter(isAvailableHero)
+        for (const character of availableHeroes) {
             let characterAvatarComponent = this.allCharacterAvatar.get(character.uuid)
             if (!characterAvatarComponent) {
                 const avatarNode =
@@ -73,8 +96,8 @@ export class BaseTeamCharacterComponent extends Component {
         this.CharacterBackpackContentNode.children.forEach(node => {
             if (node.children[3]) node.removeChild(node.children[3])
         })
-        // 重新渲染
-        config.userData.characters.forEach(character => {
+        // 重新渲染（只显示可用英雄）
+        availableHeroes.forEach(character => {
             const characterAvatarNode = this.allCharacterAvatar.get(character.uuid).node
             characterAvatarNode.setPosition(0,0,0)
             //解绑
@@ -91,11 +114,13 @@ export class BaseTeamCharacterComponent extends Component {
             })
         })
         config.userData.characterQueue.forEach(character => {
-            this.allCharacterAvatar.get(character.uuid).node.off(NodeEventType.TOUCH_END)
-            this.allCharacterAvatar.get(character.uuid).node.setPosition(0,0,0)
+            const avatarComponent = this.allCharacterAvatar.get(character.uuid)
+            if (!avatarComponent) return
+            avatarComponent.node.off(NodeEventType.TOUCH_END)
+            avatarComponent.node.setPosition(0,0,0)
             this.CharacterFightsNode
                 .getChildByName("CharacterItem" + character.row + character.clo)
-                .addChild(this.allCharacterAvatar.get(character.uuid).node)
+                ?.addChild(avatarComponent.node)
         })
         // 关闭进度条
         closeFunction()
@@ -222,17 +247,18 @@ export class BaseTeamCharacterComponent extends Component {
                 avatar: currentTeamAvatarNode.getComponent(CharacterAvatarComponent)
             }
         }
-        // 最多5个成员
-        if (config.userData.characterQueue.length > 5) {
+        // 最多3个英雄上场（与合约 MAX_HERO=3 对齐）
+        if (config.userData.characterQueue.length > MAX_HERO_QUEUE) {
             config.userData.characterQueue = cacheTeamQueue
             config.userData.characters = cacheBackpack
             util.message.confirmData(find("Canvas") , {
-                message: "最多5个上场角色",
+                message: `最多${MAX_HERO_QUEUE}个英雄上场`,
             }).then()
         }
         // 重新渲染
         await this.rerender()
-        // 保存
+        // 保存到本地 + 上链
         stockConfig()
+        FormationService.saveFormation().catch(() => {})
     }
 }

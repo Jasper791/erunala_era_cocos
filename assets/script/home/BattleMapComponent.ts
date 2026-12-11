@@ -88,7 +88,6 @@ export class BattleMapComponent extends Component {
             return resultGold
         }
 
-        Math.min(config.userData.lv - (config.userData.lv % 10) + 30 , 100)
         // 敌方 3X3 阵型：英雄前排 3 个（中间为 boss），精灵中排 3 个，id 均从客户端资源枚举随机
         const heroKeys = Object.keys(CharacterEnum)
         const elvesKeys = Object.keys(ElvesEnum)
@@ -122,10 +121,12 @@ export class BattleMapComponent extends Component {
                 attack: 12 * bossLv / (bossLv + 20) * bossLv ,
             } as any
         }))
-        // 设置我方英雄队列
-        common.leftCharacterQueue = [...config.userData.characterQueue]
-        // 设置我方精灵队列（3X3阵型中后排，最多6个）
-        common.leftElvesQueue = [...config.userData.elvesQueue].slice(0, 6).map(e => ({ ...e, direction: "left" }))
+        // 我方英雄：前排 row=1，从 clo=1 开始排布，最多 3 个
+        common.leftCharacterQueue = [...config.userData.characterQueue].slice(0, 3)
+            .map((e, i) => ({ ...e, direction: "left" as const, row: 1, clo: i + 1 }))
+        // 我方精灵：前 3 个中排 row=2，后 3 个后排 row=3
+        common.leftElvesQueue = [...config.userData.elvesQueue].slice(0, 6)
+            .map((e, i) => ({ ...e, direction: "left" as const, row: i < 3 ? 2 : 3, clo: (i % 3) + 1 }))
         await util.scene.go("Fight")
         return
     }

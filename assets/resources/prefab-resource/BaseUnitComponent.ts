@@ -1,4 +1,4 @@
-﻿import { _decorator, Animation, Asset, AudioClip, AudioSource, Component, dragonBones, error, Label, Node, resources, sp, Sprite, SpriteFrame } from 'cc';
+﻿import { _decorator, Animation, Asset, AudioClip, AudioSource, Color, Component, dragonBones, error, Label, Node, resources, sp, Sprite, SpriteFrame } from 'cc';
 import type { FightMapComponent } from '../../script/fight/FightComponent';
 import { BottomAttackPosition, BottomPosition, TopAttackPosition, TopPosition } from '../../script/fight/FightPosition';
 import { UnitState } from '../../common/game/UnitState';
@@ -15,6 +15,8 @@ export type UnitAnimationName = "rest"|"attack"|"dead"|"skill"|"hurt"|"relife"|"
 export interface UnitCreateData {
     // 单位id
     id: string
+    // 服务端链上实体 id（英雄/精灵 NFT 编号），用于从 SkillRuntimeData 读取链上技能
+    serverId?: string
     // 等级
     lv: number
     // uuid唯一实体id
@@ -81,13 +83,14 @@ export abstract class BaseUnitComponent extends Component {
 
     // 初始化单位
     public async initCharacter(unitCreateData: UnitCreateData , fightMap: FightMapComponent) {
-        unitCreateData.row = unitCreateData.row > 3 ? 3 : unitCreateData.row
-        unitCreateData.row = unitCreateData.row < 1 ? 1 : unitCreateData.row
-        unitCreateData.clo = unitCreateData.clo > 3 ? 3 : unitCreateData.clo
-        unitCreateData.clo = unitCreateData.clo < 1 ? 1 : unitCreateData.clo
+        unitCreateData.row = Math.max(1, Math.min(3, unitCreateData.row ?? 1))
+        unitCreateData.clo = Math.max(1, Math.min(3, unitCreateData.clo ?? 1))
+        unitCreateData.direction = unitCreateData.direction ?? "left"
         unitCreateData.extra = unitCreateData.extra || {}
         // 元数据
         const unitMateData = this.getMateData(unitCreateData.id)
+        // 注入服务端链上实体 id，让 skill settle 能读到链上修炼后的 effectiveValue
+        if (unitCreateData.serverId) unitMateData.serverId = unitCreateData.serverId
         // 防御：无元数据的单位id（旧缓存/未对齐的服务端编号）销毁节点并跳过创建，避免单个坏单位导致整个战斗场景崩溃
         if (!unitMateData) {
             error(`[BaseUnitComponent] 单位 id=${unitCreateData.id} 无对应元数据，跳过创建`)
@@ -107,6 +110,15 @@ export abstract class BaseUnitComponent extends Component {
             "Lv: " + unitCreateData.lv
         // 方位
         this.$direction = unitCreateData.direction
+        // 血条颜色: 我方(direction=left)绿色, 敌方(direction=right)红色
+        const hpBar = stateNode.getChildByName("MaxHp")?.getChildByName("Value")
+        if (hpBar) {
+            const sp = hpBar.getComponent("cc.Sprite") as Sprite
+            if (sp) {
+                if (this.$direction === "left") sp.color = new Color(46, 204, 113, 255)
+                else sp.color = new Color(231, 76, 60, 255)
+            }
+        }
         // 缩放程度
         this.node.getChildByName("DrangoNode").setScale(
             (unitCreateData.characterScale || 1) * 0.3 * (this.$direction === "left" ? -1 : 1) * (unitMateData.animationDirection === "left" ? 1 : -1) * unitMateData.animationScale,
@@ -313,12 +325,10 @@ export abstract class BaseUnitComponent extends Component {
         complete: any = null
     ) {
         if (this.$fightMap && !this.$fightMap.playAnimation) return
-        // 资源缺少该动画时直接跳过（先执行完成回调），避免 complete 永不触发导致回合流程卡死
         if (this.$availableAnimations.length && !this.$availableAnimations.includes(name)) {
             complete && complete()
             return true
         }
-        // 循环动画判断提前 —— Spine setAnimation/DragonBones playAnimation 都要用到
         const isLoop = times == null ? (name === "rest" || name === "standby_loop" || name === "run_loop" || name === "win_loop") : times <= 0
         let animationControl: dragonBones.ArmatureDisplay|sp.Skeleton
         if (this.$state.mateData.animationType === "DragonBones") {
@@ -329,6 +339,9 @@ export abstract class BaseUnitComponent extends Component {
             animationControl =
                 this.node.getChildByName("DrangoNode").getComponent(sp.Skeleton);
             animationControl.setAnimation(0 , name , isLoop)
+        } else {
+            complete && complete()
+            return true
         }
 
         if (isLoop) {
@@ -336,27 +349,38 @@ export abstract class BaseUnitComponent extends Component {
             return true
         }
 
+        if (!awaitAnimation) {
+            complete && complete()
+            return true
+        }
+
+        const animTimeout = 5000 / Math.max(0.5, this.$animationTimeScale);
         return new Promise(res => {
-            if (!awaitAnimation) res(true)
+            const timer = setTimeout(() => {
+                complete && complete()
+                res(true)
+            }, animTimeout)
+            const done = () => {
+                clearTimeout(timer)
+                complete && complete()
+                res(true)
+            }
             if (animationControl instanceof dragonBones.ArmatureDisplay) {
                 animationControl.once(dragonBones.EventObject.COMPLETE , () => {
                     if (animationControl instanceof dragonBones.ArmatureDisplay)
                         animationControl.playAnimation("rest" , -1)
-                    complete && complete()
-                    res(true)
+                    done()
                 } , this)
             } else if (animationControl instanceof sp.Skeleton) {
                 animationControl.setCompleteListener((trackEntry: sp.spine.TrackEntry) => {
                     let spineAnimationName: any = trackEntry.animation.name ? trackEntry.animation.name : "";
                     if(name === spineAnimationName && animationControl instanceof sp.Skeleton) {
                         animationControl.setAnimation(0 , this.restAnimation , true)
-                        complete && complete();
-                        res(1)
+                        done()
                     }
                     return
                 })
             }
-            return
         })
     }
 
@@ -454,15 +478,17 @@ export abstract class BaseUnitComponent extends Component {
         // 播放文字 和治疗动画
         if (this.$fightMap.playAnimation) {
             const cureEffect = this.node.getChildByName("CureEffect")
-            const cureEffectAnimation = cureEffect.getComponent(sp.Skeleton)
-            cureEffect.active = true
-            cureEffectAnimation.timeScale = this.$animationTimeScale
-            cureEffectAnimation.setAnimation(0 , "animation" , true)
-            cureEffectAnimation.setCompleteListener((trackEntry: sp.spine.TrackEntry) => {
-                let spineAnimationName: any = trackEntry.animation.name ? trackEntry.animation.name : "";
-                if("animation" === spineAnimationName) cureEffect.active = false
-                return
-            })
+            const cureEffectAnimation = cureEffect?.getComponent(sp.Skeleton)
+            if (cureEffectAnimation && cureEffectAnimation.skeletonData) {
+                cureEffect.active = true
+                cureEffectAnimation.timeScale = this.$animationTimeScale
+                cureEffectAnimation.setAnimation(0 , "animation" , true)
+                cureEffectAnimation.setCompleteListener((trackEntry: sp.spine.TrackEntry) => {
+                    let spineAnimationName: any = trackEntry.animation.name ? trackEntry.animation.name : "";
+                    if("animation" === spineAnimationName) cureEffect.active = false
+                    return
+                })
+            }
             this.showString(
                 (curePercent > 1 ? "高效" : (curePercent < 1 ? "低效" : "")) + "+" + cure ,
                 {r: 15 , g: 240 , b: 15 , fontSize: 28 , speed: this.$animationTimeScale}
@@ -626,8 +652,10 @@ export abstract class BaseUnitComponent extends Component {
         // 播放动画
         const playAnimation = (name: string) => {
             const buffEffectNode = this.node.getChildByName("BuffEffect")
-            buffEffectNode.active = true
+            if (!buffEffectNode) return
             const buffEffectAnimation = buffEffectNode.getComponent(sp.Skeleton)
+            if (!buffEffectAnimation || !buffEffectAnimation.skeletonData) return
+            buffEffectNode.active = true
             buffEffectAnimation.setAnimation(0 , name , false)
             buffEffectAnimation.setCompleteListener((trackEntry: sp.spine.TrackEntry) => {
                 let spineAnimationName: any = trackEntry.animation.name ? trackEntry.animation.name : "";

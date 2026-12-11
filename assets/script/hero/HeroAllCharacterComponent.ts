@@ -114,24 +114,29 @@ export class HeroAllCharacterComponent extends Component {
 
     // 渲染所有角色
     private $rerenderLock = false
+    private _destroyed = false
+
+    onDestroy() {
+        this._destroyed = true
+        this.allCharacterComponent.clear()
+    }
 
     public async rerender() {
-        if (!this.node || !this.node.isValid) return
+        if (this._destroyed || !this.node || !this.node.isValid) return
         this.ensureBindings()
         if (!this.contentNode || !this.contentNode.isValid) return
-        if (this.$rerenderLock) {
-            console.warn("[HeroAllCharacterComponent] rerender 正在执行中，跳过本次调用")
-            return
-        }
+        if (this.$rerenderLock) return
         this.$rerenderLock = true
         try {
         const config = getConfig()
 
         if (!this.detailNode || !this.detailNode.isValid) return
         const detailCharacterComponent = this.detailNode.getComponent(HeroDetailCharacterComponent)
+        if (!detailCharacterComponent) return
         // 预制体
         const characterAvatarPrefab =
             await util.resource.loadResource("prefab-resource/CharacterAvatar" , Prefab)
+        if (this._destroyed || !this.node?.isValid || !this.contentNode?.isValid) return
         // 所有的待渲染角色
         this.allCharacterData = [
             ...config.userData.characters
@@ -148,24 +153,35 @@ export class HeroAllCharacterComponent extends Component {
         }
         // 遍历所有
         for (const character of this.allCharacterData) {
+            if (this._destroyed || !this.node?.isValid || !this.contentNode?.isValid) break
+
             let avatarComponent = this.allCharacterComponent.get(character.uuid)
-            
+
             // 如果不存在则创建
             if (!avatarComponent) {
                 const avatarNode =
                     await util.resource.createNodeByPrefab(characterAvatarPrefab)
+                if (this._destroyed || !this.node?.isValid || !this.contentNode?.isValid) break
                 const button = avatarNode.addComponent(Button)
                 button.transition = 3
                 button.zoomScale = 0.9
                 avatarComponent = avatarNode.getComponent(CharacterAvatarComponent)
+                if (!avatarComponent) continue
                 await avatarComponent.setCharacter(character)
+                if (this._destroyed || !this.node?.isValid) break
                 this.allCharacterComponent.set(character.uuid , avatarComponent)
             }
             // 存在则修改信息就行
-            else await avatarComponent.setCharacter(character)
+            else {
+                await avatarComponent.setCharacter(character)
+                if (this._destroyed || !this.node?.isValid) break
+            }
+            if (!avatarComponent?.node?.isValid) continue
             avatarComponent.node.off("click")
             avatarComponent.node.on("click" , async (e) => {
-                await detailCharacterComponent.setCharacter(character)
+                if (!this._destroyed && detailCharacterComponent?.node?.isValid) {
+                    await detailCharacterComponent.setCharacter(character)
+                }
             })
             this.contentNode.addChild(avatarComponent.node)
         }

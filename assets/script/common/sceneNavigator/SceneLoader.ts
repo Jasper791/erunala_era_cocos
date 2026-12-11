@@ -1,6 +1,7 @@
 import { director } from 'cc';
 import { PreLoadingManager } from '../../../resources/prefab-resource/pre-loading/PreLoadingManager';
 import { BackBtnBinder } from '../BackBtnBinder';
+import { MergeUiComponent } from '../../merge/MergeUiComponent';
 
 export type ProgressCallback = (progress: number) => void;
 
@@ -123,10 +124,13 @@ export class SceneLoader {
                 this._switching = false;
                 loading.hide().catch(() => { });
                 if (err) console.error(`[SceneLoader] 场景启动失败: ${name}`, err);
-                else {
-                    BackBtnBinder.ensureBound();
-                    BackBtnBinder._bindNow();
-                }
+                 else {
+                     BackBtnBinder.ensureBound();
+                     BackBtnBinder._bindNow();
+                     if (name === 'Merge') {
+                         MergeUiComponent.ensureAutoBound();
+                     }
+                 }
                 resolve(!err);
             });
             if (!started) {

@@ -15,10 +15,10 @@ export class AnimationTimeScaleComponent extends Component {
     public changeAniamtionTimeScale() {
         if (this.animationTimeScale < 3) this.animationTimeScale++
         else this.animationTimeScale = 1
-        // 获取所有动画
-        this.fightMapNode.getComponent(FightMapComponent)
-            .allCharacterQueue
-            .forEach(characterComponent => characterComponent.setAnimationTimeScale(this.animationTimeScale))
+        const fightMap = this.fightMapNode.getComponent(FightMapComponent)
+        fightMap.animationTimeScale = this.animationTimeScale
+        fightMap.allCharacterQueue.forEach(c => c.setAnimationTimeScale(this.animationTimeScale))
+        fightMap.allElvesQueue.forEach((e: any) => e.setAnimationTimeScale(this.animationTimeScale))
         this.scaleNode.getComponent(Label).string = "x" + this.animationTimeScale
     }
 }

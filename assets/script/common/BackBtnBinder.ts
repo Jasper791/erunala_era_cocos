@@ -1,5 +1,7 @@
 ﻿import { director, find, Node, Button, UITransform, Widget, Label, Color, Vec3, Sprite, SpriteFrame, ImageAsset, Texture2D, UIOpacity } from 'cc';
-import { SceneNavigator } from './sceneNavigator/SceneNavigator';
+import { SceneNavigatorManager } from './sceneNavigator/SceneNavigatorManager';
+import { releaseCache } from '../../common/util/resource/LoadResource';
+import { releaseDirCache } from '../../common/util/resource/LoadDirResource';
 
 const BACK_BTN_NAMES = ['back-btn', 'BackBtn', 'btn-back', 'btnBack', 'BackButton', 'backBtn'];
 
@@ -74,12 +76,14 @@ export class BackBtnBinder {
     }
 
     private static async _doBack() {
-        if (SceneNavigator.canBack) {
-            await SceneNavigator.back();
+        if (SceneNavigatorManager.canBack) {
+            await SceneNavigatorManager.back();
         } else {
             const cur = director.getScene()?.name;
             if (cur && !EXCLUDED_SCENES.has(cur)) {
-                await director.loadScene('Home');
+                await SceneNavigatorManager.goRoot('Home');
+                releaseCache();
+                releaseDirCache();
             }
         }
     }

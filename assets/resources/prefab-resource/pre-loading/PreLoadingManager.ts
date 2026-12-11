@@ -66,12 +66,17 @@ export class PreLoadingManager {
         }
     }
 
-    /** 隐藏并销毁 */
+    /** 隐藏并销毁（active=false 立即从画面消失 → 等进度条走完 → destroy 释放内存） */
     async hide(): Promise<void> {
         if (this._showing) await this._showing.catch(() => { });
-        if (this._node && this._node.isValid) this._node.destroy();
+        const node = this._node;
         this._node = null;
         this._comp = null;
+        if (node && node.isValid) {
+            node.active = false;
+            await new Promise(res => setTimeout(res, 100));
+            if (node.isValid) node.destroy();
+        }
     }
 
     setProgress(p: number) {

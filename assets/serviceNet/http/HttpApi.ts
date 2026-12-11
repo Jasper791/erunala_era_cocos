@@ -128,4 +128,39 @@ export default class HttpApi {
   static getWalletNonce(address: string): Promise<any> {
     return HttpApi.get("/wallet/nonce", { address });
   }
+
+  /** 查询战斗完整回放日志 (battle_log 表) */
+  static getBattleLog(battleType: number, seed: string): Promise<any> {
+    return HttpApi.get("/battleLog/byTypeAndSeed", { battleType, seed });
+  }
+
+  /** 查询所有启用的技能模板 */
+  static getSkillConfigs(): Promise<any[]> {
+    return HttpApi.get("/game/skill/configs");
+  }
+
+  /** 查询单个技能模板 */
+  static getSkillConfig(skillId: number | string): Promise<any> {
+    return HttpApi.get(`/game/skill/${encodeURIComponent(String(skillId))}`);
+  }
+
+  /** 查询英雄绑定的所有技能（含修炼后 effectiveValue + upgradeRule） */
+  static getHeroSkills(heroId: number | string): Promise<any[]> {
+    return HttpApi.get(`/game/skill/hero/${encodeURIComponent(String(heroId))}`);
+  }
+
+  /** 查询精灵绑定的所有技能（含修炼后 effectiveValue + upgradeRule） */
+  static getElvesSkills(elvesId: number | string): Promise<any[]> {
+    return HttpApi.get(`/game/skill/elves/${encodeURIComponent(String(elvesId))}`);
+  }
+
+  /** 查询修炼规则 */
+  static getSkillRule(skillId: number | string, currentLv: number): Promise<any> {
+    return HttpApi.get(`/game/skill/rule/${encodeURIComponent(String(skillId))}/${currentLv}`);
+  }
+
+  /** 计算技能修炼后生效值（服务端用合约公式算好直接返回） */
+  static getSkillEffectiveValue(skillId: number | string, lv: number): Promise<any> {
+    return HttpApi.get(`/game/skill/effectiveValue/${encodeURIComponent(String(skillId))}/${lv}`);
+  }
 }

@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Sprite, SpriteFrame, Label, Button } from 'cc';
+import { _decorator, Component, Node, Sprite, SpriteFrame, Label, Button, UIOpacity, Color, UITransform } from 'cc';
 const { ccclass, property } = _decorator;
 
 // 用法
@@ -170,6 +170,64 @@ export class ElveItem extends Component {
     setFight(isFight: boolean) {
         if (this._data) this._data.isFight = isFight;
         if (this.tag) this.tag.active = isFight;
+    }
+
+    /** 灰化/禁用（不可点击 + 透明度降低） */
+    setDisabled(disabled: boolean) {
+        let op = this.node.getComponent(UIOpacity)
+        if (!op) op = this.node.addComponent(UIOpacity)
+        op.opacity = disabled ? 120 : 255
+        const btn = this.node.getComponent(Button)
+        if (btn) btn.interactable = !disabled
+    }
+
+    /** 选中高亮 */
+    setSelected(selected: boolean) {
+        let op = this.node.getComponent(UIOpacity)
+        if (!op) op = this.node.addComponent(UIOpacity)
+        op.opacity = selected ? 255 : (this._disabled ? 120 : 200)
+        const sprite = this.bg
+        if (sprite) {
+            sprite.color = selected
+                ? new Color(255, 220, 100, 255)
+                : new Color(255, 255, 255, 255)
+        }
+    }
+
+    private _disabled: boolean = false
+
+    /** 显示/隐藏状态标签（如 ⛏️挖矿 🏪商店 ⚔️战斗） */
+    setStatusLabel(text: string | null) {
+        this._disabled = !!text
+        let labelNode = this.node.getChildByName('StatusLabel')
+        if (text) {
+            if (!labelNode) {
+                labelNode = new Node('StatusLabel')
+                labelNode.layer = this.node.layer
+                labelNode.addComponent(UIOpacity)
+                const bg = labelNode.addComponent(Sprite)
+                bg.color = new Color(0, 0, 0, 180)
+                bg.sizeMode = Sprite.SizeMode.CUSTOM
+                labelNode.getComponent(UITransform).setContentSize(120, 30)
+                labelNode.setPosition(0, -80, 0)
+                const lbl = new Node('Lbl')
+                lbl.layer = labelNode.layer
+                lbl.addComponent(Label)
+                lbl.getComponent(Label).string = text
+                lbl.getComponent(Label).fontSize = 16
+                lbl.getComponent(Label).color = new Color(255, 255, 255, 255)
+                lbl.setPosition(0, 0, 0)
+                labelNode.addChild(lbl)
+                this.node.addChild(labelNode)
+            } else {
+                const lbl = labelNode.getComponentInChildren(Label)
+                if (lbl) lbl.string = text
+            }
+            this.setDisabled(true)
+        } else if (labelNode) {
+            labelNode.active = false
+            this.setDisabled(false)
+        }
     }
 
     private onClickItem() {

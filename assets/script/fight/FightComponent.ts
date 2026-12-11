@@ -1,14 +1,19 @@
-import { _decorator, AudioClip, AudioSource, Component, dragonBones, error, find, Label, log, Node, Prefab, resources, Sprite, SpriteFrame } from 'cc';
+import { _decorator, AudioClip, AudioSource, Button, Color, Component, dragonBones, error, find, Label, log, Node, Prefab, resources, Sprite, SpriteFrame, UITransform, Widget, EditBox } from 'cc';
 import { CharacterCreateData } from '../../common/game/character/CharacterCreateData';
 import { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
 import { CharacterComponent } from '../../resources/prefab-resource/CharacterComponent';
 import { ElvesComponent } from '../../resources/prefab-resource/ElvesComponent';
 import { BaseUnitComponent } from '../../resources/prefab-resource/BaseUnitComponent';
 import { PreLoadingManager } from '../../resources/prefab-resource/pre-loading/PreLoadingManager';
+import { CharacterEnum } from '../../common/game/character/CharacterEnum';
+import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
 import {util} from "../../common/util/Util";
 import { getConfig } from '../../common/Config';
 import { common } from '../../common/Common';
 import { confirmData } from '../../common/util/message/ConfirmData';
+import HttpApi from '../../serviceNet/http/HttpApi';
+import { CombatStep } from '../../common/game/battle/BattleLogDecoder';
+import { resolveReplaySteps } from '../../common/game/battle/BattleEngine';
 export { LeftPosition, LeftAttackPosition } from './FightPosition';
 const { ccclass, property } = _decorator;
 
@@ -27,6 +32,9 @@ export class FightMapComponent extends Component {
     public leftQueuePopulation = 0
     public rightQueuePopulation = 0
 
+    public animationTimeScale: number = 1
+    private $skipped = false
+
     private $allCharacterQueue: Set<CharacterComponent> = new Set
     public get allCharacterQueue() { return this.$allCharacterQueue }
     private $allLiveCharacterQueue: Set<CharacterComponent> = new Set
@@ -41,30 +49,450 @@ export class FightMapComponent extends Component {
     private $allDeadElvesQueue: Set<ElvesComponent> = new Set
     public get allDeadElvesQueue() { return this.$allDeadElvesQueue }
 
+    /** 攻方有序组件数组 (对应 CombatStep attackerIdx/targetIdx 按布阵排序) */
+    private atkUnits: BaseUnitComponent[] = []
+    /** 守方有序组件数组 */
+    private defUnits: BaseUnitComponent[] = []
+
     @property(Node)
     private progressNode: Node
 
     protected async onLoad() {
+        const w = window as any;
+        if (w.__AUTO_REPLAY && w.__AUTO_REPLAY.battleType) {
+            common.replay.battleType = w.__AUTO_REPLAY.battleType;
+            common.replay.seed = w.__AUTO_REPLAY.seed || "999999";
+            log('[Replay] ✅ 注入: battleType=' + common.replay.battleType + ' seed=' + common.replay.seed);
+        }
+        const isReplayMode = common.replay.isReplay;
+
         const loading = PreLoadingManager.instance;
         await loading.show('战斗加载中...');
-        let progress = 0.1;
+        loading.setProgress(0.05)
+
+        if (isReplayMode) {
+            loading.setMessage('加载布阵数据...');
+            await this.$prepareReplayQueues();
+            loading.setProgress(0.2)
+        }
+
+        let progress = 0.2;
         loading.setProgress(progress)
-        const heroQueue = [ ...common.leftCharacterQueue , ...common.rightCharacterQueue ]
-        const elfQueue = [ ...common.leftElvesQueue , ...common.rightElvesQueue ]
-        let heroProgress = 0.1, elfProgress = 0.4
-        const onHeroStep = () => { heroProgress = Math.min(0.3, heroProgress + 0.2 / Math.max(heroQueue.length, 1)); loading.setProgress(heroProgress) }
-        const onElfStep = () => { elfProgress = Math.min(0.55, elfProgress + 0.15 / Math.max(elfQueue.length, 1)); loading.setProgress(elfProgress) }
-        await Promise.all([
-            this.createCharacterToMap(heroQueue, onHeroStep),
-            this.createElvesToMap(elfQueue, onElfStep),
-        ])
+
+        if (isReplayMode) {
+            loading.setMessage('创建战斗单位...');
+            await this.$createReplayUnitsInOrder(loading);
+        } else {
+            let heroProgress = 0.2, elfProgress = 0.5
+            const onHeroStep = () => { heroProgress = Math.min(0.5, heroProgress + 0.3 / Math.max(common.leftCharacterQueue.length + common.rightCharacterQueue.length, 1)); loading.setProgress(heroProgress) }
+            const onElfStep = () => { elfProgress = Math.min(0.7, elfProgress + 0.2 / Math.max(common.leftElvesQueue.length + common.rightElvesQueue.length, 1)); loading.setProgress(elfProgress) }
+            const heroQueue = [ ...common.leftCharacterQueue , ...common.rightCharacterQueue ]
+            const elfQueue = [ ...common.leftElvesQueue , ...common.rightElvesQueue ]
+            await Promise.all([
+                this.createCharacterToMap(heroQueue, onHeroStep, false),
+                this.createElvesToMap(elfQueue, onElfStep, false),
+            ])
+        }
+
         loading.setProgress(0.8)
+        loading.setMessage('初始化场景...');
         await this.setFightScene()
+        loading.setProgress(0.95)
+        loading.setMessage('准备战斗...');
+        await new Promise(res => setTimeout(res, 300));
         loading.setProgress(1)
-        await new Promise(res => setTimeout(res, 400));
+        await new Promise(res => setTimeout(res, 500));
         await loading.hide();
-        if (await this.nextRound()) this.fightSuccess()
-        else this.fightFailure()
+        await new Promise(res => setTimeout(res, 200));
+
+        if (isReplayMode) {
+            await this.replayBattle();
+        } else {
+            if (await this.nextRound()) this.fightSuccess()
+            else this.fightFailure()
+        }
+
+        w.__AUTO_REPLAY = null;
+    }
+
+    /**
+     * 回放专用: 从 battle_log 拉数据 → 排序 → 存 common.replay.units 给 $createReplayUnitsInOrder 按顺序创建
+     * - DB units JSON 可能未排序, 这里按合约 sortUnitsByPosition 规则 (row↑ clo↑) 全局排序
+     * - 排序后 push 顺序 = CombatStep attackerIdx/targetIdx 索引顺序
+     */
+    private async $prepareReplayQueues() {
+        const rp = common.replay;
+        const row = await HttpApi.getBattleLog(rp.battleType, rp.seed);
+        if (!row) {
+            log('[Replay] ❌ $prepareReplayQueues: 未找到 battle_log');
+            return;
+        }
+        const atkRaw = JSON.parse(row.atkUnitsJson || "[]") || [];
+        const defRaw = JSON.parse(row.defUnitsJson || "[]") || [];
+
+        const sortByPosition = (units: any[]) => {
+            return units.sort((a, b) => {
+                const ar = a.row ?? 2, ac = a.clo ?? 2;
+                const br = b.row ?? 2, bc = b.clo ?? 2;
+                if (ar !== br) return ar - br;
+                return ac - bc;
+            });
+        };
+        const atkSorted = sortByPosition(atkRaw);
+        const defSorted = sortByPosition(defRaw);
+        log('[Replay] $prepareReplayQueues: atk=' + atkSorted.length + ' def=' + defSorted.length);
+
+        rp.atkUnitsData = atkSorted;
+        rp.defUnitsData = defSorted;
+    }
+
+    /**
+     * 回放专用: 按 $prepareReplayQueues 排好序的 atkUnitsData / defUnitsData
+     * 依次创建英雄和精灵, push 到 atkUnits / defUnits
+     * 关键: push 顺序 = 合约 sortUnitsByPosition 排序后顺序 = CombatStep 索引!
+     */
+    private async $createReplayUnitsInOrder(loading?: PreLoadingManager) {
+        const rp = common.replay;
+        const fighterOf = (u: any) => u.fighter || {};
+        const heroKeys = Object.keys(CharacterEnum);
+        const elfKeys = Object.keys(ElvesEnum);
+        let heroCounter = 0, elfCounter = 0;
+
+        const allUnits = [...rp.atkUnitsData, ...rp.defUnitsData];
+        const total = Math.max(allUnits.length, 1);
+        let done = 0;
+        const reportProgress = () => {
+            if (!loading) return;
+            const p = 0.2 + (done / total) * 0.6;
+            loading.setProgress(Math.min(0.78, p));
+        };
+
+        const createOne = async (u: any, direction: "left" | "right"): Promise<BaseUnitComponent | null> => {
+            const fighter = fighterOf(u);
+            const row = u.row ?? 2;
+            const clo = u.clo ?? 2;
+            if (u.type === "elves") {
+                const enumId = elfKeys[elfCounter++ % elfKeys.length];
+                const prefab = await util.resource.loadResource<Prefab>("prefab-resource/Elves", Prefab);
+                return await new Promise<BaseUnitComponent | null>((res) => {
+                    prefab.createNode(async (err, node) => {
+                        if (err) { log('[Replay] create elf err: ' + err); res(null); return; }
+                        this.node.addChild(node);
+                        const comp = node.getComponent(ElvesComponent);
+                        const ok = await comp.initCharacter({
+                            id: enumId,
+                            serverId: String(u.serverId ?? u.id ?? 0),
+                            lv: u.lv ?? 1,
+                            star: u.star ?? 1,
+                            direction, row, clo,
+                            extra: {
+                                maxHp: fighter.hp ?? 1000,
+                                attack: fighter.atk ?? 100,
+                                defence: fighter.defenceGrowth ?? 50,
+                                critical: fighter.critical ?? 5,
+                                dodge: fighter.dodge ?? 5,
+                                pierce: fighter.pierce ?? 5,
+                                speed: fighter.speed ?? 100,
+                                block: fighter.block ?? 0,
+                                curePercent: fighter.curePercent ?? 0,
+                            } as any,
+                        } as any, this);
+                        if (!ok) { res(null); return; }
+                        if (direction === "left") { this.leftQueuePopulation++; this.atkUnits.push(comp); }
+                        else { this.rightQueuePopulation++; this.defUnits.push(comp); }
+                        this.$allElvesQueue.add(comp);
+                        this.$allLiveElvesQueue.add(comp);
+                        done++; reportProgress();
+                        res(comp);
+                    });
+                });
+            } else {
+                const enumId = heroKeys[heroCounter++ % heroKeys.length];
+                const prefab = await util.resource.loadResource<Prefab>("prefab-resource/Character", Prefab);
+                return await new Promise<BaseUnitComponent | null>((res) => {
+                    prefab.createNode(async (err, node) => {
+                        if (err) { log('[Replay] create hero err: ' + err); res(null); return; }
+                        this.node.addChild(node);
+                        const comp = node.getComponent(CharacterComponent);
+                        const ok = await comp.initCharacter({
+                            id: enumId,
+                            serverId: String(u.serverId ?? u.id ?? 0),
+                            lv: u.lv ?? 1,
+                            star: u.star ?? 1,
+                            direction, row, clo,
+                            extra: {
+                                maxHp: fighter.hp ?? 1000,
+                                attack: fighter.atk ?? 100,
+                                defence: fighter.defenceGrowth ?? 50,
+                                critical: fighter.critical ?? 5,
+                                dodge: fighter.dodge ?? 5,
+                                pierce: fighter.pierce ?? 5,
+                                speed: fighter.speed ?? 100,
+                                block: fighter.block ?? 0,
+                                curePercent: fighter.curePercent ?? 0,
+                            } as any,
+                        }, this);
+                        if (!ok) { res(null); return; }
+                        if (direction === "left") { this.leftQueuePopulation++; this.atkUnits.push(comp); }
+                        else { this.rightQueuePopulation++; this.defUnits.push(comp); }
+                        this.$allCharacterQueue.add(comp);
+                        this.$allLiveCharacterQueue.add(comp);
+                        done++; reportProgress();
+                        res(comp);
+                    });
+                });
+            }
+        };
+
+        log('[Replay] $createReplayUnitsInOrder: atk (' + rp.atkUnitsData.length + ') def (' + rp.defUnitsData.length + ')');
+        for (const u of rp.atkUnitsData) {
+            await createOne(u, "left");
+        }
+        for (const u of rp.defUnitsData) {
+            await createOne(u, "right");
+        }
+        log('[Replay] 顺序创建完成: atkUnits=' + this.atkUnits.length + ' defUnits=' + this.defUnits.length);
+
+        const scale = this.animationTimeScale;
+        [...this.atkUnits, ...this.defUnits].forEach(u => u.setAnimationTimeScale(scale));
+        log('[Replay] ✅ 单位动画速度已同步: ' + scale);
+    }
+
+    /**
+     * 回放模式: 从服务端拉 battle_log, 解码 CombatStep[], 逐帧执行
+     * 约定: 攻方=左侧(leftQueue), 守方=右侧(rightQueue)
+     */
+    private async replayBattle() {
+        const rp = common.replay;
+        log('[Replay] battleType=', rp.battleType, 'seed=', rp.seed, 'atk units=', this.atkUnits.length, 'def units=', this.defUnits.length);
+
+        this.$replayLog('[Replay] 战斗类型=' + rp.battleType + ' seed=' + rp.seed);
+
+        const row = await HttpApi.getBattleLog(rp.battleType, rp.seed);
+        if (!row) {
+            this.$replayLog('[Replay] ❌ 未找到 battle_log, 直接失败');
+            log('[Replay] 未找到 battle_log, 直接失败');
+            this.fightFailure();
+            return;
+        }
+        this.$replayLog('[Replay] ✅ 服务端返回 battle_log (id=' + row.id + ')');
+
+        const resolved = resolveReplaySteps(
+            rp.battleType, rp.seed,
+            row.atkUnitsJson || "[]",
+            row.defUnitsJson || "[]",
+            row.logsData || ""
+        );
+        log('[Replay] steps=', resolved.steps.length, 'finalHps=', resolved.finalHps);
+        const fhStr = (resolved.finalHps || []).join(',');
+        this.$replayLog('[Replay] 📋 共 ' + resolved.steps.length + ' 步, finalHps=[' + fhStr + ']  (来源: ' + resolved.source + ')');
+
+        if (!resolved.steps || !resolved.steps.length) {
+            this.fightFailure();
+            return;
+        }
+
+        for (let i = 0; i < resolved.steps.length; i++) {
+            if (this.$skipped) {
+                log('[Replay] ⏭️ 跳过触发, 提前终止回放');
+                this.$replayLog('[Replay] ⏭️ 用户跳过回放');
+                break;
+            }
+            const step = resolved.steps[i];
+            if (!step) continue;
+            this.$currentRound = step.round;
+            const roundLabel = find("Canvas/RoundNode")?.getComponent(Label);
+            if (roundLabel) roundLabel.string = "回合: " + step.round;
+
+            this.$replayStepLog(i, step);
+
+            const timeoutMs = 10000 / Math.max(0.5, this.animationTimeScale);
+            try {
+                await Promise.race([
+                    this.playReplayStep(step),
+                    new Promise(res => setTimeout(() => {
+                        log('[Replay] ⚠️ step#' + i + ' R' + step.round + ' 超时(' + timeoutMs.toFixed(0) + 'ms), 强制跳过');
+                        res(null);
+                    }, timeoutMs))
+                ]);
+            } catch (err) {
+                log('[Replay] ❌ step#' + i + ' R' + step.round + ' 异常: ' + err);
+            }
+
+            if (this.playAnimation) {
+                const stepDelay = 500 / Math.max(0.5, this.animationTimeScale);
+                await new Promise(res => setTimeout(res, stepDelay));
+            }
+        }
+
+        await new Promise(res => setTimeout(res, 300));
+        const atkAlive = this.atkUnits.some(u => this.isUnitAlive(u));
+        const result = atkAlive ? '攻方胜' : '守方胜';
+        this.$replayLog('[Replay] 🏁 回放结束: ' + result + ' (DB fh=[' + row.finalHps + '])');
+        if (atkAlive) this.fightSuccess(); else this.fightFailure();
+    }
+
+    private $replayLogPanel: Node | null = null;
+    private $replayLogLines: Label[] = [];
+    private $replayLogMaxLines = 40;
+
+    private $ensureLogPanel() {
+        if (this.$replayLogPanel && this.$replayLogPanel.isValid) return;
+        const canvas = find("Canvas");
+        if (!canvas) return;
+        const panel = new Node("ReplayLogPanel");
+        panel.layer = canvas.layer;
+        const ui = panel.addComponent(UITransform);
+        ui.setContentSize(360, 800);
+        const w = panel.addComponent(Widget);
+        w.isAlignRight = true; w.right = 10;
+        w.isAlignTop = true; w.top = 10;
+        w.isAlignBottom = false;
+        panel.setParent(canvas);
+        panel.setSiblingIndex(999);
+
+        const titleNode = new Node("Title");
+        titleNode.layer = canvas.layer;
+        const tui = titleNode.addComponent(UITransform); tui.setContentSize(360, 28);
+        const tlabel = titleNode.addComponent(Label);
+        tlabel.string = "⚔️ 战斗回放调试 (seed=" + common.replay.seed + ")";
+        tlabel.fontSize = 16;
+        tlabel.color = new Color(255, 220, 100, 255);
+        titleNode.setParent(panel);
+        titleNode.setPosition(0, 386);
+
+        this.$replayLogPanel = panel;
+    }
+
+    private $replayLog(msg: string) {
+        log('[Replay-UI]', msg);
+        this.$ensureLogPanel();
+        if (!this.$replayLogPanel) return;
+
+        const canvas = find("Canvas");
+        const lineNode = new Node("Line_" + this.$replayLogLines.length);
+        lineNode.layer = canvas.layer;
+        const ui = lineNode.addComponent(UITransform);
+        ui.setContentSize(350, 22);
+        const label = lineNode.addComponent(Label);
+        label.string = msg;
+        label.fontSize = 12;
+        label.lineHeight = 16;
+        label.color = new Color(200, 220, 255, 255);
+        lineNode.setParent(this.$replayLogPanel);
+
+        this.$replayLogLines.push(label);
+        this.$repositionLogLines();
+    }
+
+    private $replayStepLog(idx: number, step: CombatStep) {
+        const flags: string[] = [];
+        if (step.dodged) flags.push('闪避');
+        if (step.crit) flags.push('暴击');
+        if (step.blocked) flags.push('格挡');
+        const flagStr = flags.length ? ' [' + flags.join(',') + ']' : '';
+        const msg = '#' + idx + ' R' + step.round + ' ' + (step.side === 1 ? 'ATK' : 'DEF') + '[' + step.attackerIdx + ']→[' + step.targetIdx + '] dmg=' + step.damage + flagStr + ' → tHp=' + step.targetHpAfter;
+        this.$replayLog(msg);
+    }
+
+    private $repositionLogLines() {
+        if (!this.$replayLogPanel) return;
+        const lines = this.$replayLogLines;
+        if (lines.length > this.$replayLogMaxLines) {
+            const toRemove = lines.splice(0, lines.length - this.$replayLogMaxLines);
+            for (const l of toRemove) {
+                if (l.node && l.node.isValid) l.node.destroy();
+            }
+        }
+        const total = lines.length;
+        for (let i = 0; i < total; i++) {
+            const ln = lines[i].node;
+            const y = 360 - i * 18;
+            ln.setPosition(-5, y);
+        }
+    }
+
+    private async playReplayStep(step: CombatStep) {
+        const isGlobalIdx = common.replay.battleType === 1 || common.replay.battleType === 2;
+
+        let attacker: any, target: any;
+        if (isGlobalIdx) {
+            attacker = step.attackerIdx === 0 ? this.atkUnits[0] : this.defUnits[0];
+            target = step.targetIdx === 0 ? this.atkUnits[0] : this.defUnits[0];
+        } else {
+            const isAtkAttacker = step.side === 1;
+            const attackerTeam = isAtkAttacker ? this.atkUnits : this.defUnits;
+            const targetTeam = isAtkAttacker ? this.defUnits : this.atkUnits;
+            attacker = attackerTeam[step.attackerIdx];
+            target = targetTeam[step.targetIdx];
+        }
+
+        if (!attacker || !target) {
+            log('[Replay] R' + step.round + ' skip: idx 越界 (attackerIdx=' + step.attackerIdx + ' targetIdx=' + step.targetIdx + ' atkLen=' + this.atkUnits.length + ' defLen=' + this.defUnits.length + ')');
+            return;
+        }
+
+        if (!this.isUnitAlive(attacker) || !this.isUnitAlive(target)) {
+            log('[Replay] R' + step.round + ' skip: 单位已死亡');
+            return;
+        }
+
+        log('[Replay] R' + step.round + ' ' + (step.side === 1 ? 'ATK' : 'DEF') + '[' + step.attackerIdx + '] → [' + step.targetIdx + '] dmg=' + step.damage + ' dodged=' + step.dodged + ' crit=' + step.crit + ' blocked=' + step.blocked);
+
+        /** 复用 BaseUnitComponent 现成的移动: 走到敌方攻击位, 返回归位函数 */
+        const goBack = await attacker.moveCharacterToEnemyCoordinate(target.coordinate.row, target.coordinate.clo);
+
+        await attacker.playCharacterAnimation("attack", 1, true);
+
+        if (step.dodged) {
+            target.showString("闪避!", { r: 255, g: 255, b: 0, fontSize: 32 });
+        } else if (step.blocked) {
+            const blockEffect = target.node.getChildByName("BlockEffect");
+            if (blockEffect) {
+                blockEffect.active = true;
+                const anim = blockEffect.getComponent(dragonBones.ArmatureDisplay);
+                if (anim) {
+                    anim.playAnimation("blockEffect", 1);
+                    anim.once(dragonBones.EventObject.COMPLETE as any, () => { blockEffect.active = false; }, this);
+                }
+            }
+            target.showString("格挡-" + Math.ceil(step.damage * 0.5), { r: 180, g: 180, b: 255, fontSize: 28 });
+            target.state.hp = step.targetHpAfter;
+            target.updateUi();
+        } else {
+            const critPrefix = step.crit ? "暴击!" : "";
+            const color = step.crit ? { r: 255, g: 50, b: 0 } : { r: 240, g: 15, b: 15 };
+            target.showString(critPrefix + "-" + step.damage, { ...color, fontSize: step.crit ? 36 : 28 });
+            target.state.hp = step.targetHpAfter;
+            target.updateUi();
+            if (this.playAnimation) {
+                await target.playCharacterAnimation("hurt", 1, false);
+            }
+        }
+
+        if (target.state.hp <= 0) {
+            target.state.hp = 0;
+            target.updateUi();
+            await this.$unitDead(target);
+        }
+
+        /** 复用现成的归位函数 */
+        await goBack();
+    }
+
+    private $unitDead(unit: BaseUnitComponent): Promise<void> {
+        return new Promise((res) => {
+            unit.getOwnLiveQueue(this).delete(unit);
+            unit.direction === "left" ? this.leftQueuePopulation-- : this.rightQueuePopulation--;
+
+            unit.playCharacterAnimation("dead", 1, false, () => {
+                unit.node.active = false;
+                setTimeout(() => res(), 100);
+            }).catch(() => {
+                unit.node.active = false;
+                res();
+            });
+        });
     }
 
     public async nextRound(): Promise<boolean> {
@@ -74,6 +502,10 @@ export class FightMapComponent extends Component {
                 await allLive[i].state.onFightBegin(allLive[i] , this)
         }
         while(1) {
+            if (this.$skipped) {
+                log('[Fight] ⏭️ 跳过触发, 提前终止 nextRound');
+                return this.leftQueuePopulation > 0 && this.rightQueuePopulation <= 0;
+            }
             this.$currentRound++
             const allLive = this.getAllLiveUnits().sort((a , b) => b.state.speed - a.state.speed)
             find("Canvas/RoundNode").getComponent(Label).string = "回合: " + this.$currentRound
@@ -149,71 +581,62 @@ export class FightMapComponent extends Component {
         return false
     }
 
-    public async createCharacterToMap(queue: CharacterCreateData[] , ever?: any): Promise<boolean> {
-        queue = queue.sort((a , b) => a.row - b.row)
+    public async createCharacterToMap(queue: CharacterCreateData[] , ever?: any, skipSort?: boolean): Promise<boolean> {
+        if (!skipSort) queue = queue.sort((a , b) => a.row - b.row)
         const prefab =
             await util.resource.loadResource<Prefab>("prefab-resource/Character" , Prefab)
-        return new Promise((res) => {
-            const promiseQueue: Promise<any>[] = []
-            queue.forEach((ccd) => {
-                const promise = new Promise(async (res) => {
-                    prefab.createNode(async (err , node) => {
-                        if (err) return error(err)
-                        this.node.addChild(node)
-                        const characterComponent = node.getComponent(CharacterComponent)
-                        const ok = await characterComponent.initCharacter(ccd , this)
-                        if (!ok) return res(0)
-                        if (characterComponent.direction === "left") this.leftQueuePopulation++
-                        else this.rightQueuePopulation++
-                        this.$allCharacterQueue.add(characterComponent)
-                        this.$allLiveCharacterQueue.add(characterComponent)
-                        ever && ever()
-                        res(1)
-                    })
+        for (const ccd of queue) {
+            await new Promise<void>((res) => {
+                prefab.createNode(async (err , node) => {
+                    if (err) { error(err); res(); return; }
+                    this.node.addChild(node)
+                    const characterComponent = node.getComponent(CharacterComponent)
+                    const ok = await characterComponent.initCharacter(ccd , this)
+                    if (!ok) { res(); return; }
+                    if (characterComponent.direction === "left") {
+                        this.leftQueuePopulation++
+                        this.atkUnits.push(characterComponent)
+                    } else {
+                        this.rightQueuePopulation++
+                        this.defUnits.push(characterComponent)
+                    }
+                    this.$allCharacterQueue.add(characterComponent)
+                    this.$allLiveCharacterQueue.add(characterComponent)
+                    ever && ever()
+                    res()
                 })
-                promiseQueue.push(promise)
             })
-            Promise
-                .all(promiseQueue)
-                .then(() => res(true))
-                .catch((err) => {
-                    error(err)
-                    res(false)
-                })
-        })
+        }
+        return true;
     }
 
-    public async createElvesToMap(queue: ElvesCreateData[] , ever?: any): Promise<boolean> {
+    public async createElvesToMap(queue: ElvesCreateData[] , ever?: any, skipSort?: boolean): Promise<boolean> {
+        if (!skipSort) queue = queue.sort((a , b) => a.row - b.row)
         const prefab =
             await util.resource.loadResource<Prefab>("prefab-resource/Elves" , Prefab)
-        return new Promise((res) => {
-            const promiseQueue: Promise<any>[] = []
-            queue.forEach((ecd) => {
-                const promise = new Promise(async (res) => {
-                    prefab.createNode(async (err , node) => {
-                        if (err) return error(err)
-                        this.node.addChild(node)
-                        const elvesComponent = node.getComponent(ElvesComponent)
-                        const ok = await elvesComponent.initCharacter(ecd as any , this)
-                        if (!ok) return res(0)
-                        if (elvesComponent.direction === "left") this.leftQueuePopulation++
-                        else this.rightQueuePopulation++
-                        this.$allElvesQueue.add(elvesComponent)
-                        this.$allLiveElvesQueue.add(elvesComponent)
-                        ever && ever()
-                        res(1)
-                    })
+        for (const ecd of queue) {
+            await new Promise<void>((res) => {
+                prefab.createNode(async (err , node) => {
+                    if (err) { error(err); res(); return; }
+                    this.node.addChild(node)
+                    const elvesComponent = node.getComponent(ElvesComponent)
+                    const ok = await elvesComponent.initCharacter(ecd as any , this)
+                    if (!ok) { res(); return; }
+                    if (elvesComponent.direction === "left") {
+                        this.leftQueuePopulation++
+                        this.atkUnits.push(elvesComponent)
+                    } else {
+                        this.rightQueuePopulation++
+                        this.defUnits.push(elvesComponent)
+                    }
+                    this.$allElvesQueue.add(elvesComponent)
+                    this.$allLiveElvesQueue.add(elvesComponent)
+                    ever && ever()
+                    res()
                 })
-                promiseQueue.push(promise)
             })
-            Promise
-                .all(promiseQueue)
-                .then(() => res(true))
-                .catch((err) => {
-                    error(err)
-                    res(false)
-                })
-        })
+        }
+        return true;
     }
 
     private $roundEventMap = new Map<number , ((fightMap: FightMapComponent) => any)[]>()
@@ -227,8 +650,11 @@ export class FightMapComponent extends Component {
     public async skipFight() {
         const result = await confirmData(this.node.parent , { message: "确定要跳过战斗吗" })
         if(!result) return
+        this.$skipped = true
         this.playAnimation = false
-        this.node.parent.getChildByName("SkipButton").active = false
+        const skipBtn = this.node.parent.getChildByName("SkipButton")
+        if (skipBtn) skipBtn.active = false
+        log('[Fight] ⏭️ skipFight: $skipped=true')
     }
 
     private async setFightScene() {
