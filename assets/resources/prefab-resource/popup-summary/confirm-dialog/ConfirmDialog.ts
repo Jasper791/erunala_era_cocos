@@ -239,8 +239,8 @@ export class ConfirmDialog extends Component {
         const wantH = contentH + this.headerHeight + this.footerHeight;
         const panelH = Math.max(this.minHeight, Math.min(wantH, maxH));
 
-        const tf = this.panel.getComponent(UITransform)!;
-        tf.setContentSize(new Size(tf.width, panelH));
+        // const tf = this.panel.getComponent(UITransform)!;
+        // tf.setContentSize(new Size(tf.width, panelH));
         this.panel.getComponentsInChildren(Widget).forEach(w => w.updateAlignment());
 
         const viewH = panelH - this.headerHeight - this.footerHeight;
