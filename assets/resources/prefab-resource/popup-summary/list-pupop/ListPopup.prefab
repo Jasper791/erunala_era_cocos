@@ -2561,6 +2561,9 @@
       "__id__": 2
     },
     "btnClose": null,
+    "footerRoot": {
+      "__id__": 88
+    },
     "emptyTip": null,
     "_id": ""
   },

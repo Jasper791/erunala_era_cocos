@@ -14,6 +14,8 @@ export interface ListPopupOptions<T = any> {
     onItemClick?: (data: T, node: Node, popup: ListPopup, index: number) => void;
     /** 滚动到底部加载更多;返回空数组表示没有更多了 */
     onLoadMore?: () => Promise<T[]> | T[];
+    /** 底部内容(可选): 传入后会放进 footerRoot, 替换其原有子节点; 不传则保持原样 */
+    footer?: Node;
     /** 关闭回调 */
     onClose?: () => void;
     /** 仅 ListPopupManager 使用:指定弹窗预制体路径,不传用 init 的默认值 */
@@ -29,7 +31,10 @@ export class ListPopup extends Component {
     @property({ type: Prefab, tooltip: 'item 预制体,根节点需挂继承 BaseListItem 的脚本' }) itemPrefab: Prefab = null!;
     @property({ type: Node, tooltip: '遮罩,点击关闭(可选)' }) mask: Node = null!;
     @property({ type: Node, tooltip: '关闭按钮(可选)' }) btnClose: Node = null!;
+    @property({ type: Node, tooltip: '底部容器(可选): show 传入 footer 时挂在这里, 一般拖 Footer 节点' }) footerRoot: Node = null!;
     @property({ type: EmptyTip, tooltip: '空列表提示(可选),不要放在 content 里面' }) emptyTip: EmptyTip = null!;
+    @property({ tooltip: '关闭时销毁节点(预制体动态创建用 true); 场景里常驻的弹窗设为 false, 关闭只隐藏、可重复 show' })
+    destroyOnClose = true;
 
     private _opts: ListPopupOptions = null!;
     private _items: BaseListItem[] = [];
@@ -47,9 +52,10 @@ export class ListPopup extends Component {
     }
 
     onDestroy() {
-        this.scrollView.node?.off(ScrollView.EventType.SCROLL_TO_BOTTOM, this.onScrollToBottom, this);
-        this.mask?.off(Node.EventType.TOUCH_END, this.close, this);
-        this.btnClose?.off(Node.EventType.TOUCH_END, this.close, this);
+        if (this.scrollView?.node?.isValid) this.scrollView.node.off(ScrollView.EventType.SCROLL_TO_BOTTOM, this.onScrollToBottom, this);
+        // 节点销毁时子节点(mask / btnClose)可能已先被销毁, 先判断 isValid 再 off
+        if (this.mask?.isValid) this.mask.off(Node.EventType.TOUCH_END, this.close, this);
+        if (this.btnClose?.isValid) this.btnClose.off(Node.EventType.TOUCH_END, this.close, this);
     }
 
     /** 外部入口 */
@@ -59,6 +65,15 @@ export class ListPopup extends Component {
         this._loading = false;
         if (this.titleLabel) this.titleLabel.string = opts.title;
         if (this.emptyTip && opts.emptyText) this.emptyTip.setMessage(opts.emptyText);
+        if (opts.footer) {
+            if (this.footerRoot) {
+                // 销毁旧 footer, 避免重复 show 时越叠越多
+                for (const c of [...this.footerRoot.children]) c.destroy();
+                opts.footer.parent = this.footerRoot;
+            } else {
+                console.error('[ListPopup] 传了 footer 但没有设置 footerRoot');
+            }
+        }
         this.clear();
         this.appendItems(opts.items);
         this.node.active = true;
@@ -68,7 +83,11 @@ export class ListPopup extends Component {
 
     close() {
         this._opts?.onClose?.();
-        this.node.destroy(); // 想复用就改成 this.node.active = false
+        if (this.destroyOnClose) {
+            this.node.destroy();
+        } else {
+            this.node.active = false;   // 常驻节点: 只隐藏, 下次 show 会重新填充
+        }
     }
 
     clear() {

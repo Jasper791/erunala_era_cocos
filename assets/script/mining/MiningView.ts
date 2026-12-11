@@ -9,6 +9,7 @@ import { MiningMock } from './components/MiningMock';
 // TODO: 按实际存放位置修改以下路径
 import { ListItemData } from './components/MineConfrimItem';
 import { ListPopup } from '../../resources/prefab-resource/popup-summary/list-pupop/ListPopup';
+import { ConfirmFooter } from './components/ConfirmFooter';
 // TODO: 按实际存放位置修改以下路径
 import { HarvestContentTip, MiningReward } from './components/HarvestContentTip';
 import { StopMiningTip } from './components/StopMiningTip';
@@ -58,14 +59,18 @@ export class MiningView extends Component {
     @property({ type: Prefab, tooltip: '停止挖矿确认内容预制体: stop-mining-tip' })
     stopTipPrefab: Prefab = null!;
 
-    @property({ type: ListPopup, tooltip: '确认挖矿弹窗: 场景里的 ListPopup 节点(仅作模板, 每次打开会克隆一份, 关闭后销毁克隆)' })
-    minePopup: ListPopup = null!;
+    // ===== 确认挖矿弹窗 (ListPopup 预制体 + MineConfrimItem + ConfirmFooter) =====
+    @property({ type: Node, tooltip: '场景里的 ListPopup 节点 (挂 ListPopup 组件, 需设置 footerRoot, 默认可隐藏)' })
+    minePopupNode: Node = null!;
 
-    @property({ tooltip: '弹窗里「确认挖矿」按钮的节点名' })
-    confirmBtnName = 'confrim-btn';
+    @property({ type: Prefab, tooltip: '列表 item 预制体 (根节点挂 MineConfrimItem)' })
+    mineItemPrefab: Prefab = null!;
 
-    @property({ tooltip: '弹窗里「取消」按钮的节点名' })
-    cancelBtnName = 'btn-cancel';
+    @property({ type: Prefab, tooltip: '底部预制体 (根节点挂 ConfirmFooter: 提示文字 + 取消 / 确认按钮)' })
+    mineFooterPrefab: Prefab = null!;
+
+    @property({ type: Node, tooltip: '弹窗挂载节点, 建议拖 Canvas (显示在最上层); 不填则挂在本节点下' })
+    popupRoot: Node = null!;
 
     /** 是否使用 Mock 数据（接入真实后端后设为 false 并替换请求） */
     @property useMock = true;
@@ -81,7 +86,6 @@ export class MiningView extends Component {
     private _filterTabs: FilterTabs = null!;
 
     onLoad() {
-        if (this.minePopup) this.minePopup.node.active = false;   // 模板默认隐藏, 点击「挖矿」时克隆一份显示
         this.oneKeyBtn.node.on(Button.EventType.CLICK, this.onHarvestAll, this);
         this.startBtn.node.on(Button.EventType.CLICK, this.onStartMining, this);
     }
@@ -376,20 +380,20 @@ export class MiningView extends Component {
         });
     }
 
-    /** 确认挖矿弹窗: 确认=true, 取消 / 点遮罩 / 点关闭=false (确认逻辑都在本脚本内处理) */
+    /** 确认挖矿弹窗: 确认=true, 取消 / 点遮罩 / 点关闭=false (使用场景里已有的 ListPopup 节点) */
     private showMineConfirmPopup(pets: MiningPet[]): Promise<boolean> {
-        if (!this.minePopup) { console.error('[MiningView] 未设置 minePopup'); return Promise.resolve(true); }
+        if (!this.minePopupNode) { console.error('[MiningView] 未设置 minePopupNode'); return Promise.resolve(false); }
 
-        // ListPopup.close() 会销毁节点, 所以不直接用场景里的节点, 而是克隆一份用; 关闭后克隆被销毁, 模板不受影响
-        const template = this.minePopup.node;
-        const node = instantiate(template);
-        template.parent!.addChild(node);
-        node.active = true;          // 先激活再 show, 保证 ListPopup.onLoad 已执行
-        const popup = node.getComponent(ListPopup)!;
-        // ListPopup.onDestroy 会对 mask / btnClose 调用 off(), 节点销毁时它们可能已失效而报错。
-        // 点击监听已在 onLoad 里注册, 会随节点一起销毁, 这里置空以跳过 onDestroy 里的 off()。
-        popup.mask = null!;
-        popup.btnClose = null!;
+        const node = this.minePopupNode;
+        if (!node.isValid) {
+            console.error('[MiningView] minePopupNode 已被销毁');
+            return Promise.resolve(false);
+        }
+        const popup = node.getComponent(ListPopup);
+        if (!popup) {
+            console.error('[MiningView] minePopupNode 上缺少 ListPopup 组件');
+            return Promise.resolve(false);
+        }
 
         return new Promise<boolean>(resolve => {
             let done = false;
@@ -401,33 +405,43 @@ export class MiningView extends Component {
             };
             this._popupOpen = true;
 
-            // 确认按钮: 先标记确认, 再关闭弹窗 (close 会触发 onClose, 此时 finish 已执行, 会被忽略)
-            const confirmBtn = this.findDeep(node, this.confirmBtnName);
-            if (confirmBtn) {
-                confirmBtn.on(Node.EventType.TOUCH_END, () => {
-                    finish(true);
-                    popup.close();
-                });
-            } else {
-                console.error(`[MiningView] 弹窗里找不到确认按钮节点: ${this.confirmBtnName}`);
+            // 场景常驻节点: 关闭时只隐藏, 不销毁, 这样可以重复打开
+            popup.destroyOnClose = false;
+
+            // 用挖矿的 item 预制体覆盖 ListPopup 里配置的
+            if (this.mineItemPrefab) popup.itemPrefab = this.mineItemPrefab;
+
+            // 底部: 取消 / 确认
+            let footer: Node | undefined;
+            if (this.mineFooterPrefab) {
+                footer = instantiate(this.mineFooterPrefab);
+                const comp = footer.getComponent(ConfirmFooter);
+                if (comp) {
+                    comp.setData({
+                        hint: '提示: 挖矿期间不可再次选取',
+                        confirmText: '确认挖矿',
+                        cancelText: '取消',
+                        // 先标记确认, 再关闭 (close 会触发 onClose => finish(false), 此时已被忽略)
+                        onConfirm: () => { finish(true); popup.close(); },
+                        onCancel: () => popup.close(),
+                    });
+                } else {
+                    console.error('[MiningView] mineFooterPrefab 根节点缺少 ConfirmFooter 组件');
+                }
             }
 
-            // 取消按钮: 直接关闭 (onClose => false)
-            this.findDeep(node, this.cancelBtnName)?.on(Node.EventType.TOUCH_END, () => popup.close());
-
             try {
-                const items = this.buildConfirmItems(pets);
-                console.log('[MiningView] 弹窗 items:', items);
                 popup.show<ListItemData>({
                     title: '确认挖矿',
-                    items,
+                    items: this.buildConfirmItems(pets),
                     emptyText: '未选择任何精灵/装备',
+                    footer,
                     onClose: () => finish(false),   // 点遮罩 / 关闭按钮 / 取消
                 });
-                console.log('[MiningView] 弹窗已创建 item 数:', popup.getItems().length);
             } catch (e) {
-                console.error('[MiningView] 打开确认弹窗失败 (检查 ListPopup 的 itemPrefab 是否已设置):', e);
-                node.destroy();
+                console.error('[MiningView] 打开确认弹窗失败 (检查 itemPrefab 是否已设置):', e);
+                node.active = false;
+                footer?.destroy();
                 finish(false);
             }
         });
@@ -456,16 +470,6 @@ export class MiningView extends Component {
         if (m) return Number(m[1]);
         const n = Number(pet.id);
         return 30 + ((Number.isNaN(n) ? 0 : n) * 7) % 71;
-    }
-
-    /** 按名字递归查找子节点 */
-    private findDeep(root: Node, name: string): Node | null {
-        if (root.name === name) return root;
-        for (const c of root.children) {
-            const r = this.findDeep(c, name);
-            if (r) return r;
-        }
-        return null;
     }
 
     /** 通过 DialogManager 打开确认框: 确认=true, 取消/点遮罩=false; 同时维护 _popupOpen */
