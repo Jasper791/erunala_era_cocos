@@ -2078,7 +2078,7 @@
   {
     "__type__": "CCPropertyOverrideInfo",
     "targetInfo": {
-      "__id__": 105
+      "__id__": 174
     },
     "propertyPath": [
       "_contentSize"
@@ -2098,7 +2098,7 @@
   {
     "__type__": "CCPropertyOverrideInfo",
     "targetInfo": {
-      "__id__": 107
+      "__id__": 176
     },
     "propertyPath": [
       "_contentSize"
@@ -2118,7 +2118,7 @@
   {
     "__type__": "CCPropertyOverrideInfo",
     "targetInfo": {
-      "__id__": 109
+      "__id__": 178
     },
     "propertyPath": [
       "_contentSize"
@@ -2138,7 +2138,7 @@
   {
     "__type__": "CCPropertyOverrideInfo",
     "targetInfo": {
-      "__id__": 111
+      "__id__": 180
     },
     "propertyPath": [
       "_contentSize"
@@ -2158,7 +2158,7 @@
   {
     "__type__": "CCPropertyOverrideInfo",
     "targetInfo": {
-      "__id__": 113
+      "__id__": 182
     },
     "propertyPath": [
       "_contentSize"

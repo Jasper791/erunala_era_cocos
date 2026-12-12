@@ -49,7 +49,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": -900.0000000000001,
+      "y": -580,
       "z": 0
     },
     "_lrot": {
@@ -108,7 +108,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -425,
+      "x": -245,
       "y": 5,
       "z": 0
     },
@@ -417,7 +417,7 @@
     "_alignFlags": 33,
     "_target": null,
     "_left": 0,
-    "_right": 900,
+    "_right": 540,
     "_top": 20,
     "_bottom": 0,
     "_horizontalCenter": 0,
@@ -518,7 +518,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 870,
+      "width": 510,
       "height": 120
     },
     "_anchorPoint": {
@@ -599,7 +599,7 @@
     "_constraint": 0,
     "_constraintNum": 2,
     "_affectedByScale": false,
-    "_isAlign": false,
+    "_isAlign": true,
     "_id": ""
   },
   {
@@ -633,7 +633,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 1080,
+      "width": 720,
       "height": 120
     },
     "_anchorPoint": {
@@ -785,7 +785,7 @@
     "hideWhenCannotBack": false,
     "listenMobileBack": true,
     "loadingPrefab": null,
-    "loadingMessage": "¼ÓÔØÖÐ...",
+    "loadingMessage": "ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½...",
     "_id": ""
   },
   {
