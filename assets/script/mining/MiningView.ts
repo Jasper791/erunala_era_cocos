@@ -234,8 +234,11 @@ export class MiningView extends Component {
             layout.type = Layout.Type.GRID;
             layout.resizeMode = Layout.ResizeMode.CONTAINER;
             layout.startAxis = Layout.AxisDirection.HORIZONTAL;
-            layout.spacingX = 10;            // TODO: 按设计稿调整
-            layout.spacingY = 10;
+            layout.spacingX = 20;            // TODO: 按设计稿调整
+            layout.spacingY = 20;
+            layout.paddingLeft = 35
+            layout.paddingBottom = 20;
+            // layout.paddingRight = 20;
         }
     }
 

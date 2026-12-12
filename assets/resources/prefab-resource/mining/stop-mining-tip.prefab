@@ -46,7 +46,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": 760.0000000000001,
+      "y": 480.84000000000003,
       "z": 0
     },
     "_lrot": {
@@ -106,7 +106,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": 62,
+      "y": 41.16,
       "z": 0
     },
     "_lrot": {
@@ -155,8 +155,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -26.537000000000035,
-      "y": -2.2737367544323206e-13,
+      "x": 11.312999999999988,
+      "y": 0,
       "z": 0
     },
     "_lrot": {
@@ -196,8 +196,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 649.34765625,
-      "height": 90.39999999999999
+      "width": 600,
+      "height": 130.39999999999998
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -232,14 +232,14 @@
       "b": 97,
       "a": 255
     },
-    "_string": "停止挖矿后，该NFT将进入24小时冻结期，冻结期间无法再次\n参与挖矿。停止时未收获的收益将一并清空。",
-    "_horizontalAlign": 1,
+    "_string": "停止挖矿后，该NFT将进入24小时冻结期，冻结期间\n无法再次参与挖矿。停止时未收获的收益将一并\n清空。",
+    "_horizontalAlign": 0,
     "_verticalAlign": 1,
     "_actualFontSize": 24,
     "_fontSize": 24,
     "_fontFamily": "Arial",
     "_lineHeight": 40,
-    "_overflow": 0,
+    "_overflow": 3,
     "_enableWrapText": true,
     "_font": null,
     "_isSystemFontUsed": true,
@@ -305,7 +305,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 1020,
+      "width": 600,
       "height": 136
     },
     "_anchorPoint": {
@@ -331,10 +331,10 @@
     "__prefab": {
       "__id__": 12
     },
-    "_alignFlags": 40,
+    "_alignFlags": 0,
     "_target": null,
-    "_left": 0,
-    "_right": 0,
+    "_left": 250,
+    "_right": 250,
     "_top": 0,
     "_bottom": 0,
     "_horizontalCenter": 0,
@@ -477,7 +477,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": -72.16,
+      "y": -93,
       "z": 0
     },
     "_lrot": {
@@ -596,8 +596,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 1020,
-      "height": 300
+      "width": 600,
+      "height": 258.32
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -622,12 +622,12 @@
     "__prefab": {
       "__id__": 27
     },
-    "_alignFlags": 41,
+    "_alignFlags": 17,
     "_target": null,
-    "_left": 30,
-    "_right": 30,
-    "_top": 50,
-    "_bottom": 0,
+    "_left": 60,
+    "_right": 310,
+    "_top": 30,
+    "_bottom": 1021.6800000000001,
     "_horizontalCenter": 0,
     "_verticalCenter": 0,
     "_isAbsLeft": true,
@@ -637,7 +637,7 @@
     "_isAbsHorizontalCenter": true,
     "_isAbsVerticalCenter": true,
     "_originalWidth": 100,
-    "_originalHeight": 0,
+    "_originalHeight": 258.32,
     "_alignMode": 2,
     "_lockFlags": 0,
     "_id": ""
@@ -658,7 +658,7 @@
     "__prefab": {
       "__id__": 29
     },
-    "_resizeMode": 0,
+    "_resizeMode": 1,
     "_layoutType": 2,
     "_cellSize": {
       "__type__": "cc.Size",
@@ -716,7 +716,6 @@
       "__id__": 0
     },
     "fileId": "18kEjrKaZAloLHJMLHItoa",
-    "instance": null,
-    "targetOverrides": null
+    "instance": null
   }
 ]

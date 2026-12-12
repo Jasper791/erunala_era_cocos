@@ -23,11 +23,11 @@ export class SceneAdapter extends Component {
 
     @property({ tooltip: '设计分辨率 - 宽' })
     // designWidth = 1280;
-     designWidth = 1080;
+     designWidth = 720;
 
     @property({ tooltip: '设计分辨率 - 高 (竖屏游戏请填 宽<高, 如 720 x 1280)' })
     // designHeight = 720;
-     designHeight = 1920;
+     designHeight = 1280;
 
     @property({ type: Node, tooltip: '背景节点: 等比缩放铺满整个可见区域, 可不填' })
     bgNode: Node | null = null;
