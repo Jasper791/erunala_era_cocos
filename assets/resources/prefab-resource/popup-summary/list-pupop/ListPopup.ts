@@ -18,10 +18,14 @@ export interface ListPopupOptions<T = any> {
     footer?: Node;
     /** 关闭回调 */
     onClose?: () => void;
-    /** 仅 ListPopupManager 使用:指定弹窗预制体路径,不传用 init 的默认值 */
+    /** 仅 ListPopupManager 使用:指定弹窗预制体路径,不传用 Manager 的默认值 */
     prefabPath?: string;
     /** 仅 ListPopupManager 使用:指定弹窗预制体所在 bundle */
     bundleName?: string;
+    /** 仅 ListPopupManager 使用:item 预制体路径,不传用弹窗预制体上配置的 itemPrefab */
+    itemPrefabPath?: string;
+    /** 仅 ListPopupManager 使用:item 预制体所在 bundle,不传同 bundleName */
+    itemBundleName?: string;
 }
 
 @ccclass('ListPopup')

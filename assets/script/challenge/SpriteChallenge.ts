@@ -6,6 +6,8 @@ import { MyInfo, MyInfoData } from '../../resources/prefab-resource/chanllenge/s
 import { PlayerItem, PlayerData } from '../../resources/prefab-resource/chanllenge/spriteChallegeComponents/PlayerItem';
 import { BoxState } from '../../resources/prefab-resource/chanllenge/spriteChallegeComponents/ActiveBoxItem';
 import { RankTopItem } from '../../resources/prefab-resource/chanllenge/spriteChallegeComponents/RankTopItem';
+import { ChallengeRecordData, ChallengeRecordItem } from '../../resources/prefab-resource/chanllenge/chanllenge-record-item/ChallengeRecordItem';
+import { ListPopupManager } from '../../resources/prefab-resource/popup-summary/list-pupop/ListPopupManager';
 const { ccclass, property } = _decorator;
 
 @ccclass('SpriteChallenge')
@@ -216,8 +218,31 @@ export class SpriteChallenge extends Component {
         console.log('[SpriteChallenge] 打开防守阵容');
     }
 
-    private onClickRecord() {
-        console.log('[SpriteChallenge] 打开对战记录');
+    private async onClickRecord() {
+        // 回放按钮回调（item 由弹窗实例化，通过静态属性传入）
+        // ChallengeRecordItem.videoHandler = (data) => {
+        //     console.log('[SpriteChallenge] 播放回放', data);
+        //     // TODO: 打开回放
+        // };
+
+        // TODO: 接入后端后替换为请求结果
+        let page = 1;
+        const records = this.mockRecords(10);
+
+        await ListPopupManager.show<ChallengeRecordData>({
+            // 弹窗预制体路径已写在 ListPopupManager.prefabPath，这里只传 item 预制体
+            itemPrefabPath: 'prefab-resource/chanllenge/chanllenge-record-item/challenge-record-item',
+            title: '对战记录',
+            items: records,
+            onLoadMore: async () => {
+                page++;
+                if (page > 3) return [];          // 返回 [] 表示没有更多
+                return this.mockRecords(10);      // TODO: await api.fetchRecords(page)
+            },
+            onClose: () => {
+                // ChallengeRecordItem.videoHandler = null;
+            },
+        });
     }
 
     private onToggleSkip(toggle: Toggle) {
@@ -227,6 +252,22 @@ export class SpriteChallenge extends Component {
     // =====================================================
     // 工具
     // =====================================================
+    /** 模拟对战记录，对应截图样式 */
+    private mockRecords(n: number): ChallengeRecordData[] {
+        return Array.from({ length: n }, (_, i) => {
+            const win = i % 2 === 0;
+            return {
+                isWin: win,
+                time: '2026-11-08 18:31:35',
+                nickName: '玩家昵称A',
+                zhandou: 246800,
+                point: 936,
+                damage: win ? 34 : -34,
+                hasVideo: true,
+            };
+        });
+    }
+
     private pad(n: number) {
         return n < 10 ? `0${n}` : `${n}`;
     }

@@ -1,116 +1,112 @@
-import { Prefab, Node, director, instantiate, resources, assetManager, AssetManager } from 'cc';
+import { Prefab, Node, director, instantiate, resources, assetManager, AssetManager, Canvas, UITransform, Widget } from 'cc';
 import { ListPopup, ListPopupOptions } from './ListPopup';
 
-export interface ListPopupManagerConfig {
-    /** 默认弹窗预制体路径(相对 bundle 根目录,不带扩展名),例如 'prefabs/ListPopup' */
-    prefabPath?: string;
-    /** 默认 bundle,默认 resources */
-    bundleName?: string;
-    /** 弹窗挂载的父节点,默认当前场景的 Canvas */
-    parent?: Node;
-}
-
 /**
- * 列表弹窗管理器(单例)
+ * 列表弹窗管理器(静态类,自动挂载,无需 init)
  *
- * ============================== 使用说明 ==============================
- *
- * 0. 前置准备
- *    - item 脚本继承 BaseListItem 并实现 updateContent(data, index),做成预制体
- *    - 弹窗预制体根节点挂 ListPopup,把 item 预制体拖到 itemPrefab
- *      (不同业务可以做不同的弹窗预制体 + 不同的 item 预制体,互不影响)
- *    - 弹窗预制体放到 resources 下(如 resources/prefabs/ListPopup);
- *      不在 resources 的用 bundleName 指定
- *    - content 节点需加 Layout(Vertical,Resize Mode = Container),否则无法滚动
- *    - 文件放同一目录:BaseListItem / ListItem / ListPopup / ListPopupManager
- *
- * 1. 初始化(游戏启动时调用一次)
- *      ListPopupManager.init({
- *          prefabPath: 'prefabs/ListPopup',   // 可选,默认弹窗预制体
- *          bundleName: 'resources',           // 可选,默认 resources
- *          parent: uiLayerNode,               // 可选,默认当前场景的 Canvas
+ * 用法:
+ *      await ListPopupManager.show<ChallengeRecordData>({
+ *          itemPrefabPath: 'prefab-resource/chanllenge/spriteChallegeComponents/RecordItem',
+ *          title: '对战记录',
+ *          items: records,
+ *          onLoadMore: async () => [...],   // 返回 [] 表示没有更多
  *      });
- *      ListPopupManager.preload();            // 可选,提前加载默认预制体
+ *      ListPopupManager.close();
  *
- * 2. 打开弹窗(使用默认预制体)
- *      let page = 1;
- *      const popup = await ListPopupManager.show<ListItemData>({
- *          title: '挑战奖励',
- *          items: firstPageData,
- *          onItemClick: (data, node, popup, index) => {
- *              popup.getItem<ListItem>(data.id)?.setState(2);
- *          },
- *          onLoadMore: async () => {
- *              page++;
- *              return await api.fetchRewards(page); // 返回 [] 表示没有更多
- *          },
- *          onClose: () => console.log('closed'),
- *      });
+ * 要求:
+ *  - 每个场景里要有一个 Canvas
+ *  - 通用弹窗预制体放在 resources 下,根节点挂 ListPopup(路径见 prefabPath)
+ *  - item 预制体根节点挂继承 BaseListItem 的脚本,通过 itemPrefabPath 传入;
+ *    不传则使用弹窗预制体上配置的 itemPrefab
  *
- * 3. 打开另一种弹窗(指定其他预制体,item 脚本不同也没问题)
- *      ListPopupManager.show<RankData>({
- *          prefabPath: 'prefabs/RankPopup',
- *          title: '排行榜',
- *          items: rankList,
- *      });
- *
- * 4. 关闭 / 获取
- *      ListPopupManager.close();              // 也可点遮罩 / 关闭按钮
- *      ListPopupManager.current;              // 当前弹窗,没有则 null
- *
- * ============================== 行为说明 ==============================
- * - 同一时间只保留一个弹窗,再次 show 会先关掉旧的
- * - 加载中重复调用 show 会被忽略(返回 null),防止连点
- * - 每个预制体路径只加载一次并缓存
- * - 弹窗关闭后自动清理引用,并触发你传入的 onClose
- * - 找不到父节点或根节点没挂 ListPopup 时,show 返回 null 并打印错误
+ * 行为:
+ *  - 同一时间只保留一个弹窗,再次 show 会先关掉旧的
+ *  - 加载中重复调用 show 会被忽略(返回 null)
+ *  - 每个预制体路径只加载一次并缓存
  */
 export class ListPopupManager {
-    private static _config: ListPopupManagerConfig = {};
+    /** 通用弹窗预制体路径(相对 bundle 根目录,不带扩展名) */
+    static prefabPath = 'prefab-resource/popup-summary/list-pupop/ListPopup';
+    /** 弹窗预制体所在 bundle */
+    static bundleName = 'resources';
+
+    private static _root: Node | null = null;
     private static _cache = new Map<string, Prefab>();
     private static _loading = new Map<string, Promise<Prefab>>();
     private static _current: ListPopup | null = null;
     private static _showing = false;
 
-    static init(config: ListPopupManagerConfig) {
-        this._config = config;
+    // ───────────────── 自动挂载 ─────────────────
+
+    private static ensureRoot(): Node | null {
+        if (this._root && this._root.isValid && this._root.scene === director.getScene()) {
+            return this._root;
+        }
+        this._root = null;
+
+        const canvas = director.getScene()?.getComponentInChildren(Canvas);
+        if (!canvas) {
+            console.warn('[ListPopupManager] 当前场景没有 Canvas,无法显示弹窗');
+            return null;
+        }
+
+        const node = new Node('ListPopupRoot');
+        node.layer = canvas.node.layer;            // 与 Canvas 同层,否则 UI 相机看不到
+        canvas.node.addChild(node);
+
+        node.addComponent(UITransform);
+        const widget = node.addComponent(Widget);  // 铺满 Canvas
+        widget.isAlignTop = widget.isAlignBottom = widget.isAlignLeft = widget.isAlignRight = true;
+        widget.top = widget.bottom = widget.left = widget.right = 0;
+        widget.updateAlignment();
+
+        this._root = node;
+        return node;
     }
 
-    /** 当前打开的弹窗 */
+    /** 把根节点提到最上层,但保持在 DialogRoot(确认框)之下 */
+    private static bringToFront(root: Node) {
+        const canvasNode = root.parent;
+        if (!canvasNode) return;
+        root.setSiblingIndex(canvasNode.children.length - 1);
+        canvasNode.getChildByName('DialogRoot')?.setSiblingIndex(canvasNode.children.length - 1);
+    }
+
+    // ───────────────── 对外接口 ─────────────────
+
     static get current() { return this._current && this._current.isValid ? this._current : null; }
 
-    /** 提前加载预制体(可选),不传参数则加载默认预制体 */
     static preload(prefabPath?: string, bundleName?: string): Promise<Prefab> {
         return this.loadPrefab(prefabPath, bundleName);
     }
 
-    /**
-     * 打开弹窗。已有弹窗时先关闭旧的。
-     * 返回 ListPopup 组件,可用来 getItem(id) 刷新某一条。
-     */
     static async show<T = any>(opts: ListPopupOptions<T>): Promise<ListPopup | null> {
         if (this._showing) return null;
         this._showing = true;
         try {
             const prefab = await this.loadPrefab(opts.prefabPath, opts.bundleName);
+            const itemPrefab = opts.itemPrefabPath
+                ? await this.loadPrefab(opts.itemPrefabPath, opts.itemBundleName ?? opts.bundleName)
+                : null;
 
             this.close(); // 旧弹窗先关掉
 
-            const parent = this._config.parent ?? director.getScene()?.getChildByName('Canvas');
-            if (!parent) {
-                console.error('[ListPopupManager] 找不到父节点,请在 init 时传入 parent');
-                return null;
-            }
+            const root = this.ensureRoot();
+            if (!root) return null;
 
             const node = instantiate(prefab);
-            parent.addChild(node);
+            root.addChild(node);
+            this.bringToFront(root);
 
             const popup = node.getComponent(ListPopup);
             if (!popup) {
-                console.error('[ListPopupManager] 预制体根节点没有挂 ListPopup 组件');
+                console.error('[ListPopupManager] 预制体根节点没有挂 ListPopup 组件,请检查 prefabPath 是否指向弹窗预制体');
                 node.destroy();
                 return null;
             }
+
+            // 覆盖弹窗里默认的 itemPrefab,必须在 popup.show 之前
+            if (itemPrefab) popup.itemPrefab = itemPrefab;
 
             const userOnClose = opts.onClose;
             popup.show<T>({
@@ -131,23 +127,24 @@ export class ListPopupManager {
         }
     }
 
-    /** 关闭当前弹窗 */
     static close() {
         const popup = this.current;
         this._current = null;
         if (popup) popup.close();
     }
 
+    // ───────────────── 内部逻辑 ─────────────────
+
     private static loadPrefab(prefabPath?: string, bundleName?: string): Promise<Prefab> {
-        const path = prefabPath ?? this._config.prefabPath;
-        const bundle = bundleName ?? this._config.bundleName ?? 'resources';
+        const path = prefabPath ?? this.prefabPath;
+        const bundle = bundleName ?? this.bundleName;
         if (!path) {
-            return Promise.reject(new Error('[ListPopupManager] 未指定 prefabPath,请在 init 或 show 中传入'));
+            return Promise.reject(new Error('[ListPopupManager] 未指定 prefabPath'));
         }
 
         const key = `${bundle}:${path}`;
         const cached = this._cache.get(key);
-        if (cached) return Promise.resolve(cached);
+        if (cached && cached.isValid) return Promise.resolve(cached);
         const pending = this._loading.get(key);
         if (pending) return pending;
 
@@ -155,7 +152,7 @@ export class ListPopupManager {
             new Promise<Prefab>((resolve, reject) => {
                 b.load(path, Prefab, (err, prefab) => {
                     if (err) return reject(err);
-                    prefab.addRef();
+                    prefab.addRef(); // 防止切场景时被自动释放
                     this._cache.set(key, prefab);
                     resolve(prefab);
                 });

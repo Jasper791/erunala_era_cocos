@@ -50,10 +50,13 @@
       },
       {
         "__id__": 86
+      },
+      {
+        "__id__": 88
       }
     ],
     "_prefab": {
-      "__id__": 88
+      "__id__": 90
     },
     "_lpos": {
       "__type__": "cc.Vec3",
@@ -503,7 +506,7 @@
     ],
     "value": {
       "__type__": "cc.Vec3",
-      "x": -238.396,
+      "x": -230.125,
       "y": -16.039999999999964,
       "z": 0
     }
@@ -549,8 +552,8 @@
     ],
     "value": {
       "__type__": "cc.Size",
-      "width": 100,
-      "height": 100
+      "width": 110,
+      "height": 110
     }
   },
   {
@@ -1983,6 +1986,74 @@
   {
     "__type__": "cc.CompPrefabInfo",
     "fileId": "007SA+gOJNWJXEVKw8U6Sa"
+  },
+  {
+    "__type__": "13c98w0uThBI4vDaGmIl350",
+    "_name": "",
+    "_objFlags": 0,
+    "__editorExtras__": {},
+    "node": {
+      "__id__": 1
+    },
+    "_enabled": true,
+    "__prefab": {
+      "__id__": 89
+    },
+    "flag": {
+      "__id__": 5
+    },
+    "timeLabel": {
+      "__id__": 13
+    },
+    "circleAvatar": null,
+    "nickName": {
+      "__id__": 33
+    },
+    "zhandouLabel": {
+      "__id__": 48
+    },
+    "pointLabel": {
+      "__id__": 57
+    },
+    "damageTag": {
+      "__id__": 64
+    },
+    "damageNum": {
+      "__id__": 70
+    },
+    "videoIcon": {
+      "__id__": 73
+    },
+    "avatarSprite": null,
+    "winFrame": null,
+    "loseFrame": {
+      "__uuid__": "b2687f28-7ded-4ab0-a6af-2866648601dc@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
+    "arrowUpFrame": {
+      "__uuid__": "a9848aa6-2b0a-4a40-90fd-975b98a852d5@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
+    "arrowDownFrame": null,
+    "upColor": {
+      "__type__": "cc.Color",
+      "r": 0,
+      "g": 166,
+      "b": 62,
+      "a": 255
+    },
+    "downColor": {
+      "__type__": "cc.Color",
+      "r": 255,
+      "g": 82,
+      "b": 82,
+      "a": 255
+    },
+    "_id": ""
+  },
+  {
+    "__type__": "cc.CompPrefabInfo",
+    "fileId": "faahAoN2FGhZg+iliZkhku"
   },
   {
     "__type__": "cc.PrefabInfo",
