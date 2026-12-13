@@ -48,7 +48,7 @@ export class PlayerItem extends Component {
     }
 
     onDestroy() {
-        this.challengeBtn?.node.off(Button.EventType.CLICK, this.onClickChallenge, this);
+        this.challengeBtn?.node?.off(Button.EventType.CLICK, this.onClickChallenge, this);
     }
 
     /**

@@ -8,6 +8,7 @@ import { BoxState } from '../../resources/prefab-resource/chanllenge/spriteChall
 import { RankTopItem } from '../../resources/prefab-resource/chanllenge/spriteChallegeComponents/RankTopItem';
 import { ChallengeRecordData, ChallengeRecordItem } from '../../resources/prefab-resource/chanllenge/chanllenge-record-item/ChallengeRecordItem';
 import { ListPopupManager } from '../../resources/prefab-resource/popup-summary/list-pupop/ListPopupManager';
+import { SceneNavigatorManager } from '../../script/common/sceneNavigator/SceneNavigatorManager';
 const { ccclass, property } = _decorator;
 
 @ccclass('SpriteChallenge')
@@ -247,6 +248,17 @@ export class SpriteChallenge extends Component {
 
     private onToggleSkip(toggle: Toggle) {
         this._skipBattle = toggle.isChecked;
+    }
+
+    private goToRank() {
+        SceneNavigatorManager.push('SpriteChallengeRanking');   // TODO: 替换为实际的场景名
+        console.log('[SpriteChallenge] 打开排行榜');
+    }
+       
+
+    private goToRewards() {
+        SceneNavigatorManager.push('SpriteChallengeReward'); // TODO: 替换为实际的场景名
+        console.log('[SpriteChallenge] 奖励');
     }
 
     // =====================================================

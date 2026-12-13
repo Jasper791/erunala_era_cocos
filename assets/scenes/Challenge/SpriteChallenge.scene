@@ -2971,10 +2971,12 @@
   },
   {
     "__type__": "cc.ClickEvent",
-    "target": null,
+    "target": {
+      "__id__": 5
+    },
     "component": "",
-    "_componentId": "d1ee9vy3p+pUKWnG8vw9pC+",
-    "handler": "goChallenge",
+    "_componentId": "3657dE8MAtIo6UcsZY9QwZv",
+    "handler": "goToRank",
     "customEventData": ""
   },
   {
@@ -3412,10 +3414,12 @@
   },
   {
     "__type__": "cc.ClickEvent",
-    "target": null,
+    "target": {
+      "__id__": 5
+    },
     "component": "",
-    "_componentId": "d1ee9vy3p+pUKWnG8vw9pC+",
-    "handler": "goChallenge",
+    "_componentId": "3657dE8MAtIo6UcsZY9QwZv",
+    "handler": "goToRewards",
     "customEventData": ""
   },
   {
