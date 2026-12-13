@@ -7,7 +7,7 @@
     "v1": {
       "openpaas": "3000+ Platforms",
       "ohos": "HarmonyOS",
-      "gi-bytedance": "Douyin Live",
+      "gi-bytedance": "Douyin",
       "wechatgame": "WeChat Mini Game",
       "harmonyos-next": "HarmonyOS NEXT",
       "bytedance-mini-game": "Douyin Mini Game",
@@ -29,7 +29,7 @@
       "wechatgame-subcontext": "WeChat Mini Game Open Data Context",
       "bytedance-subcontext": "Douyin Mini Game Open Data Context",
       "zhongxing": "ZTE Game Center",
-      "redmagic-game-space": "REDMAGIC Game Center",
+      "redmagic-game-space": "REDMAGIC Game Space",
       "nubiya": "Nubia Game Center",
       "huya": "APKPure"
     }
@@ -56,13 +56,13 @@
       },
       {
         "id": "gi-bytedance",
-        "name": "Douyin Live",
+        "name": "Douyin",
         "template": "gi-openpaas",
         "enabled": true
       },
       {
         "id": "redmagic-game-space",
-        "name": "REDMAGIC Game Center",
+        "name": "REDMAGIC Game Space",
         "template": "openpaas",
         "enabled": true
       }
