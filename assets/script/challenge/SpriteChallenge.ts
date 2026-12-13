@@ -88,19 +88,16 @@ export class SpriteChallenge extends Component {
     // 数据：模拟数据，接入后端时替换 loadData 内部即可
     // =====================================================
     private loadData() {
-        const my: MyInfoData = {
-            level: 60, point: 1000, rank: 66, power: 246800,
-            active: 60, claimed: [0],
-        };
-        const top3: PlayerData[] = [
-            { id: '1', nickname: '玩家昵称', power: 888888, point: 3000 },
-            { id: '2', nickname: '玩家昵称', power: 888888, point: 2800 },
-            { id: '3', nickname: '玩家昵称', power: 888888, point: 2600 },
+        const my = { level: 99, point: 7777, rank: 11, power: 123456, active: 100, claimed: [0] };
+        const top3 = [
+            { id: '1', nickname: 'AAA', power: 111, point: 1 },
+            { id: '2', nickname: 'BBB', power: 222, point: 1 },
+            { id: '3', nickname: 'CCC', power: 333, point: 1 },
         ];
-        const opponents: PlayerData[] = [
-            { id: '11', nickname: '玩家昵称', power: 246800, point: 1000 },
-            { id: '12', nickname: '玩家昵称', power: 246800, point: 1000 },
-            { id: '13', nickname: '玩家昵称', power: 246800, point: 1000 },
+        const opponents = [
+            { id: '11', nickname: '对手1', power: 5551, point: 9001 },
+            { id: '12', nickname: '对手2', power: 5552, point: 9002 },
+            { id: '13', nickname: '对手3', power: 5553, point: 9003 },
         ];
 
         this._endTime = Date.now() + (5 * 24 + 16) * 3600 * 1000;
@@ -111,6 +108,10 @@ export class SpriteChallenge extends Component {
         this.renderTop3(top3);
         this.renderOpponents(opponents);
         this.refreshFree();
+        console.log('[SC] topItems', this.topItems.length,
+            'listContent', !!this.listContent,
+            'prefab', !!this.playerItemPrefab,
+            'myInfo', !!this.myInfo);
     }
 
     // =====================================================
@@ -172,7 +173,7 @@ export class SpriteChallenge extends Component {
 
     private refreshFree() {
         if (this.freeLabel) {
-            this.freeLabel.string = `今日免费：${this._freeCount}/${this._maxFree}`;
+            this.freeLabel.string = `${this._freeCount}/${this._maxFree}`;
         }
     }
 

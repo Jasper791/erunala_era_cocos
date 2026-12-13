@@ -10,57 +10,19 @@ export interface BoxConfig {
 /**
  * 活跃宝箱进度条(Cocos Creator 3.8.4)
  *
- * ════════════════ 一、节点结构 ════════════════
+ * 节点结构:
  * ActiveBoxBar (挂本脚本)
- * ├── ProgressBar   (ProgressBar 组件, mode=HORIZONTAL, 背景图在自身 Sprite, 子节点 Bar 为 barSprite)
- * └── BoxRoot       (空节点, 位置与 ProgressBar 节点中心对齐, 层级在 ProgressBar 之上)
+ * ├── ProgressBar   (mode=HORIZONTAL, 子节点 Bar 为 barSprite, Bar 锚点 x = 0)
+ * └── BoxRoot       (空节点, 与 ProgressBar 中心对齐, 层级在其之上)
  *
- * ════════════════ 二、编辑器设置 ════════════════
- * 1. 把 ProgressBar 节点拖到本组件的 progressBar 属性
- * 2. 把 BoxRoot 节点拖到 boxRoot 属性(位置需与 ProgressBar 节点中心对齐)
- * 3. 把宝箱 prefab(挂了 ActiveBoxItem)拖到 itemPrefab 属性
- * 4. Bar 子节点(barSprite)锚点 x 设为 0,保证从左向右填充
- * 5. paddingLeft / paddingRight:进度条两端的空白像素
- *    - paddingRight 用于给最右侧圆角留位置,让最后一个宝箱不贴边(默认 45,按 UI 微调)
- *    - totalLength 无需手填,setup 时会自动同步为 ProgressBar 节点宽度
+ * 用法:
+ *   bar.onBoxClick = (id, need, state) => { ... };     // 任意状态点击都会触发
+ *   bar.setup([{id:0,need:25},{id:1,need:50}]);        // 只需一次
+ *   bar.refresh(60, [0], false);                       // 刷新进度与状态
+ *   bar.claimBox(1, () => {});                         // 领取成功后播放开箱动画
  *
- * ════════════════ 三、代码用法 ════════════════
- * // 1) 获取组件(例如在面板脚本中)
- * @property(ActiveBoxBar) activeBar: ActiveBoxBar = null!;
- *
- * // 2) 初始化,只需调用一次(configs 会自动按 need 升序)
- * this.activeBar.setup(
- *     [
- *         { id: 1, need: 25 },
- *         { id: 2, need: 50 },
- *         { id: 3, need: 75 },
- *         { id: 4, need: 100 },
- *     ],
- *     (id) => this.onClaimBox(id),   // 玩家点击“可领取”宝箱时回调
- * );
- *
- * // 3) 刷新进度与状态(打开面板 / 活跃值变化时调用)
- * this.activeBar.refresh(60, [1]);          // 当前活跃 60,已领取 id=1,带动画
- * this.activeBar.refresh(60, [1], false);   // 不播放进度动画(首次进入面板推荐)
- *
- * // 4) 领取流程示例
- * private async onClaimBox(id: number) {
- *     const ok = await Api.claimActiveBox(id);   // 先请求服务器
- *     if (ok) {
- *         this.activeBar.markClaimed(id);        // 成功后单独置为“已领取”
- *     }
- * }
- *
- * ════════════════ 四、状态规则 ════════════════
- * - id 在 claimedIds 中         → Claimed   (打开的宝箱)
- * - 否则 current >= need        → Claimable (星光 + 红点 + 摇晃,可点击领取)
- * - 否则                        → Locked    (关闭的宝箱)
- *
- * ════════════════ 五、注意事项 ════════════════
- * - 必须先 setup 再 refresh,否则 refresh 会被忽略
- * - 重复调用 setup 会销毁并重建所有宝箱,可用于配置变化的情况
- * - 点击非 Claimable 状态的宝箱不会触发回调;如需“奖励预览”,
- *   在 _handleBoxClick 里扩展即可
+ * 状态规则:id 在 claimedIds → Claimed;current >= need → Claimable;否则 Locked
+ * 注意:必须先 setup 再 refresh,否则 refresh 被忽略
  */
 @ccclass('ActiveBoxBar')
 export class ActiveBoxBar extends Component {
@@ -82,23 +44,31 @@ export class ActiveBoxBar extends Component {
     @property({ tooltip: '进度条右侧空白(像素),给末端圆角留位置' })
     paddingRight = 45;
 
+    /** 宝箱点击回调(任意状态都会触发):id、所需活跃值、当前状态 */
+    onBoxClick: ((id: number, need: number, state: BoxState) => void) | null = null;
+
     private _items: ActiveBoxItem[] = [];
     private _configs: BoxConfig[] = [];
     private _max = 1;
     private _total = 0;
     private _onClaim: ((id: number) => void) | null = null;
 
-    /** 生成宝箱。内部会自动按 need 升序排序 */
-    setup(configs: BoxConfig[], onClaim: (id: number) => void) {
+    get isReady() {
+        return this._items.length > 0;
+    }
+
+    /**
+     * 生成宝箱。内部会自动按 need 升序排序
+     * @param onClaim 可选:仅在点击"可领取"宝箱时回调
+     */
+    setup(configs: BoxConfig[], onClaim?: (id: number) => void) {
         this._configs = [...configs].sort((a, b) => a.need - b.need);
         this._max = this._configs.length ? this._configs[this._configs.length - 1].need : 1;
-        this._onClaim = onClaim;
+        this._onClaim = onClaim ?? null;
 
-        // 销毁旧宝箱(removeAllChildren 不会销毁节点,会造成泄漏)
         this.boxRoot.destroyAllChildren();
         this._items.length = 0;
 
-        // 读取真实宽度,并同步给 ProgressBar
         this._total = this.progressBar.node.getComponent(UITransform)!.width;
         this.progressBar.totalLength = this._total;
 
@@ -108,7 +78,6 @@ export class ActiveBoxBar extends Component {
             const node = instantiate(this.itemPrefab);
             this.boxRoot.addChild(node);
 
-            // 以进度条中心为原点,左端为 -total/2
             const x = -this._total / 2 + this.paddingLeft + (cfg.need / this._max) * usable;
             node.setPosition(x, 0, 0);
 
@@ -125,7 +94,6 @@ export class ActiveBoxBar extends Component {
      * @param animate    是否播放进度动画
      */
     refresh(current: number, claimedIds: number[] = [], animate = true) {
-        // 未 setup 就调用,直接忽略
         if (!this._items.length) return;
 
         const progress = this._calcProgress(current);
@@ -150,10 +118,19 @@ export class ActiveBoxBar extends Component {
         });
     }
 
-    /** 领取成功后调用,单独更新某个宝箱为已领取 */
+    /** 领取成功后调用:直接置为已领取(无动画) */
     markClaimed(id: number) {
+        this._items.find(it => it.id === id)?.setState(BoxState.Claimed);
+    }
+
+    /** 领取成功后调用:播放开箱动画并置为已领取 */
+    claimBox(id: number, onDone?: () => void) {
         const item = this._items.find(it => it.id === id);
-        item?.setState(BoxState.Claimed);
+        if (!item) {
+            onDone?.();
+            return;
+        }
+        item.playOpen(onDone);
     }
 
     /** 可用于摆放宝箱的长度(扣除左右空白) */
@@ -161,10 +138,7 @@ export class ActiveBoxBar extends Component {
         return Math.max(0, this._total - this.paddingLeft - this.paddingRight);
     }
 
-    /**
-     * 把活跃值换算成 ProgressBar 的 progress(0~1)
-     * 保证填充末端正好落在对应宝箱的中心
-     */
+    /** 活跃值换算成 progress(0~1),保证填充末端落在对应宝箱中心 */
     private _calcProgress(current: number) {
         if (current <= 0 || this._total <= 0) return 0;
         const ratio = Math.min(current / this._max, 1);
@@ -173,7 +147,8 @@ export class ActiveBoxBar extends Component {
     }
 
     private _handleBoxClick = (id: number, state: BoxState) => {
-        // 仅可领取状态才触发领取回调,其他状态可自行扩展(如弹出奖励预览)
+        const cfg = this._configs.find(c => c.id === id);
+        this.onBoxClick?.(id, cfg ? cfg.need : 0, state);
         if (state === BoxState.Claimable) {
             this._onClaim?.(id);
         }
