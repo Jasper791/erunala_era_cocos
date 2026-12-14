@@ -1,6 +1,6 @@
 import { _decorator, Component, Node , Label} from 'cc';
-import {getConfig} from "../../common/Config";
-import {util} from "../../common/util/Util";
+import {getConfig} from "../../../common/Config";
+import {util} from "../../../common/util/Util";
 const { ccclass, property } = _decorator;
 
 @ccclass('UserResourceUiComponent')

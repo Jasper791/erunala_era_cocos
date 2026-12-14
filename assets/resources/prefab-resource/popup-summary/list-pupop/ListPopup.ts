@@ -108,7 +108,10 @@ export class ListPopup extends Component {
             const node = instantiate(this.itemPrefab);
             node.parent = content;
 
-            const item = node.components.find(c => c instanceof BaseListItem) as BaseListItem | undefined;
+            // const item = node.components.find(c => c instanceof BaseListItem) as BaseListItem | undefined;
+            const item = node.components.find(
+                c => typeof (c as any).init === 'function' && typeof (c as any).updateContent === 'function'
+            ) as BaseListItem | undefined;
             if (!item) {
                 console.error('[ListPopup] item 预制体根节点没有挂继承 BaseListItem 的脚本');
                 node.destroy();

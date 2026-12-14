@@ -4,7 +4,7 @@ import {util} from "../../common/util/Util";
 import {ElvesComponent} from "../../resources/prefab-resource/ElvesComponent";
 import {ElvesEnum} from "../../common/game/elves/ElvesEnum";
 import {getConfig, stockConfig, syncResourceToServer} from "../../common/Config";
-import {UserResourceUiComponent} from "../../resources/prefab-resource/UserResourceUiComponent";
+import {UserResourceUiComponent} from "../../resources/prefab-resource/token-balance/UserResourceUiComponent";
 import { ElvesAllCharacterComponent } from './ElvesAllCharacterComponent';
 
 const { ccclass, property } = _decorator;

@@ -1,8 +1,8 @@
-import { _decorator, Component, Node, Label, Sprite, SpriteFrame, Color, Prefab, NodePool, instantiate } from 'cc';
+import { _decorator, Component, Node, Label, Prefab, NodePool, instantiate } from 'cc';
 import { FriendItem, FriendItemCallbacks, FriendItemData, FriendItemMode } from '../friend-item/FriendItem';
 const { ccclass, property } = _decorator;
 
-/** 底部页签(顺序必须与编辑器里 tabItems 的顺序一致) */
+/** 底部页签 */
 export enum FriendTab {
     Friend = 0,     // 我的好友
     Apply = 1,      // 好友申请
@@ -10,29 +10,42 @@ export enum FriendTab {
     Blacklist = 3,  // 黑名单
 }
 
+/** 页签配置(数据驱动,增删页签只改这里) */
+export interface FriendTabConfig {
+    tab: FriendTab;
+    title: string;
+}
+
+const DEFAULT_TABS: FriendTabConfig[] = [
+    { tab: FriendTab.Friend, title: '我的好友' },
+    { tab: FriendTab.Apply, title: '好友申请' },
+    { tab: FriendTab.Search, title: '添加好友' },
+    { tab: FriendTab.Blacklist, title: '黑名单' },
+];
+
 /** 外部业务回调 */
 export interface FriendListHandlers extends FriendItemCallbacks {
     /** 页签切换时触发(包括首次打开),在这里请求对应数据,拿到后调用 setTabData() */
     onTabChange?: (tab: FriendTab) => void;
 }
 
+interface TabView {
+    cfg: FriendTabConfig;
+    active: Node;
+    normal: Node;
+}
+
 @ccclass('FriendList')
 export class FriendList extends Component {
     // ---------- 页签 ----------
-    @property({ type: [Node], tooltip: '按顺序:我的好友 / 好友申请 / 添加好友 / 黑名单 (Footer-tabs 下 4 个 tab-item)' })
-    tabItems: Node[] = [];
+    @property({ type: Node, tooltip: 'Footer-tabs 节点(页签生成的父节点)' })
+    tabContainer: Node | null = null;
 
-    @property({ type: SpriteFrame, tooltip: '页签选中图片(黄色);不填则用颜色' })
-    tabSelectedFrame: SpriteFrame | null = null;
+    @property({ type: Node, tooltip: '选中态模板 tab-item-active' })
+    tabActiveTemplate: Node | null = null;
 
-    @property({ type: SpriteFrame, tooltip: '页签未选中图片(深蓝);不填则用颜色' })
-    tabNormalFrame: SpriteFrame | null = null;
-
-    @property({ type: Color, tooltip: '选中颜色(未配置图片时使用)' })
-    tabSelectedColor: Color = new Color(255, 208, 80, 255);
-
-    @property({ type: Color, tooltip: '未选中颜色(未配置图片时使用)' })
-    tabNormalColor: Color = new Color(44, 74, 110, 255);
+    @property({ type: Node, tooltip: '未选中态模板 tab-item-normal' })
+    tabNormalTemplate: Node | null = null;
 
     // ---------- 列表 ----------
     @property({ type: Node, tooltip: 'List/ScrollView/view/content' })
@@ -46,6 +59,8 @@ export class FriendList extends Component {
     countLabel: Label | null = null;
 
     // ---------- 运行时 ----------
+    private _tabConfigs: FriendTabConfig[] = DEFAULT_TABS;
+    private _tabViews: TabView[] = [];
     private _tab: FriendTab = FriendTab.Friend;
     private _deleteMode = false;
     private _handlers: FriendListHandlers = {};
@@ -64,9 +79,7 @@ export class FriendList extends Component {
     get isDeleteMode(): boolean { return this._deleteMode; }
 
     onLoad() {
-        this.tabItems.forEach((node, index) => {
-            node?.on(Node.EventType.TOUCH_END, () => this.switchTab(index as FriendTab), this);
-        });
+        this.buildTabs();
         this.refreshTabs();
     }
 
@@ -75,6 +88,13 @@ export class FriendList extends Component {
     }
 
     // ================= 对外接口 =================
+    /** (可选)自定义页签配置,需在 open() 之前调用 */
+    setTabConfigs(configs: FriendTabConfig[]) {
+        this._tabConfigs = configs;
+        this.buildTabs();
+        this.refreshTabs();
+    }
+
     /** 打开面板:设置回调并切到指定页签 */
     open(handlers: FriendListHandlers, tab: FriendTab = FriendTab.Friend) {
         this._handlers = handlers;
@@ -137,7 +157,59 @@ export class FriendList extends Component {
         if (this.countLabel) this.countLabel.string = `好友数量:${cur}/${max}`;
     }
 
-    // ================= 内部 =================
+    // ================= 页签生成 =================
+    private buildTabs() {
+        const container = this.tabContainer;
+        const activeTpl = this.tabActiveTemplate;
+        const normalTpl = this.tabNormalTemplate;
+        if (!container || !activeTpl || !normalTpl) {
+            console.warn('[FriendList] 请在编辑器中绑定 tabContainer / tabActiveTemplate / tabNormalTemplate');
+            return;
+        }
+
+        // 清理之前生成的页签
+        for (const v of this._tabViews) {
+            v.active.destroy();
+            v.normal.destroy();
+        }
+        this._tabViews = [];
+
+        // 模板本身不显示
+        activeTpl.active = false;
+        normalTpl.active = false;
+
+        for (const cfg of this._tabConfigs) {
+            const active = instantiate(activeTpl);
+            const normal = instantiate(normalTpl);
+            active.name = `tab-active-${cfg.tab}`;
+            normal.name = `tab-normal-${cfg.tab}`;
+            this.setTitle(active, cfg.title);
+            this.setTitle(normal, cfg.title);
+            active.parent = container;
+            normal.parent = container;
+
+            const onClick = () => this.switchTab(cfg.tab);
+            active.on(Node.EventType.TOUCH_END, onClick, this);
+            normal.on(Node.EventType.TOUCH_END, onClick, this);
+
+            this._tabViews.push({ cfg, active, normal });
+        }
+    }
+
+    private setTitle(node: Node, title: string) {
+        const label = node.getComponentInChildren(Label);
+        if (label) label.string = title;
+    }
+
+    private refreshTabs() {
+        for (const v of this._tabViews) {
+            const selected = v.cfg.tab === this._tab;
+            v.active.active = selected;
+            v.normal.active = !selected;
+        }
+    }
+
+    // ================= 列表渲染 =================
     private getItemMode(): FriendItemMode {
         switch (this._tab) {
             case FriendTab.Friend: return this._deleteMode ? FriendItemMode.FriendDelete : FriendItemMode.Friend;
@@ -170,19 +242,5 @@ export class FriendList extends Component {
             if (fi?.data?.id === id) return fi;
         }
         return null;
-    }
-
-    private refreshTabs() {
-        this.tabItems.forEach((node, index) => {
-            if (!node) return;
-            const selected = index === this._tab;
-            const sp = node.getComponent(Sprite);
-            if (!sp) return;
-            if (this.tabSelectedFrame && this.tabNormalFrame) {
-                sp.spriteFrame = selected ? this.tabSelectedFrame : this.tabNormalFrame;
-            } else {
-                sp.color = selected ? this.tabSelectedColor : this.tabNormalColor;
-            }
-        });
     }
 }

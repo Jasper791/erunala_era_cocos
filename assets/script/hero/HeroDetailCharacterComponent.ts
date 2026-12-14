@@ -5,7 +5,7 @@ import {CharacterComponent} from "../../resources/prefab-resource/CharacterCompo
 import {CharacterEnum} from "../../common/game/character/CharacterEnum";
 import {getLevelFromRare} from "../../common/game/character/CharacterMateState";
 import {getConfig, stockConfig, syncResourceToServer} from "../../common/Config";
-import {UserResourceUiComponent} from "../../resources/prefab-resource/UserResourceUiComponent";
+import {UserResourceUiComponent} from "../../resources/prefab-resource/token-balance/UserResourceUiComponent";
 import { HeroAllCharacterComponent } from './HeroAllCharacterComponent';
 
 const { ccclass, property } = _decorator;
