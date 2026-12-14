@@ -1,6 +1,7 @@
 import { _decorator, Asset, AssetManager, AudioClip, AudioSource, Component, director, EventTouch, find, Node, Prefab, resources, tween, Vec3 } from 'cc';
 import { util } from '../../common/util/Util';
 import { getConfig } from '../../common/Config';
+import { SceneNavigator } from '../common/SceneNavigator';
 const { ccclass, property } = _decorator;
 
 @ccclass('MapComponent')
@@ -56,17 +57,17 @@ export class MapComponent extends Component {
 
     // 打开晶矿场
     public async OpenMiningMap() {
-        await util.scene.go("Mining")
+         SceneNavigator.push('Mining')
     }
 
     // 打开商店场景
     public async OpenMarketMap() {
-        await util.scene.go("Market")
+       SceneNavigator.push('Mining')
     }
 
     // 打开盲盒
     public async OpenBlindBoxMap() {
-        await util.scene.go("BlindBox")
+       SceneNavigator.push('BlindBox')
     }
 
     // 打开竞技场（弹出 BattleMap 对话框，而不是直接跳场景）
@@ -92,7 +93,7 @@ export class MapComponent extends Component {
     
     // 打开融合
     public async OpenMergeMap() {
-        await util.scene.go("Merge")
+        SceneNavigator.push("Merge")
     }
 
     // 打开繁殖

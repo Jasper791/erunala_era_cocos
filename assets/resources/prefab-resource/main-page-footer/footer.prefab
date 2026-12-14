@@ -781,7 +781,7 @@
     "backBtn": {
       "__id__": 2
     },
-    "fallbackScene": "",
+    "fallbackScene": "Home",
     "hideWhenCannotBack": false,
     "listenMobileBack": true,
     "loadingPrefab": null,

@@ -18,7 +18,7 @@ export class MainPageFooter extends Component {
     backBtn: Node = null;
 
     @property({ tooltip: '导航栈为空时跳转的兜底场景名(留空则不处理)。例如主页场景' })
-    fallbackScene: string = '';
+    fallbackScene: string = 'Home';
 
     @property({ tooltip: '导航栈为空且没有兜底场景时,隐藏返回按钮' })
     hideWhenCannotBack: boolean = false;
