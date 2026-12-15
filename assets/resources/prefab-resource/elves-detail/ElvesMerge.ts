@@ -68,9 +68,9 @@ export class ElvesMerge extends Component {
     }
 
     protected onDestroy() {
-        this._slots.forEach(s => s.addBtn?.targetOff(this));
-        this.mergeBtn?.off(Node.EventType.TOUCH_END, this.onMerge, this);
-        ListPopupManager.close();
+        // this._slots.forEach(s => s.addBtn?.targetOff?.(this));
+        //this.mergeBtn?.off(Node.EventType.TOUCH_END, this.onMerge, this);
+        // ListPopupManager.close();
     }
 
     /**

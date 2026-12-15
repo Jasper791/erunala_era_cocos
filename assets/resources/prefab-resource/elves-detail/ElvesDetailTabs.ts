@@ -63,7 +63,7 @@ export class DetailTabs extends Component {
 
     /** 选中指定页签 */
     select(index: number, force = false) {
-        if(!this.tabs) return
+        if(!this.tabs)
         if (index < 0 || index >= this.tabs.length) return;
         if (!force && index === this._current) return;
 
