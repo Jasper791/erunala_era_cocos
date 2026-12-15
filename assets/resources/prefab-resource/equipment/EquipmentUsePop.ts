@@ -56,7 +56,7 @@ export class EquipmentUsePop extends Component {
     }
 
     onDisable() {
-        this.countEditBox?.node.off(EditBox.EventType.EDITING_DID_ENDED, this.onEditEnded, this);
+        this.countEditBox?.node?.off(EditBox.EventType.EDITING_DID_ENDED, this.onEditEnded, this);
     }
 
     // ---------- 弹窗开关 ----------

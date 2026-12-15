@@ -49,7 +49,7 @@ export class MainPageFooter extends Component {
     onDisable() {
         if (EDITOR) return;
         this.backBtn?.off(Button.EventType.CLICK, this.onBackClick, this);
-        input.off(Input.EventType.KEY_UP, this.onKeyUp, this);
+        input?.off(Input.EventType.KEY_UP, this.onKeyUp, this);
     }
 
     start() {

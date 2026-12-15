@@ -95,7 +95,7 @@ export class CategoryFilters extends Component {
 
     onDestroy() {
         this._items.forEach(n => {
-            if (n.isValid) { Tween.stopAllByTarget(n); n.off(Node.EventType.TOUCH_END); }
+            if (n.isValid) { Tween.stopAllByTarget(n); n?.off(Node.EventType.TOUCH_END); }
         });
     }
 }

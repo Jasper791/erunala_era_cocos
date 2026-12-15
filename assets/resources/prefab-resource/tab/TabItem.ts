@@ -29,7 +29,7 @@ export class TabItem extends Component {
     }
 
     onDisable() {
-        this.node.off(Node.EventType.TOUCH_END, this._onTouchEnd, this);
+        this.node?.off(Node.EventType.TOUCH_END, this._onTouchEnd, this);
     }
 
     private _onTouchEnd() {

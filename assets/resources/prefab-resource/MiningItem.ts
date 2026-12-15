@@ -77,7 +77,7 @@ export class MiningItem extends Component {
       || this._findChildRecursive(this.node, 'claim-btn')
       || this._findChildRecursive(this.node, '领取按钮');
     if (claimBtn) {
-      claimBtn.off(Node.EventType.TOUCH_END);
+      claimBtn?.off(Node.EventType.TOUCH_END);
       claimBtn.on(Node.EventType.TOUCH_END, () => {
         if (this._onClaim) this._onClaim();
       });
@@ -112,6 +112,6 @@ export class MiningItem extends Component {
     return null;
   }
 
-  start() {}
-  update(deltaTime: number) {}
+  start() { }
+  update(deltaTime: number) { }
 }

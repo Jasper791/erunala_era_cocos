@@ -124,7 +124,7 @@ export class ElveItem extends Component {
     }
 
     onDestroy() {
-        this.node.off(Button.EventType.CLICK, this.onClickItem, this);
+        this.node?.off(Button.EventType.CLICK, this.onClickItem, this);
     }
 
     /** 外部调用：设置精灵数据并刷新显示 */

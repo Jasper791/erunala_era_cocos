@@ -36,7 +36,7 @@ export class PropItem extends Component {
     }
 
     onDestroy() {
-        this.node.off(Node.EventType.TOUCH_END, this.onTouchEnd, this);
+        this.node?.off(Node.EventType.TOUCH_END, this.onTouchEnd, this);
     }
 
     setData(data: PropItemData) {
