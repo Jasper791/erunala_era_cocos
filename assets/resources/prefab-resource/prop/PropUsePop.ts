@@ -53,7 +53,7 @@ export class PropUsePop extends Component {
     }
 
     onDestroy() {
-        this.mask?.off(Node.EventType.TOUCH_END, this.onMaskTouchEnd, this);
+        // this.mask?.off(Node.EventType.TOUCH_END, this.onMaskTouchEnd, this);
     }
 
     // ---------- 弹窗开关 ----------

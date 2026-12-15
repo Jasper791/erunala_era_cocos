@@ -62,10 +62,13 @@ export class NumberInput extends Component {
     }
 
     onDestroy() {
-        this.plusButton?.off(Node.EventType.TOUCH_END, this.onPlus, this);
-        this.minusButton?.off(Node.EventType.TOUCH_END, this.onMinus, this);
-        this.editBox?.node.off(EditBox.EventType.EDITING_DID_ENDED, this.onEditEnd, this);
-        this.editBox?.node.off(EditBox.EventType.EDITING_RETURN, this.onEditEnd, this);
+        if (this.plusButton && this.plusButton.isValid) this.plusButton?.off(Node.EventType.TOUCH_END, this.onPlus, this);
+        if (this.minusButton && this.minusButton.isValid) this.minusButton?.off(Node.EventType.TOUCH_END, this.onMinus, this);
+        if (this.editBox && this.editBox.node && this.editBox.node.isValid) {
+            this.editBox?.node?.off(EditBox.EventType.EDITING_DID_ENDED, this.onEditEnd, this);
+            this.editBox?.node?.off(EditBox.EventType.EDITING_RETURN, this.onEditEnd, this);
+        }
+
     }
 
     /** 设为最大值(由外部脚本调用) */
