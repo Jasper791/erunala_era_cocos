@@ -2,12 +2,12 @@
   "ver": "1.1.50",
   "importer": "prefab",
   "imported": true,
-  "uuid": "833f574f-a0c9-4ad3-be7a-a2f98b71ee79",
+  "uuid": "e71c7207-e6c6-4c87-a392-a8c48345b6cb",
   "files": [
     ".json"
   ],
   "subMetas": {},
   "userData": {
-    "syncNodeName": "EquipmentItem"
+    "syncNodeName": "ElvesMerge"
   }
 }

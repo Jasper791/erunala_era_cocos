@@ -196,3 +196,52 @@ const ok = await this.showMineConfirmPopup(pets);
 if (!ok) return;
 // 执行挖矿逻辑
 ```
+
+
+
+```ts
+
+纵向列表(默认,不用改)
+ts
+await ListPopupManager.show<ChallengeRecordData>({
+    itemPrefabPath: 'prefab-resource/chanllenge/spriteChallegeComponents/RecordItem',
+    title: '对战记录',
+    items: records,
+});
+网格列表
+ts
+await ListPopupManager.show<ShopItemData>({
+    itemPrefabPath: 'prefab-resource/shop/ShopItem',
+    title: '商店',
+    items: list,
+    layout: 'grid',     // 开启网格
+    gridColumns: 3,     // 列数,默认 2
+    gridGap: 20,        // 间距,默认 20
+});
+
+只想要 2 列、间距 20 的话,写一个 layout: 'grid' 就够了:
+
+ts
+await ListPopupManager.show({
+    itemPrefabPath: '...',
+    title: '商店',
+    items: list,
+    layout: 'grid',
+});
+配合加载更多和点击
+ts
+await ListPopupManager.show<ShopItemData>({
+    itemPrefabPath: 'prefab-resource/shop/ShopItem',
+    title: '商店',
+    items: firstPage,
+    layout: 'grid',
+    gridColumns: 3,
+    onLoadMore: async () => await fetchNextPage(),   // 返回 [] 表示没有更多
+    onItemClick: (data, node, popup, index) => {
+        console.log('点击了', data);
+    },
+    onClose: () => console.log('弹窗关闭'),
+});
+关闭
+ts
+ListPopupManager.close();

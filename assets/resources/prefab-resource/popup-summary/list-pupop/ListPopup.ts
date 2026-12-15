@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Label, ScrollView, Prefab, instantiate, UITransform, Layout } from 'cc';
+import { _decorator, Component, Node, Label, ScrollView, Prefab, instantiate, UITransform, Layout, Widget } from 'cc';
 import { BaseListItem } from './BaseListItem';
 import { EmptyTip } from '../../empty-tip/EmptyTip';
 const { ccclass, property } = _decorator;
@@ -10,6 +10,12 @@ export interface ListPopupOptions<T = any> {
     items: T[];
     /** 空列表时的提示文案,不传用 EmptyTip 上配置的默认值 */
     emptyText?: string;
+    /** 列表布局,默认 'vertical'(不传则完全沿用预制体上 content 的 Layout 配置) */
+    layout?: 'vertical' | 'grid';
+    /** grid 模式的列数,默认 2 */
+    gridColumns?: number;
+    /** grid 模式的横纵间距,默认 20 */
+    gridGap?: number;
     /** 点击 item 回调(item 内部调用 emitClick 触发) */
     onItemClick?: (data: T, node: Node, popup: ListPopup, index: number) => void;
     /** 滚动到底部加载更多;返回空数组表示没有更多了 */
@@ -78,9 +84,10 @@ export class ListPopup extends Component {
                 console.error('[ListPopup] 传了 footer 但没有设置 footerRoot');
             }
         }
+        this.node.active = true;    // 提前激活,保证 content 尺寸可用
+        this.applyLayout();
         this.clear();
         this.appendItems(opts.items);
-        this.node.active = true;
         this.updateEmpty();
         this.scheduleOnce(this.checkFill, 0);
     }
@@ -92,6 +99,44 @@ export class ListPopup extends Component {
         } else {
             this.node.active = false;   // 常驻节点: 只隐藏, 下次 show 会重新填充
         }
+    }
+
+    /** 根据 opts.layout 配置 content 的 Layout;不传 layout 时保持预制体原样(默认纵向) */
+    private applyLayout() {
+        const mode = this._opts.layout;
+        if (!mode) return;
+
+        const content = this.scrollView.content!;
+        const layout = content.getComponent(Layout) ?? content.addComponent(Layout);
+
+        if (mode === 'vertical') {
+            layout.type = Layout.Type.VERTICAL;
+            layout.resizeMode = Layout.ResizeMode.CONTAINER;
+            return;
+        }
+
+        // grid
+        content.getComponent(Widget)?.updateAlignment();   // content 由 Widget 拉伸时,先刷新宽度
+
+        const cols = Math.max(1, Math.floor(this._opts.gridColumns ?? 2));
+        const gap = this._opts.gridGap ?? 20;
+
+        // 让整排 item 在 content 内水平居中
+        const itemW = this.itemPrefab.data.getComponent(UITransform)?.width ?? 0;
+        const contentW = content.getComponent(UITransform)!.width;
+        const side = Math.max(0, (contentW - itemW * cols - gap * (cols - 1)) / 2);
+
+        layout.type = Layout.Type.GRID;
+        layout.startAxis = Layout.AxisDirection.HORIZONTAL;
+        layout.horizontalDirection = Layout.HorizontalDirection.LEFT_TO_RIGHT;
+        layout.verticalDirection = Layout.VerticalDirection.TOP_TO_BOTTOM;
+        layout.resizeMode = Layout.ResizeMode.CONTAINER;   // 只拉伸 content 高度,不改 item 尺寸
+        layout.constraint = Layout.Constraint.FIXED_COL;
+        layout.constraintNum = cols;
+        layout.spacingX = gap;
+        layout.spacingY = gap;
+        layout.paddingLeft = side;
+        layout.paddingRight = side;
     }
 
     clear() {
@@ -108,7 +153,6 @@ export class ListPopup extends Component {
             const node = instantiate(this.itemPrefab);
             node.parent = content;
 
-            // const item = node.components.find(c => c instanceof BaseListItem) as BaseListItem | undefined;
             const item = node.components.find(
                 c => typeof (c as any).init === 'function' && typeof (c as any).updateContent === 'function'
             ) as BaseListItem | undefined;

@@ -9,6 +9,9 @@ import { ListPopup, ListPopupOptions } from './ListPopup';
  *          itemPrefabPath: 'prefab-resource/chanllenge/spriteChallegeComponents/RecordItem',
  *          title: '对战记录',
  *          items: records,
+ *          layout: 'grid',      // 可选,默认纵向(不传则沿用预制体配置)
+ *          gridColumns: 3,      // grid 列数,默认 2
+ *          gridGap: 20,         // grid 横纵间距,默认 20
  *          onLoadMore: async () => [...],   // 返回 [] 表示没有更多
  *      });
  *      ListPopupManager.close();
@@ -18,6 +21,7 @@ import { ListPopup, ListPopupOptions } from './ListPopup';
  *  - 通用弹窗预制体放在 resources 下,根节点挂 ListPopup(路径见 prefabPath)
  *  - item 预制体根节点挂继承 BaseListItem 的脚本,通过 itemPrefabPath 传入;
  *    不传则使用弹窗预制体上配置的 itemPrefab
+ *  - grid 模式下:列数 × item 宽 + 间距 必须 <= content 宽度
  *
  * 行为:
  *  - 同一时间只保留一个弹窗,再次 show 会先关掉旧的

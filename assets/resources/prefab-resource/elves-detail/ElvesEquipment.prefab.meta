@@ -2,12 +2,12 @@
   "ver": "1.1.50",
   "importer": "prefab",
   "imported": true,
-  "uuid": "f8924f6c-e0cf-4525-91af-4c6d268e20f9",
+  "uuid": "afbe5fa8-179c-4fce-a12b-ffe734c0c970",
   "files": [
     ".json"
   ],
   "subMetas": {},
   "userData": {
-    "syncNodeName": "EquipmentUsePop"
+    "syncNodeName": "ElvesEquipment"
   }
 }
