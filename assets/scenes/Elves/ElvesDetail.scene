@@ -3691,6 +3691,12 @@
       "__uuid__": "e71c7207-e6c6-4c87-a392-a8c48345b6cb",
       "__expectedType__": "cc.Prefab"
     },
+    "challengeButton": {
+      "__id__": 75
+    },
+    "mineButton": {
+      "__id__": 88
+    },
     "_id": "f4Gqmz52pL65h8exOHX6RG"
   },
   {

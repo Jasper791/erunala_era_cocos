@@ -1,8 +1,10 @@
-import { _decorator, Component, Node, Prefab, instantiate } from 'cc';
+import { _decorator, Component, Node, Prefab, instantiate, Button } from 'cc';
 import { DetailTabs } from '../../resources/prefab-resource/elves-detail/ElvesDetailTabs';
 import { ElvesProperty } from '../../resources/prefab-resource/elves-detail/ElvesProperty';
 import { ElvesEquipment } from '../../resources/prefab-resource/elves-detail/ElvesEquipment';
 import { ElvesMerge } from '../../resources/prefab-resource/elves-detail/ElvesMerge';
+import { SceneNavigator } from '../common/SceneNavigator';
+import { SceneNavigatorManager } from '../common/sceneNavigator/SceneNavigatorManager'; 
 const { ccclass, property } = _decorator;
 
 /** 页签下标，与 DetailTabs.tabs 的顺序一致 */
@@ -29,6 +31,12 @@ export class ElvesDetailScene extends Component {
     @property({ type: Prefab, tooltip: 'ElvesMerge.prefab' })
     elfMergePrefab: Prefab = null!;
 
+    @property({ type:Button, tooltip: '挑战按钮' })
+    challengeButton: Button | null = null;
+
+    @property({ type:Button, tooltip: '挖矿按钮' })
+    mineButton: Button | null = null;
+
     /** 面板节点（下标对应 DetailTab），首次切到才创建 */
     private _nodes: (Node | null)[] = [null, null, null];
 
@@ -47,6 +55,18 @@ export class ElvesDetailScene extends Component {
         // 必须在 DetailTabs.start() 之前挂回调，否则会错过首次选中
         if (this.detailTabs) {
             this.detailTabs.onTabChanged = (index) => this.showPanel(index);
+        }
+        
+        if(this.challengeButton){
+            this.challengeButton.node.on(Button.EventType.CLICK, () =>{
+               SceneNavigatorManager.push('Challenge');
+            }, this);
+        }
+
+        if(this.mineButton){
+            this.mineButton.node.on(Button.EventType.CLICK, () =>{
+               SceneNavigatorManager.push('Mining');
+            }, this);
         }
     }
 
