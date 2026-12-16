@@ -67,5 +67,334 @@
         "enabled": true
       }
     ]
+  },
+  "common": {
+    "scenes": [
+      {
+        "uuid": "4eb3cc0f-ff0c-49b0-bdab-86e2087f1757",
+        "url": "db://assets/scenes/Attack.scene"
+      },
+      {
+        "uuid": "93175826-0490-411f-9a89-dfe5e1f00af6",
+        "url": "db://assets/scenes/Backpack.scene"
+      },
+      {
+        "uuid": "fb69c454-1a44-4ca8-b48a-5cbc249e3b8b",
+        "url": "db://assets/scenes/BattleFormation.scene"
+      },
+      {
+        "uuid": "e73122bb-b400-4321-8e28-37f5a8b0f5c2",
+        "url": "db://assets/scenes/BlindBox.scene"
+      },
+      {
+        "uuid": "bbf4c0f2-4265-4ab0-985a-f3d872a36df2",
+        "url": "db://assets/scenes/Challenge.scene"
+      },
+      {
+        "uuid": "11bed692-fd78-4124-9836-ed13d4f9d9c4",
+        "url": "db://assets/scenes/Chat.scene"
+      },
+      {
+        "uuid": "ae3bf27e-faa7-4633-ae05-0f22e247debe",
+        "url": "db://assets/scenes/Email.scene"
+      },
+      {
+        "uuid": "595a765c-60de-47c0-819c-b256976c25c5",
+        "url": "db://assets/scenes/Fight.scene"
+      },
+      {
+        "uuid": "2f84eb58-aa93-47ca-88e1-220241fc6c6e",
+        "url": "db://assets/scenes/Friend.scene"
+      },
+      {
+        "uuid": "c31fdead-5dc5-454d-b576-9cf233909da8",
+        "url": "db://assets/scenes/Hatch.scene"
+      },
+      {
+        "uuid": "ea8ec01d-1498-456d-bcd8-975234d19fe3",
+        "url": "db://assets/scenes/Hero.scene"
+      },
+      {
+        "uuid": "bf600dfa-0ca7-4e62-abe9-3b49f383ffbd",
+        "url": "db://assets/scenes/Home.scene"
+      },
+      {
+        "uuid": "c6ea1d56-dbe4-4586-b67e-75cc83aa975a",
+        "url": "db://assets/scenes/Level.scene"
+      },
+      {
+        "uuid": "b750d81b-7135-4cf4-bbca-60fc7dc9800c",
+        "url": "db://assets/scenes/Login.scene"
+      },
+      {
+        "uuid": "ccc36cf4-0606-4836-b206-cdbb3c654dea",
+        "url": "db://assets/scenes/Loginserver.scene"
+      },
+      {
+        "uuid": "6a2a051c-3b03-430d-a265-5cf2f068fff2",
+        "url": "db://assets/scenes/Market.scene"
+      },
+      {
+        "uuid": "011ea6f5-115c-436b-be2e-6728ac426018",
+        "url": "db://assets/scenes/Merge.scene"
+      },
+      {
+        "uuid": "8495a862-b8f1-4697-8669-a763bd799d68",
+        "url": "db://assets/scenes/Mining.scene"
+      },
+      {
+        "uuid": "4ef9ac63-d232-4f58-bc08-0167eeeb301f",
+        "url": "db://assets/scenes/Openserver.scene"
+      },
+      {
+        "uuid": "db383407-b04c-4e25-90ab-5af00ffebc3f",
+        "url": "db://assets/scenes/Preload.scene"
+      },
+      {
+        "uuid": "6ff86daf-0b82-43c4-92a9-8f21c8e1114f",
+        "url": "db://assets/scenes/Ranking.scene"
+      },
+      {
+        "uuid": "07cf495d-f914-4fb2-8bf9-f29f315433ea",
+        "url": "db://assets/scenes/Setting.scene"
+      },
+      {
+        "uuid": "dc6eb55d-8c23-4031-827d-e6e5af45da59",
+        "url": "db://assets/scenes/Skill.scene"
+      },
+      {
+        "uuid": "5a98aa68-fc7d-464a-8b0d-683635a05aa1",
+        "url": "db://assets/scenes/Strong.scene"
+      },
+      {
+        "uuid": "3dcdff76-7dd0-4934-91f7-18e48b295e26",
+        "url": "db://assets/scenes/Task.scene"
+      },
+      {
+        "uuid": "3c850209-bb7c-4cc6-94f0-54adfab50e08",
+        "url": "db://assets/scenes/Team.scene"
+      },
+      {
+        "uuid": "301b0fca-d69b-4a08-905d-e47039b8b977",
+        "url": "db://assets/scenes/Wallet.scene"
+      },
+      {
+        "uuid": "09c85609-a16c-4e13-8577-abcd70bdb944",
+        "url": "db://assets/scenes/Challenge/SpriteChallenge.scene"
+      },
+      {
+        "uuid": "1a8be735-3430-4f3a-a535-90a926421e74",
+        "url": "db://assets/scenes/Challenge/SpriteChallengeRanking.scene"
+      },
+      {
+        "uuid": "734944e6-dd2b-456d-91c6-d025bc9b3868",
+        "url": "db://assets/scenes/Challenge/SpriteChallengeReward.scene"
+      },
+      {
+        "uuid": "a2bd64e8-7b9a-4c3e-9c69-d71a9b22c9f4",
+        "url": "db://assets/scenes/Elves/Elves.scene"
+      },
+      {
+        "uuid": "aee02c62-ba12-4211-8ccd-8fd81fadd2fd",
+        "url": "db://assets/scenes/Elves/ElvesDetail.scene"
+      }
+    ],
+    "startScene": "b750d81b-7135-4cf4-bbca-60fc7dc9800c"
+  },
+  "BuildTaskManager": {
+    "taskMap": {
+      "1797386791782": {
+        "type": "build",
+        "id": "1797386791782",
+        "progress": 1,
+        "state": "success",
+        "stage": "build",
+        "message": "2026-12-16 10:09:21 build success in 2 min 49 s!",
+        "detailMessage": "TypeError: Cannot read property 'constructor' of null\r    at Function._findComponents (D:\\worktools\\Cocos-Creator\\Creator\\Creator\\3.8.4\\resources\\resources\\3d\\engine\\bin\\.cache\\dev\\editor\\bundled\\inde...",
+        "options": {
+          "name": "erunala_era_cocos",
+          "server": "",
+          "platform": "web-mobile",
+          "buildPath": "project://build",
+          "debug": false,
+          "md5Cache": false,
+          "skipCompressTexture": false,
+          "sourceMaps": false,
+          "overwriteProjectSettings": {
+            "includeModules": {
+              "gfx-webgl2": "on",
+              "physics": "inherit-project-setting",
+              "physics-2d": "inherit-project-setting"
+            },
+            "macroConfig": {
+              "cleanupImageCache": "inherit-project-setting"
+            }
+          },
+          "nativeCodeBundleMode": "both",
+          "polyfills": {
+            "asyncFunctions": true
+          },
+          "experimentalEraseModules": false,
+          "startSceneAssetBundle": false,
+          "bundleConfigs": [],
+          "useBuiltinServer": false,
+          "md5CacheOptions": {
+            "excludes": [],
+            "includes": [],
+            "replaceOnly": [],
+            "handleTemplateMd5Link": true
+          },
+          "mainBundleIsRemote": false,
+          "mainBundleCompressionType": "merge_dep",
+          "useSplashScreen": true,
+          "bundleCommonChunk": false,
+          "packAutoAtlas": true,
+          "startScene": "b750d81b-7135-4cf4-bbca-60fc7dc9800c",
+          "outputName": "web-mobile",
+          "taskName": "web-mobile",
+          "scenes": [
+            {
+              "uuid": "4eb3cc0f-ff0c-49b0-bdab-86e2087f1757",
+              "url": "db://assets/scenes/Attack.scene"
+            },
+            {
+              "uuid": "93175826-0490-411f-9a89-dfe5e1f00af6",
+              "url": "db://assets/scenes/Backpack.scene"
+            },
+            {
+              "uuid": "fb69c454-1a44-4ca8-b48a-5cbc249e3b8b",
+              "url": "db://assets/scenes/BattleFormation.scene"
+            },
+            {
+              "uuid": "e73122bb-b400-4321-8e28-37f5a8b0f5c2",
+              "url": "db://assets/scenes/BlindBox.scene"
+            },
+            {
+              "uuid": "bbf4c0f2-4265-4ab0-985a-f3d872a36df2",
+              "url": "db://assets/scenes/Challenge.scene"
+            },
+            {
+              "uuid": "11bed692-fd78-4124-9836-ed13d4f9d9c4",
+              "url": "db://assets/scenes/Chat.scene"
+            },
+            {
+              "uuid": "ae3bf27e-faa7-4633-ae05-0f22e247debe",
+              "url": "db://assets/scenes/Email.scene"
+            },
+            {
+              "uuid": "595a765c-60de-47c0-819c-b256976c25c5",
+              "url": "db://assets/scenes/Fight.scene"
+            },
+            {
+              "uuid": "2f84eb58-aa93-47ca-88e1-220241fc6c6e",
+              "url": "db://assets/scenes/Friend.scene"
+            },
+            {
+              "uuid": "c31fdead-5dc5-454d-b576-9cf233909da8",
+              "url": "db://assets/scenes/Hatch.scene"
+            },
+            {
+              "uuid": "ea8ec01d-1498-456d-bcd8-975234d19fe3",
+              "url": "db://assets/scenes/Hero.scene"
+            },
+            {
+              "uuid": "bf600dfa-0ca7-4e62-abe9-3b49f383ffbd",
+              "url": "db://assets/scenes/Home.scene"
+            },
+            {
+              "uuid": "c6ea1d56-dbe4-4586-b67e-75cc83aa975a",
+              "url": "db://assets/scenes/Level.scene"
+            },
+            {
+              "uuid": "b750d81b-7135-4cf4-bbca-60fc7dc9800c",
+              "url": "db://assets/scenes/Login.scene"
+            },
+            {
+              "uuid": "ccc36cf4-0606-4836-b206-cdbb3c654dea",
+              "url": "db://assets/scenes/Loginserver.scene"
+            },
+            {
+              "uuid": "6a2a051c-3b03-430d-a265-5cf2f068fff2",
+              "url": "db://assets/scenes/Market.scene"
+            },
+            {
+              "uuid": "011ea6f5-115c-436b-be2e-6728ac426018",
+              "url": "db://assets/scenes/Merge.scene"
+            },
+            {
+              "uuid": "8495a862-b8f1-4697-8669-a763bd799d68",
+              "url": "db://assets/scenes/Mining.scene"
+            },
+            {
+              "uuid": "4ef9ac63-d232-4f58-bc08-0167eeeb301f",
+              "url": "db://assets/scenes/Openserver.scene"
+            },
+            {
+              "uuid": "db383407-b04c-4e25-90ab-5af00ffebc3f",
+              "url": "db://assets/scenes/Preload.scene"
+            },
+            {
+              "uuid": "6ff86daf-0b82-43c4-92a9-8f21c8e1114f",
+              "url": "db://assets/scenes/Ranking.scene"
+            },
+            {
+              "uuid": "07cf495d-f914-4fb2-8bf9-f29f315433ea",
+              "url": "db://assets/scenes/Setting.scene"
+            },
+            {
+              "uuid": "dc6eb55d-8c23-4031-827d-e6e5af45da59",
+              "url": "db://assets/scenes/Skill.scene"
+            },
+            {
+              "uuid": "5a98aa68-fc7d-464a-8b0d-683635a05aa1",
+              "url": "db://assets/scenes/Strong.scene"
+            },
+            {
+              "uuid": "3dcdff76-7dd0-4934-91f7-18e48b295e26",
+              "url": "db://assets/scenes/Task.scene"
+            },
+            {
+              "uuid": "3c850209-bb7c-4cc6-94f0-54adfab50e08",
+              "url": "db://assets/scenes/Team.scene"
+            },
+            {
+              "uuid": "301b0fca-d69b-4a08-905d-e47039b8b977",
+              "url": "db://assets/scenes/Wallet.scene"
+            },
+            {
+              "uuid": "09c85609-a16c-4e13-8577-abcd70bdb944",
+              "url": "db://assets/scenes/Challenge/SpriteChallenge.scene"
+            },
+            {
+              "uuid": "1a8be735-3430-4f3a-a535-90a926421e74",
+              "url": "db://assets/scenes/Challenge/SpriteChallengeRanking.scene"
+            },
+            {
+              "uuid": "734944e6-dd2b-456d-91c6-d025bc9b3868",
+              "url": "db://assets/scenes/Challenge/SpriteChallengeReward.scene"
+            },
+            {
+              "uuid": "a2bd64e8-7b9a-4c3e-9c69-d71a9b22c9f4",
+              "url": "db://assets/scenes/Elves/Elves.scene"
+            },
+            {
+              "uuid": "aee02c62-ba12-4211-8ccd-8fd81fadd2fd",
+              "url": "db://assets/scenes/Elves/ElvesDetail.scene"
+            }
+          ],
+          "wasmCompressionMode": false,
+          "packages": {},
+          "__version__": "1.3.8",
+          "__version": "1.3.8",
+          "buildMode": "normal",
+          "__builderUiTaskNavigation": "mxphndbw-hx7044ikzj:9",
+          "taskId": "1797386791782",
+          "__builderUiTaskTime": 1797386791784,
+          "logDest": "project://temp/builder/log/web-mobile2026-12-16 10-06.log"
+        },
+        "time": "2026-12-16 10:06:32",
+        "dirty": false
+      }
+    }
   }
 }
