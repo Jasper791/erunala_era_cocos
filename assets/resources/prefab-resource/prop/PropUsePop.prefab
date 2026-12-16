@@ -531,7 +531,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": 161,
+      "y": 175.2,
       "z": 0
     },
     "_lrot": {
@@ -1226,8 +1226,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 14.673000000000002,
-      "y": 25,
+      "x": 0,
+      "y": 20,
       "z": 0
     },
     "_lrot": {
@@ -1267,8 +1267,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 864,
-      "height": 72
+      "width": 600,
+      "height": 130.39999999999998
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -1279,10 +1279,10 @@
   },
   {
     "__type__": "cc.CompPrefabInfo",
-    "fileId": "75OQZjLglNfbBblkdVfILF"
+    "fileId": "77hYgKP9ZPMYeUoaBbqctH"
   },
   {
-    "__type__": "cc.Label",
+    "__type__": "cc.RichText",
     "_name": "",
     "_objFlags": 0,
     "__editorExtras__": {},
@@ -1293,61 +1293,31 @@
     "__prefab": {
       "__id__": 57
     },
-    "_customMaterial": null,
-    "_srcBlendFactor": 2,
-    "_dstBlendFactor": 4,
-    "_color": {
+    "_lineHeight": 40,
+    "_string": "这是一段物品的详细描述文案，建议最多显示两行文字，超出部分用省略号表示。这是一段物品的详细描述文案，建议最多显示两行文字，超出部分用省略号表示。",
+    "_horizontalAlign": 0,
+    "_verticalAlign": 0,
+    "_fontSize": 24,
+    "_fontColor": {
       "__type__": "cc.Color",
       "r": 89,
       "g": 103,
       "b": 125,
       "a": 255
     },
-    "_string": "这是一段物品的详细描述文案，建议最多显示两行文字，超出部分用省略号表示。这是一段物品的详细描述文案，建议最多显示两行文字，超出部分用省略号表示。",
-    "_horizontalAlign": 0,
-    "_verticalAlign": 1,
-    "_actualFontSize": 21,
-    "_fontSize": 24,
+    "_maxWidth": 600,
     "_fontFamily": "Arial",
-    "_lineHeight": 40,
-    "_overflow": 2,
-    "_enableWrapText": true,
     "_font": null,
     "_isSystemFontUsed": true,
-    "_spacingX": 0,
-    "_isItalic": false,
-    "_isBold": false,
-    "_isUnderline": false,
-    "_underlineHeight": 2,
+    "_userDefinedFont": null,
     "_cacheMode": 0,
-    "_enableOutline": false,
-    "_outlineColor": {
-      "__type__": "cc.Color",
-      "r": 0,
-      "g": 0,
-      "b": 0,
-      "a": 255
-    },
-    "_outlineWidth": 2,
-    "_enableShadow": false,
-    "_shadowColor": {
-      "__type__": "cc.Color",
-      "r": 0,
-      "g": 0,
-      "b": 0,
-      "a": 255
-    },
-    "_shadowOffset": {
-      "__type__": "cc.Vec2",
-      "x": 2,
-      "y": 2
-    },
-    "_shadowBlur": 2,
+    "_imageAtlas": null,
+    "_handleTouchEvent": true,
     "_id": ""
   },
   {
     "__type__": "cc.CompPrefabInfo",
-    "fileId": "0clZeTvfJB76m6y2d5pYe2"
+    "fileId": "23eUORZG9Nxb+Nkc93Hdo2"
   },
   {
     "__type__": "cc.PrefabInfo",
@@ -1357,7 +1327,7 @@
     "asset": {
       "__id__": 0
     },
-    "fileId": "05LeRoYQpEPrwG1EV/ThK1",
+    "fileId": "d1mvNhRZ9DGotNCe3XALyi",
     "instance": null,
     "targetOverrides": null,
     "nestedPrefabInstanceRoots": null
@@ -1396,7 +1366,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": -81,
+      "y": -105.19999999999999,
       "z": 0
     },
     "_lrot": {
@@ -2661,7 +2631,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": -191,
+      "y": -205.2,
       "z": 0
     },
     "_lrot": {
@@ -2992,11 +2962,11 @@
     "__prefab": {
       "__id__": 137
     },
-    "_alignFlags": 1,
+    "_alignFlags": 0,
     "_target": null,
     "_left": 0,
     "_right": 0,
-    "_top": 432,
+    "_top": 419.9,
     "_bottom": 0,
     "_horizontalCenter": 0,
     "_verticalCenter": 0,
@@ -3044,7 +3014,7 @@
     "_contentSize": {
       "__type__": "cc.Size",
       "width": 660,
-      "height": 562
+      "height": 590.4
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -3118,7 +3088,7 @@
     "_paddingTop": 60,
     "_paddingBottom": 50,
     "_spacingX": 0,
-    "_spacingY": 40,
+    "_spacingY": 30,
     "_verticalDirection": 1,
     "_horizontalDirection": 0,
     "_constraint": 0,
@@ -3295,7 +3265,11 @@
     },
     "fileId": "f5jF1CsvtCtL1MZ1ProjBn",
     "instance": null,
-    "targetOverrides": null,
+    "targetOverrides": [
+      {
+        "__id__": 155
+      }
+    ],
     "nestedPrefabInstanceRoots": [
       {
         "__id__": 92
@@ -3303,6 +3277,28 @@
       {
         "__id__": 20
       }
+    ]
+  },
+  {
+    "__type__": "cc.TargetOverrideInfo",
+    "source": {
+      "__id__": 152
+    },
+    "sourceInfo": null,
+    "propertyPath": [
+      "numberInput"
+    ],
+    "target": {
+      "__id__": 92
+    },
+    "targetInfo": {
+      "__id__": 156
+    }
+  },
+  {
+    "__type__": "cc.TargetInfo",
+    "localID": [
+      "b6hdCZbshMwapTbY9jT8tY"
     ]
   }
 ]

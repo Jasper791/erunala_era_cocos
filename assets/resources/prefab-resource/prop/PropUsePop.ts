@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Label, SpriteFrame, EventTouch } from 'cc';
+import { _decorator, Component, Node, Label, SpriteFrame, EventTouch, RichText } from 'cc';
 import { PropItem, PropItemData } from './PropItem';
 import { NumberInput } from '../number-input/NumberInput';
 const { ccclass, property } = _decorator;
@@ -29,8 +29,8 @@ export class PropUsePop extends Component {
     @property({ type: Label, tooltip: '拥有数量 (content/EquipmentName/Num)，显示为"拥有: xxx"' })
     numLabel: Label = null!;
 
-    @property({ type: Label, tooltip: '道具描述 (content/Desc)，建议 Overflow=Clamp 并限制两行高度' })
-    descLabel: Label = null!;
+    @property({ type: RichText, tooltip: '道具描述 (content/Desc)，建议 Overflow=Clamp 并限制两行高度' })
+    descLabel: RichText = null!;
 
     @property({ type: NumberInput, tooltip: '使用数量输入组件 (NumberInput 预制体根节点上的 NumberInput 组件)' })
     numberInput: NumberInput = null!;
