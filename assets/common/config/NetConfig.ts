@@ -14,7 +14,7 @@
 export type EnvMode = 'dev' | 'pre' | 'prod'
 
 /** 当前运行环境：dev / pre / prod */
-export const envMode: EnvMode = 'dev'
+export const envMode: EnvMode = 'pre'
 
 /**
  * WebSocket 连接地址（按环境区分）

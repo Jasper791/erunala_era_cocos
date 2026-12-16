@@ -1,10 +1,14 @@
-import { _decorator, Component, Prefab, ScrollView, Layout, instantiate, Button } from 'cc';
+import { _decorator, Component, Node, Prefab, ScrollView, Layout, instantiate, Button } from 'cc';
 import { MarketItem } from '../../resources/prefab-resource/market/market-item/MarketItem';
-import { createMockMarketData } from '../../resources/prefab-resource/market/market-item/MarketData';
 import type { MarketData } from '../../resources/prefab-resource/market/market-item/MarketData';
 import { SceneNavigatorManager } from '../common/sceneNavigator/SceneNavigatorManager';
 import { BuyPop } from '../../resources/prefab-resource/market/buy/BuyPop';
+import { PreLoadingManager } from '../../resources/prefab-resource/pre-loading/PreLoadingManager';
+import MarketServiceNet from '../../serviceNet/MarketServiceNet';
+import LogUtils from '../../common/util/LogUtils';
 const { ccclass, property } = _decorator;
+
+type TabKey = 'nft' | 'shop';
 
 @ccclass('Market')
 export class Market extends Component {
@@ -20,6 +24,11 @@ export class Market extends Component {
     @property({ type: BuyPop, tooltip: '购买弹窗（BuyPop 节点）' })
     buyPop: BuyPop = null!;
 
+    @property({ type: Node, tooltip: '空状态提示' })
+    emptyTip: Node = null!;
+
+    private _currentTab: TabKey = 'nft';
+    private _loaded = false;   // 首次请求是否已结束
     private _goods: MarketData[] = [];
     private _items: MarketItem[] = [];
 
@@ -38,11 +47,90 @@ export class Market extends Component {
         });
     }
 
-    start() {
-        // 外部没有调用过 setGoods 时，显示测试数据
-        if (this._goods.length === 0) {
-            this.setGoods(createMockMarketData());
+    protected async start() {
+        await this.loadData();
+    }
+
+    /** 请求商品数据，完成后刷新列表 */
+    private async loadData() {
+        const loading = PreLoadingManager.instance;
+        try {
+            MarketServiceNet.registerHandlers();
+            await loading.show('加载中...');
+            loading.setProgress(0.3);
+            MarketServiceNet.queryGoodsAll();
+            loading.setProgress(0.6);
+            MarketServiceNet.queryShopGoodsAll();
+            loading.setProgress(0.9);
+            await this.waitDataReady(1500);
+            loading.setProgress(1);
+            await new Promise(res => setTimeout(res, 300));
+        } finally {
+            // 中途离开场景或出错，也要关掉 loading
+            await loading.hide();
         }
+        if (!this.isValid) return;
+        this._loaded = true;
+        this.renderCurrentTab();
+    }
+
+    private waitDataReady(maxMs = 1500): Promise<void> {
+        return new Promise(res => {
+            const begin = Date.now();
+            const check = () => {
+                if (MarketServiceNet.goodsList.length > 0 || MarketServiceNet.shopList.length > 0) {
+                    res();
+                } else if (Date.now() - begin > maxMs) {
+                    LogUtils.warn('[Market] 服务端返回超时，用空数据继续');
+                    res();
+                } else {
+                    setTimeout(check, 150);
+                }
+            };
+            check();
+        });
+    }
+
+    public switchTab(tab: TabKey) {
+        if (this._currentTab === tab) return;
+        this._currentTab = tab;
+        if (this._loaded) this.renderCurrentTab();
+    }
+
+    private renderCurrentTab() {
+        const list = this.buildList();
+        if (!list.length) {
+            LogUtils.warn('[Market] 当前分类无数据，goods=', MarketServiceNet.goodsList.length, ' shop=', MarketServiceNet.shopList.length);
+        }
+        if (this.emptyTip) this.emptyTip.active = list.length === 0;
+        this.setGoods(list);
+    }
+
+    /** 服务端数据 -> MarketData */
+    private buildList(): MarketData[] {
+        console.log(MarketServiceNet.shopList);
+        // TODO: 按 MarketData.ts 的实际字段名调整下面的映射
+        if (this._currentTab === 'nft') {
+            return MarketServiceNet.goodsList.map((g: any) => ({
+                source: 'goods',
+                id: g.goods_id ?? g.goodsId ?? g.id,
+                name: g.tokenTypeName,
+                price: g.amount,
+                tokenSymbol: g.token_symbol ?? g.tokenSymbol,
+                tokenId: g.token_id ?? g.tokenId,
+                tokenType: g.token_type_id ?? g.tokenTypeId,
+                tradeSymbol: g.tradeSymbol,
+                tradeTypeId: g.trade_type_id ?? g.tradeTypeId,
+            }) as unknown as MarketData);
+        }
+        return MarketServiceNet.shopList.map((s: any) => ({
+            source: 'shop',
+            id: s.item_id ?? s.itemId ?? s.id,
+            name: s.name,
+            price: s.price_erg ?? s.priceErg,
+            priceEra: s.price_era ?? s.priceEra,
+            itemType: s.item_type ?? s.itemType,
+        }) as unknown as MarketData);
     }
 
     /** 设置商品列表并刷新，滚动回顶部 */
