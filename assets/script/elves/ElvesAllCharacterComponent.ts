@@ -7,7 +7,7 @@ import { ElvesCreateData } from "../../common/game/elves/ElvesCreateData";
 import { getLevelFromRare } from "../../common/game/character/CharacterMateState";
 import { ElvesDetailCharacterComponent } from './ElvesDetailCharacterComponent';
 import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
-import { ElveItem, ElveData, ElveLevel, ElveAttr } from '../../resources/prefab-resource/elves-item/ElveItem';
+import { ElveItem, ElveData, ElveLevel, ElveAttr } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
 
 const { ccclass, property } = _decorator;
 

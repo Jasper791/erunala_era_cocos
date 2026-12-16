@@ -1,8 +1,8 @@
 import { _decorator, Component, Node, Prefab, instantiate, Button } from 'cc';
-import { DetailTabs } from '../../resources/prefab-resource/elves-detail/ElvesDetailTabs';
-import { ElvesProperty } from '../../resources/prefab-resource/elves-detail/ElvesProperty';
-import { ElvesEquipment } from '../../resources/prefab-resource/elves-detail/ElvesEquipment';
-import { ElvesMerge } from '../../resources/prefab-resource/elves-detail/ElvesMerge';
+import { DetailTabs } from '../../resources/prefab-resource/elves/elves-detail/ElvesDetailTabs';
+import { ElvesProperty } from '../../resources/prefab-resource/elves/elves-detail/ElvesProperty';
+import { ElvesEquipment } from '../../resources/prefab-resource/elves/elves-detail/ElvesEquipment';
+import { ElvesMerge } from '../../resources/prefab-resource/elves/elves-detail/ElvesMerge';
 import { SceneNavigator } from '../common/SceneNavigator';
 import { SceneNavigatorManager } from '../common/sceneNavigator/SceneNavigatorManager'; 
 const { ccclass, property } = _decorator;
@@ -56,7 +56,7 @@ export class ElvesDetailScene extends Component {
         if (this.detailTabs) {
             this.detailTabs.onTabChanged = (index) => this.showPanel(index);
         }
-        
+
         if(this.challengeButton){
             this.challengeButton.node.on(Button.EventType.CLICK, () =>{
                SceneNavigatorManager.push('Challenge');

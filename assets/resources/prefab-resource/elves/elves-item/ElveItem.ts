@@ -1,4 +1,5 @@
-import { _decorator, Component, Node, Sprite, SpriteFrame, Label, Button, UIOpacity, Color, UITransform } from 'cc';
+import { _decorator, Node, Sprite, SpriteFrame, Label, Button, UIOpacity, Color, UITransform } from 'cc';
+import { BaseListItem, ItemClickHandler } from '../../popup-summary/list-pupop/BaseListItem';
 const { ccclass, property } = _decorator;
 
 // 用法
@@ -72,7 +73,7 @@ export class ElveAttrStyle {
  * 节点结构: ElveItem(Button) -> bg / pet-icon / start / name / xiyou-icon / shuxing-icon / num / tag(text)
  */
 @ccclass('ElveItem')
-export class ElveItem extends Component {
+export class ElveItem extends BaseListItem<ElveData> {
 
     @property({ type: Sprite, tooltip: '背景图 bg' })
     bg: Sprite | null = null;
@@ -81,7 +82,7 @@ export class ElveItem extends Component {
     petIcon: Sprite | null = null;
 
     @property({ type: Sprite, tooltip: '星星 start' })
-    start: Sprite | null = null;
+    stars: Sprite | null = null;
 
     @property({ type: Label, tooltip: '名字 name' })
     nameLabel: Label | null = null;
@@ -104,22 +105,10 @@ export class ElveItem extends Component {
     @property({ type: [ElveAttrStyle], tooltip: '属性映射表' })
     attrStyles: ElveAttrStyle[] = [];
 
-    private _data: ElveData | null = null;
     private _clickCallback: ((data: ElveData) => void) | null = null;
-    private _levelMap: Map<string, ElveLevelStyle> = new Map();
-    private _attrMap: Map<string, ElveAttrStyle> = new Map();
-
-    get data() {
-        return this._data;
-    }
+    private _disabled = false;
 
     onLoad() {
-        this._levelMap.clear();
-        for (const s of this.levelStyles) this._levelMap.set(s.level, s);
-
-        this._attrMap.clear();
-        for (const s of this.attrStyles) this._attrMap.set(s.attr, s);
-
         this.node.on(Button.EventType.CLICK, this.onClickItem, this);
     }
 
@@ -127,17 +116,32 @@ export class ElveItem extends Component {
         this.node?.off(Button.EventType.CLICK, this.onClickItem, this);
     }
 
-    /** 外部调用：设置精灵数据并刷新显示 */
-    init(data: ElveData, onClick?: (data: ElveData) => void) {
-        this._data = data;
-        this._clickCallback = onClick ?? null;
-        this.refresh();
+    /** 原有用法：init(data, onClick?) */
+    init(data: ElveData, onClick?: (data: ElveData) => void): void;
+    /** 列表用法：init(data, index, onClick?) */
+    init(data: ElveData, index: number, onClick?: ItemClickHandler<ElveData>): void;
+    init(
+        data: ElveData,
+        indexOrClick?: number | ((data: ElveData) => void),
+        onClick?: ItemClickHandler<ElveData>,
+    ) {
+        if (typeof indexOrClick === 'number') {
+            this._clickCallback = null;
+            super.init(data, indexOrClick, onClick);
+        } else {
+            this._clickCallback = indexOrClick ?? null;
+            super.init(data, -1);
+        }
     }
 
-    /** 刷新界面 */
-    refresh() {
-        if (!this._data) return;
-        const data = this._data;
+    /** 替换数据并刷新显示，保留已设置的点击回调 */
+    setData(data: ElveData) {
+        this.updateContent(data);
+    }
+
+    /** 渲染界面（init / refresh / setData 都会走到这里） */
+    updateContent(data: ElveData) {
+        if (!data) return;
 
         // 文本 / 头像
         if (this.nameLabel) this.nameLabel.string = data.name;
@@ -145,21 +149,18 @@ export class ElveItem extends Component {
         if (this.petIcon && data.icon) this.petIcon.spriteFrame = data.icon;
 
         // 等级：背景 / 星星 / 稀有度图标
-        if (this._levelMap.size > 0) {
-            const levelStyle = this._levelMap.get(data.level);
-            if (levelStyle) {
-                if (this.bg) this.bg.spriteFrame = levelStyle.bgFrame;
-                if (this.start) this.start.spriteFrame = levelStyle.starFrame;
-                if (this.xiyouIcon) this.xiyouIcon.spriteFrame = levelStyle.rarityFrame;
-            }
+        // 直接查数组，节点还没执行 onLoad 时调用 init 也能生效
+        const levelStyle = this.levelStyles.find(s => s.level === data.level);
+        if (levelStyle) {
+            if (this.bg) this.bg.spriteFrame = levelStyle.bgFrame;
+            if (this.stars) this.stars.spriteFrame = levelStyle.starFrame;
+            if (this.xiyouIcon) this.xiyouIcon.spriteFrame = levelStyle.rarityFrame;
         }
 
         // 属性图标
-        if (this._attrMap.size > 0) {
-            const attrStyle = this._attrMap.get(data.attr);
-            if (attrStyle && this.shuxingIcon) {
-                this.shuxingIcon.spriteFrame = attrStyle.iconFrame;
-            }
+        const attrStyle = this.attrStyles.find(s => s.attr === data.attr);
+        if (attrStyle && this.shuxingIcon) {
+            this.shuxingIcon.spriteFrame = attrStyle.iconFrame;
         }
 
         // 出战标签
@@ -174,8 +175,8 @@ export class ElveItem extends Component {
 
     /** 灰化/禁用（不可点击 + 透明度降低） */
     setDisabled(disabled: boolean) {
-        let op = this.node.getComponent(UIOpacity)
-        if (!op) op = this.node.addComponent(UIOpacity)
+        this._disabled = disabled
+        const op = this.getOpacity()
         op.opacity = disabled ? 120 : 255
         const btn = this.node.getComponent(Button)
         if (btn) btn.interactable = !disabled
@@ -183,8 +184,7 @@ export class ElveItem extends Component {
 
     /** 选中高亮 */
     setSelected(selected: boolean) {
-        let op = this.node.getComponent(UIOpacity)
-        if (!op) op = this.node.addComponent(UIOpacity)
+        const op = this.getOpacity()
         op.opacity = selected ? 255 : (this._disabled ? 120 : 200)
         const sprite = this.bg
         if (sprite) {
@@ -194,11 +194,8 @@ export class ElveItem extends Component {
         }
     }
 
-    private _disabled: boolean = false
-
     /** 显示/隐藏状态标签（如 ⛏️挖矿 🏪商店 ⚔️战斗） */
     setStatusLabel(text: string | null) {
-        this._disabled = !!text
         let labelNode = this.node.getChildByName('StatusLabel')
         if (text) {
             if (!labelNode) {
@@ -220,6 +217,7 @@ export class ElveItem extends Component {
                 labelNode.addChild(lbl)
                 this.node.addChild(labelNode)
             } else {
+                labelNode.active = true
                 const lbl = labelNode.getComponentInChildren(Label)
                 if (lbl) lbl.string = text
             }
@@ -230,9 +228,13 @@ export class ElveItem extends Component {
         }
     }
 
+    private getOpacity(): UIOpacity {
+        return this.node.getComponent(UIOpacity) ?? this.node.addComponent(UIOpacity)
+    }
+
     private onClickItem() {
-        if (this._data && this._clickCallback) {
-            this._clickCallback(this._data);
-        }
+        if (!this._data) return;
+        this._clickCallback?.(this._data);   // 旧回调
+        this.emitClick();                    // 列表传入的回调
     }
 }

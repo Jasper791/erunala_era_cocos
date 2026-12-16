@@ -1,4 +1,5 @@
-import { _decorator, Component, Label, Node, Sprite, SpriteFrame, EventTouch } from 'cc';
+import { _decorator, Label, Node, Sprite, SpriteFrame } from 'cc';
+import { BaseListItem } from '../popup-summary/list-pupop/BaseListItem';
 const { ccclass, property } = _decorator;
 
 export interface PropItemData {
@@ -10,7 +11,7 @@ export interface PropItemData {
 
 /** 背包中的道具格子（风格与 EquipmentItem 保持一致） */
 @ccclass('PropItem')
-export class PropItem extends Component {
+export class PropItem extends BaseListItem<PropItemData> {
     @property({ type: Sprite, tooltip: '背景 (bg)' })
     bg: Sprite = null!;
 
@@ -26,10 +27,8 @@ export class PropItem extends Component {
     })
     qualityBgFrames: SpriteFrame[] = [];
 
-    private _data: PropItemData | null = null;
-    private _onClick: ((item: PropItem) => void) | null = null;
-
-    get data() { return this._data; }
+    // 不能叫 _onClick：会和基类的私有字段重名
+    private _itemClick: ((item: PropItem) => void) | null = null;
 
     onLoad() {
         this.node.on(Node.EventType.TOUCH_END, this.onTouchEnd, this);
@@ -39,8 +38,14 @@ export class PropItem extends Component {
         this.node?.off(Node.EventType.TOUCH_END, this.onTouchEnd, this);
     }
 
+    /** 原有用法，保持不变 */
     setData(data: PropItemData) {
-        this._data = data;
+        this.updateContent(data);
+    }
+
+    /** 渲染界面（init / refresh / setData 都会走到这里） */
+    updateContent(data: PropItemData) {
+        if (!data) return;
         if (data.icon !== undefined && this.icon) {
             this.icon.spriteFrame = data.icon;
         }
@@ -62,11 +67,13 @@ export class PropItem extends Component {
         this.countLabel.string = count > 999 ? '999+' : `${count}`;
     }
 
+    /** 原有用法，保持不变 */
     setClickCallback(cb: (item: PropItem) => void) {
-        this._onClick = cb;
+        this._itemClick = cb;
     }
 
-    private onTouchEnd(_event: EventTouch) {
-        this._onClick?.(this);
+    private onTouchEnd() {
+        this._itemClick?.(this);   // 旧回调
+        this.emitClick();          // init() 传入的回调
     }
 }

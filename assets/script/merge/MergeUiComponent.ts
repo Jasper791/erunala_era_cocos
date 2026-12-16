@@ -1,5 +1,5 @@
 ﻿import { _decorator, Component, Node, Prefab, Layout, Button, Label, NodeEventType, find, UITransform, Color, UIOpacity, Sprite, Widget, director, Size, SpriteFrame, instantiate } from 'cc';
-import { ElveItem, ElveLevel, ElveAttr, ElveData } from "../../resources/prefab-resource/elves-item/ElveItem";
+import { ElveItem, ElveLevel, ElveAttr, ElveData } from "../../resources/prefab-resource/elves/elves-item/ElveItem";
 import { PreLoadingManager } from "../../resources/prefab-resource/pre-loading/PreLoadingManager";
 import { util } from '../../common/util/Util';
 import { getConfig } from '../../common/Config';

@@ -1,6 +1,6 @@
 import { _decorator, Component, Node, Label, Prefab, instantiate, Button } from 'cc';
-import { ListPopupManager } from '../popup-summary/list-pupop/ListPopupManager'; // TODO: 按实际路径修改
-import { EquipmentItem, EquipmentData } from '../equipment/EquipmentItem';
+import { ListPopupManager } from '../../popup-summary/list-pupop/ListPopupManager'; // TODO: 按实际路径修改
+import { EquipmentItem, EquipmentData } from '../../equipment/EquipmentItem';
 const { ccclass, property } = _decorator;
 
 interface ElfInfo {
