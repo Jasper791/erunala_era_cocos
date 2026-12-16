@@ -62,7 +62,7 @@ export class MapComponent extends Component {
 
     // 打开商店场景
     public async OpenMarketMap() {
-       SceneNavigator.push('Mining')
+       SceneNavigator.push('Market')
     }
 
     // 打开盲盒
