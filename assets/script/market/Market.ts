@@ -3,6 +3,7 @@ import { MarketItem } from '../../resources/prefab-resource/market/market-item/M
 import { createMockMarketData } from '../../resources/prefab-resource/market/market-item/MarketData';
 import type { MarketData } from '../../resources/prefab-resource/market/market-item/MarketData';
 import { SceneNavigatorManager } from '../common/sceneNavigator/SceneNavigatorManager';
+import { BuyPop } from '../../resources/prefab-resource/market/buy/BuyPop';
 const { ccclass, property } = _decorator;
 
 @ccclass('Market')
@@ -16,6 +17,9 @@ export class Market extends Component {
     @property({ type: Prefab, tooltip: '商品 item 预制体（根节点挂 MarketItem）' })
     itemPrefab: Prefab = null!;
 
+    @property({ type: BuyPop, tooltip: '购买弹窗（BuyPop 节点）' })
+    buyPop: BuyPop = null!;
+
     private _goods: MarketData[] = [];
     private _items: MarketItem[] = [];
 
@@ -23,11 +27,12 @@ export class Market extends Component {
      * 购买处理，由外部赋值（扣货币、请求服务器等）。
      * 返回 true 表示购买成功。
      */
-    buyHandler: ((goods: MarketData) => boolean | Promise<boolean>) | null = null;
+    buyHandler: ((goods: MarketData, count: number) => boolean | Promise<boolean>) | null = null;
 
     private _buying = false;   // 防止连点重复购买
 
     onLoad() {
+        if (this.buyPop) this.buyPop.node.active = false;
         this.backBtn?.node.on(Button.EventType.CLICK, () => {
            SceneNavigatorManager.back();
         });
@@ -91,25 +96,42 @@ export class Market extends Component {
         });
     }
 
-    private async onItemClick(item: MarketItem) {
+    private onItemClick(item: MarketItem) {
         if (this._buying) return;
         const goods = this._goods.find((g) => g.id === item.data?.id);
-        if (!goods) return;
+        if (!goods || this.isSoldOut(goods)) return;
+
+        if (!this.buyPop) {
+            console.warn('[Market] 请在属性检查器中绑定 buyPop');
+            return;
+        }
+        this.buyPop.show(goods, (count) => this.purchase(goods, count));
+    }
+
+    private isSoldOut(goods: MarketData): boolean {
+        return !!goods.soldOut || (goods.limit !== undefined && (goods.bought ?? 0) >= goods.limit);
+    }
+
+    private async purchase(goods: MarketData, count: number): Promise<boolean> {
+        if (this._buying || this.isSoldOut(goods)) return false;
+        if (goods.limit !== undefined && count > goods.limit - (goods.bought ?? 0)) return false;
 
         this._buying = true;
         try {
             // 未设置 buyHandler 时默认购买成功，方便调试
-            const ok = this.buyHandler ? await this.buyHandler(goods) : true;
-            if (!ok || !this.isValid) return;
+            const ok = this.buyHandler ? await this.buyHandler(goods, count) : true;
+            if (!ok || !this.isValid) return false;
 
-            goods.bought = (goods.bought ?? 0) + 1;
-            // 等待期间列表可能已更换，按 id 重新找对应的 item
+            goods.bought = (goods.bought ?? 0) + count;
+            // 等待期间列表可能已更换，重新找对应的 item
             const index = this._goods.indexOf(goods);
             if (index >= 0 && this._items[index]) {
                 this.renderItem(this._items[index], goods);
             }
+            return true;
         } catch (err) {
             console.warn(`[Market] 购买失败: ${goods.id}`, err);
+            return false;
         } finally {
             this._buying = false;
         }
