@@ -32,10 +32,13 @@
       },
       {
         "__id__": 38
+      },
+      {
+        "__id__": 40
       }
     ],
     "_prefab": {
-      "__id__": 40
+      "__id__": 42
     },
     "_lpos": {
       "__type__": "cc.Vec3",
@@ -153,7 +156,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": -61.115999999999985,
-      "y": -334.0759999999999,
+      "y": -14.076000000000068,
       "z": 0
     },
     "_lrot": {
@@ -356,8 +359,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 1080,
-      "height": 1919.9999999999998
+      "width": 720,
+      "height": 1280
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -588,7 +591,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 960,
+      "width": 600,
       "height": 320
     },
     "_anchorPoint": {
@@ -662,8 +665,8 @@
     "_paddingRight": 0,
     "_paddingTop": 0,
     "_paddingBottom": 0,
-    "_spacingX": 60,
-    "_spacingY": 60,
+    "_spacingX": 20,
+    "_spacingY": 20,
     "_verticalDirection": 1,
     "_horizontalDirection": 0,
     "_constraint": 0,
@@ -703,7 +706,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 1080,
+      "width": 720,
       "height": 640
     },
     "_anchorPoint": {
@@ -825,8 +828,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 1080,
-      "height": 1919.9999999999998
+      "width": 720,
+      "height": 1280
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -874,6 +877,40 @@
   {
     "__type__": "cc.CompPrefabInfo",
     "fileId": "a18ES0dLNNXrkm3IeQNRUD"
+  },
+  {
+    "__type__": "a13593fqLNNh6bEo0aGgCp/",
+    "_name": "",
+    "_objFlags": 0,
+    "__editorExtras__": {},
+    "node": {
+      "__id__": 1
+    },
+    "_enabled": true,
+    "__prefab": {
+      "__id__": 41
+    },
+    "mask": {
+      "__id__": 2
+    },
+    "listWrap": {
+      "__id__": 21
+    },
+    "propItemPrefab": {
+      "__uuid__": "b7cf110a-8e02-4d0d-9f16-bfe061303349",
+      "__expectedType__": "cc.Prefab"
+    },
+    "spiritItemPrefab": {
+      "__uuid__": "5471013a-14d1-4fa1-8f2b-6932dd70e4b8",
+      "__expectedType__": "cc.Prefab"
+    },
+    "gap": 20,
+    "minScale": 0.4,
+    "_id": ""
+  },
+  {
+    "__type__": "cc.CompPrefabInfo",
+    "fileId": "6dOXEa1sRG1ZPU8iexwunT"
   },
   {
     "__type__": "cc.PrefabInfo",

@@ -1,4 +1,4 @@
-import { _decorator, Label, Node, Sprite, SpriteFrame } from 'cc';
+import { _decorator, Label, Node, Sprite, SpriteFrame, UITransform } from 'cc';
 import { BaseListItem } from '../popup-summary/list-pupop/BaseListItem';
 const { ccclass, property } = _decorator;
 
@@ -7,6 +7,7 @@ export interface PropItemData {
     icon?: SpriteFrame | null;   // 道具图标
     quality?: number;            // 品质（从 1 开始，决定背景图）
     count?: number;              // 数量
+    countText?: string;          // 直接指定数量文字（如代币小数金额），优先于 count
 }
 
 /** 背包中的道具格子（风格与 EquipmentItem 保持一致） */
@@ -50,7 +51,8 @@ export class PropItem extends BaseListItem<PropItemData> {
             this.icon.spriteFrame = data.icon;
         }
         this.setQuality(data.quality ?? 1);
-        this.setCount(data.count ?? 0);
+        if (data.countText) this.setCountText(data.countText);
+        else this.setCount(data.count ?? 0);
     }
 
     setQuality(quality: number) {
@@ -65,6 +67,16 @@ export class PropItem extends BaseListItem<PropItemData> {
         if (!this.countLabel) return;
         this.countLabel.node.active = count > 1;
         this.countLabel.string = count > 999 ? '999+' : `${count}`;
+    }
+
+    /** 原样显示数量文字，过长时自动缩小字号，不超出格子 */
+    setCountText(text: string) {
+        if (!this.countLabel) return;
+        this.countLabel.node.active = true;
+        this.countLabel.horizontalAlign = Label.HorizontalAlign.RIGHT;
+        this.countLabel.overflow = Label.Overflow.SHRINK;
+        this.countLabel.node.getComponent(UITransform)?.setContentSize(96, 36);
+        this.countLabel.string = text;
     }
 
     /** 原有用法，保持不变 */

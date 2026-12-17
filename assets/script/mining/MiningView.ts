@@ -26,6 +26,7 @@ import { getConfig } from '../../common/Config';
 import { util } from '../../common/util/Util';
 import { ImageLoader } from '../../common/util/resource/ImageLoader';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
+import { GainPop, GainType } from '../../resources/prefab-resource/gain-pop/GainPop';
 
 
 const { ccclass, property } = _decorator;
@@ -44,6 +45,9 @@ const MAX_STAKE_COUNT = 1;
 const PENDING_INTERVAL = 15;
 /** HarvestContentTip.rewardIcons 里 ERA 图标的 key */
 const ERA_ICON_KEY = 'A';
+/** 领取成功弹窗与 ERA 图标 (resources 下的路径) */
+const GAIN_POP_PATH = 'prefab-resource/gain-pop/gain-pop';
+const ERA_ICON_PATH = 'ui-resource/wallet/icon-ERA/spriteFrame';
 
 /** 显示用: 小数最多保留 6 位 (直接截断, 不进位) */
 function shortAmount(amount: string): string {
@@ -110,6 +114,7 @@ export class MiningView extends Component {
     private _busy = false;          // 防止重复点击请求
     private _popupOpen = false;     // 弹窗打开中
     private _filterTabs: FilterTabs = null!;
+    private _gainPop: GainPop | null = null;       // 恭喜获得弹窗, 首次领取成功时创建, 之后复用
 
     onLoad() {
         this.oneKeyBtn.node.on(Button.EventType.CLICK, this.onHarvestAll, this);
@@ -474,7 +479,7 @@ export class MiningView extends Component {
         const ok = await this.showHarvestPopup(pet.name, [], '单只精灵的收益以实际到账为准，收获后该精灵继续挖矿');
         if (!ok || !this.alive) return;
 
-        await this.runTx(() => MiningContract.claim(pet.id, this.toastRoot));
+        await this.runTx(() => MiningContract.claim(pet.id, this.toastRoot), undefined, o => this.showClaimResult(o));
     }
 
     /** 一键收获: 调用合约 claimAll, 领取该钱包在矿池内全部 NFT 的收益 */
@@ -509,11 +514,15 @@ export class MiningView extends Component {
         );
         if (!ok || !this.alive) return;
 
-        await this.runTx(() => MiningContract.claimAll(this.toastRoot));
+        await this.runTx(() => MiningContract.claimAll(this.toastRoot), undefined, o => this.showClaimResult(o));
     }
 
     /** 执行一笔链上操作: 锁按钮 -> 钱包签名 -> 核验 -> 提示 -> 刷新 10-4 / 10-5 / 10-7 */
-    private async runTx(send: () => Promise<MiningTxOutcome>, onSuccess?: () => void) {
+    private async runTx(
+        send: () => Promise<MiningTxOutcome>,
+        onSuccess?: () => void,
+        showResult: (outcome: MiningTxOutcome) => void = o => this.toast(this.outcomeText(o)),
+    ) {
         if (this._busy) return;
         this._busy = true;
         try {
@@ -528,7 +537,7 @@ export class MiningView extends Component {
                 return result;
             }, '处理中');
             if (!this.alive) return;
-            this.toast(this.outcomeText(outcome));
+            showResult(outcome);
             if (outcome.status === 'cancelled') return;
             if (outcome.status === 'success' && onSuccess) onSuccess();
             else this.refreshList();
@@ -538,9 +547,51 @@ export class MiningView extends Component {
     }
 
     private outcomeText(o: MiningTxOutcome): string {
-        if (o.status !== 'success' || !o.claimedRaw) return o.message;
+        const amount = this.claimedAmount(o);
+        return amount === null ? o.message : `${o.message}，到账 ${amount} ${this._pending!.symbol}`;
+    }
+
+    /** 本次到账的显示金额; 未成功 / 没有领取事件 / 精度未知返回 null */
+    private claimedAmount(o: MiningTxOutcome): string | null {
+        if (o.status !== 'success' || !o.claimedRaw) return null;
         const amount = formatTokenAmount(o.claimedRaw, this._pending?.decimals);
-        return amount === '—' ? o.message : `${o.message}，到账 ${shortAmount(amount)} ${this._pending!.symbol}`;
+        return amount === '—' ? null : shortAmount(amount);
+    }
+
+    /** 领取结果: 成功且金额明确时弹「恭喜获得」, 其余情况用文字提示 */
+    private async showClaimResult(o: MiningTxOutcome) {
+        const amount = this.claimedAmount(o);
+        if (amount !== null && amount !== '0') {
+            try {
+                const [pop, icon] = await Promise.all([this.getGainPop(), ImageLoader.load(ERA_ICON_PATH)]);
+                if (!this.alive) return;
+                // 图标没加载到时不弹, 避免显示预制体里的默认道具图
+                if (pop && icon) {
+                    pop.node.setSiblingIndex(pop.node.parent!.children.length - 1);   // 置顶
+                    pop.open([{ type: GainType.PROP, data: { id: this._pending!.symbol, icon, countText: amount } }]);
+                    return;
+                }
+            } catch (e) {
+                console.error('[MiningView] 打开恭喜获得弹窗失败:', e);
+            }
+        }
+        this.toast(this.outcomeText(o));
+    }
+
+    private async getGainPop(): Promise<GainPop | null> {
+        if (this._gainPop && isValid(this._gainPop.node)) return this._gainPop;
+        const prefab = await util.resource.loadResource<Prefab>(GAIN_POP_PATH, Prefab);
+        if (!prefab || !this.alive) return null;
+        const node = instantiate(prefab);
+        const pop = node.getComponent(GainPop);
+        if (!pop) {
+            console.error('[MiningView] gain-pop 预制体根节点缺少 GainPop 组件');
+            node.destroy();
+            return null;
+        }
+        node.active = false;
+        this.toastRoot.addChild(node);
+        return this._gainPop = pop;
     }
 
     // ================= 弹窗 (DialogManager) =================
