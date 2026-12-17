@@ -1,8 +1,8 @@
 import {
-    _decorator, Component, Node, Prefab, instantiate, ScrollView, Button, Layout, Label, SpriteFrame,
-    assetManager, ImageAsset, find, isValid,
+    _decorator, Component, Node, Prefab, instantiate, ScrollView, Button, Layout, Label, find, isValid,
 } from 'cc';
-import { MiningItem, MiningPet } from './components/MiningItem';
+import { MiningItem, petImageSources } from './components/MiningItem';
+import type { MiningPet } from './components/MiningItem';
 
 import { FilterTabs } from '../../resources/prefab-resource/filter-tabs/FilterTabs';
 // TODO: 按你项目里 Tabs.ts 实际存放的位置修改路径
@@ -24,6 +24,7 @@ import type { MiningTxOutcome } from './MiningContract';
 import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
 import { getConfig } from '../../common/Config';
 import { util } from '../../common/util/Util';
+import { ImageLoader } from '../../common/util/resource/ImageLoader';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 
 
@@ -43,12 +44,6 @@ const MAX_STAKE_COUNT = 1;
 const PENDING_INTERVAL = 15;
 /** HarvestContentTip.rewardIcons 里 ERA 图标的 key */
 const ERA_ICON_KEY = 'A';
-
-/** 宠物名字: 兼容 name / title 字段 */
-function petName(pet: MiningPet): string {
-    const p = pet as any;
-    return p.name ?? p.title ?? '精灵';
-}
 
 /** 显示用: 小数最多保留 6 位 (直接截断, 不进位) */
 function shortAmount(amount: string): string {
@@ -109,7 +104,7 @@ export class MiningView extends Component {
     private _bagPets: MiningPet[] = [];             // 10-4 背包 (含挖矿中的, 不可选)
     private _pending: MiningPendingReward | null = null;   // 最近一次成功的待领取
     private _pendingLoading = false;
-    private _selectedIds = new Set<number | string>();
+    private _selectedIds = new Set<string>();
     private _items: { node: Node; refreshTime?(): void }[] = [];
     private _timer = 0;
     private _busy = false;          // 防止重复点击请求
@@ -212,7 +207,12 @@ export class MiningView extends Component {
         if (!this.alive) return;
 
         if (bag) this._bagPets = bag.map(e => this.fromBag(e));
-        if (positions) this._miningPets = positions.map(e => this.fromPosition(e));
+        console.log('minglist',positions )
+        if (positions) {
+            // 10-5 的名称 / 图片 / 稀有度可能尚未同步, 用 10-4 里同一只精灵的数据补上
+            const bagById = new Map((bag ?? []).map(e => [e.tokenId, e] as [string, MiningBagElves]));
+            this._miningPets = positions.map(e => this.fromPosition(e, bagById.get(e.tokenId)));
+        }
         if (summary) {
             this.applyPending(summary);
             this.renderSummary(summary);
@@ -227,7 +227,8 @@ export class MiningView extends Component {
             name: e.name || `精灵 #${e.tokenId}`,
             level: e.rarityTier ?? undefined,
             type: 'pet',
-            image: e.image ?? undefined,
+            imageUrl: e.image || undefined,
+            resourceId: this.elvesResourceId(e.tokenId),
             isMining,
             startTime: 0,
             canStake: e.canStake,
@@ -236,13 +237,14 @@ export class MiningView extends Component {
         };
     }
 
-    private fromPosition(e: MiningPosition): MiningPet {
+    private fromPosition(e: MiningPosition, bag?: MiningBagElves): MiningPet {
         return {
             id: e.tokenId,
-            name: e.name || `精灵 #${e.tokenId}`,
-            level: e.rarityTier ?? undefined,
+            name: e.name || bag?.name || `精灵 #${e.tokenId}`,
+            level: e.rarityTier ?? bag?.rarityTier ?? undefined,
             type: 'pet',
-            image: e.image ?? undefined,
+            imageUrl: e.image || bag?.image || undefined,
+            resourceId: this.elvesResourceId(e.tokenId),
             isMining: true,
             startTime: Number(e.startTime) * 1000,   // 接口是 Unix 秒
             power: e.power,
@@ -284,36 +286,12 @@ export class MiningView extends Component {
 
     // ================= 图标 =================
 
-    /** 异步加载图标; 加载不到时保留预制体默认图 */
-    private loadIcon(pet: MiningPet, apply: (frame: SpriteFrame) => void) {
-        if (pet.icon) return;   // setData 时已经显示
-        this.fetchIcon(pet).then(frame => {
-            if (!frame) return;
-            pet.icon = frame;
-            if (this.alive) apply(frame);
-        }).catch(e => console.warn('[MiningView] 加载精灵图标失败:', pet.id, e));
-    }
-
-    private async fetchIcon(pet: MiningPet): Promise<SpriteFrame | null> {
-        const image = pet.image ?? '';
-        if (/^https?:\/\//i.test(image)) {
-            const asset = await new Promise<ImageAsset | null>(resolve => {
-                assetManager.loadRemote<ImageAsset>(image, (err, res) => resolve(err ? null : res));
-            });
-            if (asset) return SpriteFrame.createWithImage(asset);
-        }
-        // 本地头像, 与融合页相同的资源路径
-        const resourceId = this.elvesResourceId(String(pet.id));
-        if (!resourceId) return null;
-        return util.resource.loadResource<SpriteFrame>(`elves-resource/${resourceId}/avatar/spriteFrame`, SpriteFrame);
-    }
-
     /** tokenId -> 本地精灵资源编号: 优先用已加载的精灵数据, 否则用项目现有的临时映射规则 */
-    private elvesResourceId(tokenId: string): string | null {
+    private elvesResourceId(tokenId: string): string | undefined {
         const own = getConfig()?.userData?.elves?.find((e: any) => String(e.serverId) === tokenId);
         if (own) return String(own.id);
         const n = Number(tokenId);
-        return Number.isSafeInteger(n) && n > 200000 ? String((n - 200001) % 3 + 1) : null;
+        return Number.isSafeInteger(n) && n > 200000 ? String((n - 200001) % 3 + 1) : undefined;
     }
 
     // ================= 标签 / 过滤 =================
@@ -372,15 +350,11 @@ export class MiningView extends Component {
                     onStop: this.onStopOne.bind(this),
                     onHarvest: this.onHarvestOne.bind(this),
                 });
-                this.loadIcon(pet, frame => {
-                    if (isValid(node) && item.iconSprite) item.iconSprite.spriteFrame = frame;
-                });
                 this._items.push(item);
             } else {
                 const item = node.getComponent(EquipmentItem)!;
                 item.setData({
                     id: pet.id,
-                    icon: pet.icon,
                     level: pet.level ?? 1,       // 只决定背景图
                     isUse: pet.isUse ?? false,
                     checkable: !!pet.canStake,
@@ -392,9 +366,7 @@ export class MiningView extends Component {
                     // 不可质押: 点击时提示原因 (挖矿中 / 矿池不可用 / 精灵非空闲)
                     item.setClickCallback(() => this.toast(pet.reason || '暂不可质押'));
                 }
-                this.loadIcon(pet, frame => {
-                    if (isValid(node) && item.equipmentIcon) item.equipmentIcon.spriteFrame = frame;
-                });
+                ImageLoader.setSprite(item.equipmentIcon, petImageSources(pet));
                 this._items.push(item);
             }
         }
@@ -405,7 +377,7 @@ export class MiningView extends Component {
 
     /** 勾选变化: 单选, 选中新的会自动取消上一个 */
     private onCheckedChange(item: EquipmentItem, checked: boolean) {
-        const id = item.data.id;
+        const id = String(item.data.id);
         if (checked) {
             const previous = new Set(this._selectedIds);
             previous.delete(id);
@@ -413,7 +385,7 @@ export class MiningView extends Component {
             this._selectedIds.add(id);
             for (const it of this._items) {
                 const other = it as unknown as EquipmentItem;
-                if (other !== item && previous.has(other.data.id)) other.setChecked(false);
+                if (other !== item && previous.has(String(other.data.id))) other.setChecked(false);
             }
         } else {
             this._selectedIds.delete(id);
@@ -475,7 +447,7 @@ export class MiningView extends Component {
         if (!ok || !this.alive) return;
 
         await this.runTx(
-            () => MiningContract.stake(String(pet.id), this.toastRoot),
+            () => MiningContract.stake(pet.id, this.toastRoot),
             () => {
                 this._selectedIds.clear();
                 if (this._tab === 'mining') this.refreshList();
@@ -491,7 +463,7 @@ export class MiningView extends Component {
         const ok = await this.showStopPopup(pet);
         if (!ok || !this.alive) return;
 
-        await this.runTx(() => MiningContract.unstake(String(pet.id), this.toastRoot));
+        await this.runTx(() => MiningContract.unstake(pet.id, this.toastRoot));
     }
 
     /** 收获(单个): 先弹窗确认 */
@@ -499,10 +471,10 @@ export class MiningView extends Component {
         if (this._busy || this._popupOpen) return;
 
         // 接口没有单只精灵的待领金额, 弹窗不显示数字, 实际到账以交易事件为准
-        const ok = await this.showHarvestPopup(petName(pet), [], '单只精灵的收益以实际到账为准，收获后该精灵继续挖矿');
+        const ok = await this.showHarvestPopup(pet.name, [], '单只精灵的收益以实际到账为准，收获后该精灵继续挖矿');
         if (!ok || !this.alive) return;
 
-        await this.runTx(() => MiningContract.claim(String(pet.id), this.toastRoot));
+        await this.runTx(() => MiningContract.claim(pet.id, this.toastRoot));
     }
 
     /** 一键收获: 调用合约 claimAll, 领取该钱包在矿池内全部 NFT 的收益 */
@@ -598,7 +570,7 @@ export class MiningView extends Component {
 
         const content = instantiate(this.stopTipPrefab);
         const tip = content.getComponent(StopMiningTip);
-        tip?.setData({ name: petName(pet) });
+        tip?.setData({ name: pet.name });
 
         return this.openConfirm({
             title: '停止挖矿',
@@ -679,8 +651,9 @@ export class MiningView extends Component {
     private buildConfirmItems(pets: MiningPet[]): ListItemData[] {
         return pets.map(pet => ({
             id: pet.id,
-            title: petName(pet),
-            icon: pet.icon ?? null,
+            title: pet.name,
+            // 列表里已经加载过, 直接取缓存; 没有则保留预制体默认图
+            icon: petImageSources(pet).map(s => ImageLoader.get(s)).find(f => !!f) ?? undefined,
             level: pet.level ?? 1,
             isUse: false,
             checkable: false,
