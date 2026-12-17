@@ -16,6 +16,7 @@ export enum CmdDataModel {
   PveBattleCmd = 12,
   SystemCmd = 13,
   FormationCmd = 14,
+  BagCmd = 15,
 }
 
 export enum LoginCmd {
@@ -104,10 +105,19 @@ export enum BlindBoxCmd {
 }
 
 export enum MiningCmd {
+  // 旧矿池接口，不参与精灵挖矿流程
   QueryMiningAll = 0,
   QueryMiningStaking = 1,
   QueryMiningProvide = 2,
   QueryMiningRewardConfig = 3,
+  // 精灵挖矿
+  QueryAvailableElves = 4,
+  QueryMyElvesMining = 5,
+  QueryMiningPendingReward = 6,
+  QueryMiningSummary = 7,
+  QueryMiningTxResult = 8,
+  QueryMiningHistory = 9,
+  QueryMiningContractInfo = 10,
 }
 
 export enum BattleCmd {
@@ -140,3 +150,10 @@ export enum FormationCmd {
   QueryFormation = 0,
   SaveFormation = 1,
 }
+
+/** 统一背包（只读） */
+export enum BagCmd {
+  QueryStats = 0,
+  QueryPage = 1,
+  QueryDetail = 2,
+}

@@ -1,11 +1,13 @@
-import { _decorator, Component, Node, Prefab, instantiate, ScrollView, Button, Layout } from 'cc';
+import {
+    _decorator, Component, Node, Prefab, instantiate, ScrollView, Button, Layout, Label, SpriteFrame,
+    assetManager, ImageAsset, find, isValid,
+} from 'cc';
 import { MiningItem, MiningPet } from './components/MiningItem';
 
 import { FilterTabs } from '../../resources/prefab-resource/filter-tabs/FilterTabs';
 // TODO: 按你项目里 Tabs.ts 实际存放的位置修改路径
 import { Tabs } from './components/Tabs';
 import { EquipmentItem } from '../../resources/prefab-resource/equipment/EquipmentItem';
-import { MiningMock } from './components/MiningMock';
 // TODO: 按实际存放位置修改以下路径
 import { ListItemData } from './components/MineConfrimItem';
 import { ListPopup } from '../../resources/prefab-resource/popup-summary/list-pupop/ListPopup';
@@ -15,6 +17,14 @@ import { HarvestContentTip, MiningReward } from './components/HarvestContentTip'
 import { StopMiningTip } from './components/StopMiningTip';
 import { ConfirmOptions } from '../../resources/prefab-resource/popup-summary/confirm-dialog/ConfirmDialog';
 import { DialogManager } from '../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager';
+import MiningServiceNet from '../../serviceNet/MiningServiceNet';
+import type { MiningBagElves, MiningPendingReward, MiningPosition, MiningSummary } from '../../serviceNet/MiningServiceNet';
+import MiningContract, { formatTokenAmount } from './MiningContract';
+import type { MiningTxOutcome } from './MiningContract';
+import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
+import { getConfig } from '../../common/Config';
+import { util } from '../../common/util/Util';
+import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 
 
 const { ccclass, property } = _decorator;
@@ -27,10 +37,24 @@ const TAB_BY_TYPE: Tab[] = ['mining', 'select'];
 /** FilterTabs 里配置的 type(0/1/2) 对应的筛选值 */
 const FILTER_BY_TYPE: Filter[] = ['all', 'pet', 'equip'];
 
+/** 目前一次只能质押一个 (合约 stake 只接收一个 nftId) */
+const MAX_STAKE_COUNT = 1;
+/** 待领取收益刷新间隔(秒) */
+const PENDING_INTERVAL = 15;
+/** HarvestContentTip.rewardIcons 里 ERA 图标的 key */
+const ERA_ICON_KEY = 'A';
+
 /** 宠物名字: 兼容 name / title 字段 */
 function petName(pet: MiningPet): string {
     const p = pet as any;
     return p.name ?? p.title ?? '精灵';
+}
+
+/** 显示用: 小数最多保留 6 位 (直接截断, 不进位) */
+function shortAmount(amount: string): string {
+    const [whole, fraction = ''] = amount.split('.');
+    const cut = fraction.slice(0, 6).replace(/0+$/, '');
+    return cut ? `${whole}.${cut}` : whole;
 }
 
 @ccclass('MiningView')
@@ -52,6 +76,13 @@ export class MiningView extends Component {
     @property(Button) oneKeyBtn: Button = null!;   // 一键收获（挖矿中）
     @property(Button) startBtn: Button = null!;    // 挖矿（选择挖矿）
 
+    // ===== 汇总 (可选, 不绑定则不显示) =====
+    @property({ type: Label, tooltip: '可选: 钱包矿池待领取 (该钱包全部 NFT 的收益, 每 15 秒刷新)' })
+    pendingLabel: Label | null = null;
+
+    @property({ type: Label, tooltip: '可选: 质押数量 / 总算力 / 累计已领取' })
+    summaryLabel: Label | null = null;
+
     // ===== 弹窗内容预制体 (通过 DialogManager 显示) =====
     @property({ type: Prefab, tooltip: '收获确认内容预制体: harvest-content-tip' })
     harvestTipPrefab: Prefab = null!;
@@ -72,12 +103,12 @@ export class MiningView extends Component {
     @property({ type: Node, tooltip: '弹窗挂载节点, 建议拖 Canvas (显示在最上层); 不填则挂在本节点下' })
     popupRoot: Node = null!;
 
-    /** 是否使用 Mock 数据（接入真实后端后设为 false 并替换请求） */
-    @property useMock = true;
-
     private _tab: Tab = 'mining';
     private _filter: Filter = 'all';
-    private _allPets: MiningPet[] = [];
+    private _miningPets: MiningPet[] = [];          // 10-5 挖矿中
+    private _bagPets: MiningPet[] = [];             // 10-4 背包 (含挖矿中的, 不可选)
+    private _pending: MiningPendingReward | null = null;   // 最近一次成功的待领取
+    private _pendingLoading = false;
     private _selectedIds = new Set<number | string>();
     private _items: { node: Node; refreshTime?(): void }[] = [];
     private _timer = 0;
@@ -93,8 +124,32 @@ export class MiningView extends Component {
     async start() {
         this.initTabs();
         this.initFilterTabs();
-        await this.loadData();
         this.switchTab('mining');
+
+        if (!UserTokenManager.hasToken) {
+            this.toast('请先登录钱包');
+            return;
+        }
+        this._busy = true;
+        try {
+            await LoadingManager.run(() => this.loadData(), '加载中');
+            if (!this.alive) return;
+            this.refreshList();
+
+            // 恢复上次断线 / 关闭页面前未确认的交易: 只查结果, 不重发
+            const outcomes = await MiningContract.resumePending();
+            if (!this.alive) return;
+            if (outcomes.length > 0) {
+                outcomes.forEach(o => this.toast(`上次的交易: ${this.outcomeText(o)}`));
+                await this.loadData();
+                if (!this.alive) return;
+                this.refreshList();
+            }
+        } finally {
+            this._busy = false;
+        }
+        // 节点隐藏或游戏切到后台时定时器会自动暂停
+        if (this.alive && this.pendingLabel) this.schedule(this.pollPending, PENDING_INTERVAL);
     }
 
     update(dt: number) {
@@ -103,6 +158,11 @@ export class MiningView extends Component {
             this._timer = 0;
             this._items.forEach(i => i.node.activeInHierarchy && i.refreshTime?.());
         }
+    }
+
+    /** 等待钱包 / 网络期间场景可能已切走 */
+    private get alive(): boolean {
+        return isValid(this) && isValid(this.node);
     }
 
     /** 顶部标签: 挖矿中 / 选择挖矿 */
@@ -135,13 +195,125 @@ export class MiningView extends Component {
     }
 
     // ================= 数据 =================
+
+    /** 刷新 10-4 背包、10-5 挖矿中、10-7 汇总; 某个接口失败时保留它上一次的数据 */
     private async loadData() {
-        if (this.useMock) {
-            this._allPets = await MiningMock.fetchPets();
-        } else {
-            // TODO: 替换为真实的网络请求
-            this._allPets = [];
+        const errors: string[] = [];
+        const guard = <T>(p: Promise<T>): Promise<T | null> => p.catch((e: any): null => {
+            console.error('[MiningView] 加载挖矿数据失败:', e);
+            errors.push(e?.message ?? String(e));
+            return null;
+        });
+        const [bag, positions, summary] = await Promise.all([
+            guard(MiningServiceNet.queryAllAvailableElves()),
+            guard(MiningServiceNet.queryAllMyElvesMining()),
+            guard(MiningServiceNet.queryMiningSummary()),
+        ]);
+        if (!this.alive) return;
+
+        if (bag) this._bagPets = bag.map(e => this.fromBag(e));
+        if (positions) this._miningPets = positions.map(e => this.fromPosition(e));
+        if (summary) {
+            this.applyPending(summary);
+            this.renderSummary(summary);
         }
+        if (errors.length > 0) this.toast(`挖矿数据加载失败：${errors[0]}`);
+    }
+
+    private fromBag(e: MiningBagElves): MiningPet {
+        const isMining = e.miningStatus === 2;
+        return {
+            id: e.tokenId,
+            name: e.name || `精灵 #${e.tokenId}`,
+            level: e.rarityTier ?? undefined,
+            type: 'pet',
+            image: e.image ?? undefined,
+            isMining,
+            startTime: 0,
+            canStake: e.canStake,
+            reason: e.reason,
+            isUse: isMining || e.wear === 0,
+        };
+    }
+
+    private fromPosition(e: MiningPosition): MiningPet {
+        return {
+            id: e.tokenId,
+            name: e.name || `精灵 #${e.tokenId}`,
+            level: e.rarityTier ?? undefined,
+            type: 'pet',
+            image: e.image ?? undefined,
+            isMining: true,
+            startTime: Number(e.startTime) * 1000,   // 接口是 Unix 秒
+            power: e.power,
+        };
+    }
+
+    /** 只有查询成功才覆盖, 失败时保留上次的值 */
+    private applyPending(p: MiningPendingReward) {
+        if (p.status === 'OK') this._pending = p;
+        else console.warn('[MiningView] 待领取收益暂不可用, 保留上次的值');
+        if (this.pendingLabel) {
+            const amount = this.pendingAmount(this._pending);
+            this.pendingLabel.string = `钱包矿池待领取: ${amount === null ? '—' : `${amount} ${this._pending!.symbol}`}`;
+        }
+    }
+
+    private renderSummary(s: MiningSummary) {
+        if (!this.summaryLabel) return;
+        const claimed = s.claimedAmount ?? formatTokenAmount(s.claimedRaw, s.decimals);
+        this.summaryLabel.string =
+            `质押精灵: ${s.stakingCount}  总算力: ${s.power}  累计已领取: ${shortAmount(claimed)} ${s.symbol}`;
+    }
+
+    /** 待领取显示金额; 未知(含精度未知)返回 null */
+    private pendingAmount(p: MiningPendingReward | null): string | null {
+        if (!p || p.status !== 'OK') return null;
+        const amount = p.pendingAmount ?? formatTokenAmount(p.rawAmount, p.decimals);
+        return amount === '—' ? null : shortAmount(amount);
+    }
+
+    private pollPending() {
+        if (this._pendingLoading || this._busy) return;   // 避免重叠请求
+        this._pendingLoading = true;
+        MiningServiceNet.queryMiningPendingReward()
+            .then(p => { if (this.alive) this.applyPending(p); })
+            .catch(e => console.warn('[MiningView] 刷新待领取收益失败:', e))
+            .then(() => { this._pendingLoading = false; });
+    }
+
+    // ================= 图标 =================
+
+    /** 异步加载图标; 加载不到时保留预制体默认图 */
+    private loadIcon(pet: MiningPet, apply: (frame: SpriteFrame) => void) {
+        if (pet.icon) return;   // setData 时已经显示
+        this.fetchIcon(pet).then(frame => {
+            if (!frame) return;
+            pet.icon = frame;
+            if (this.alive) apply(frame);
+        }).catch(e => console.warn('[MiningView] 加载精灵图标失败:', pet.id, e));
+    }
+
+    private async fetchIcon(pet: MiningPet): Promise<SpriteFrame | null> {
+        const image = pet.image ?? '';
+        if (/^https?:\/\//i.test(image)) {
+            const asset = await new Promise<ImageAsset | null>(resolve => {
+                assetManager.loadRemote<ImageAsset>(image, (err, res) => resolve(err ? null : res));
+            });
+            if (asset) return SpriteFrame.createWithImage(asset);
+        }
+        // 本地头像, 与融合页相同的资源路径
+        const resourceId = this.elvesResourceId(String(pet.id));
+        if (!resourceId) return null;
+        return util.resource.loadResource<SpriteFrame>(`elves-resource/${resourceId}/avatar/spriteFrame`, SpriteFrame);
+    }
+
+    /** tokenId -> 本地精灵资源编号: 优先用已加载的精灵数据, 否则用项目现有的临时映射规则 */
+    private elvesResourceId(tokenId: string): string | null {
+        const own = getConfig()?.userData?.elves?.find((e: any) => String(e.serverId) === tokenId);
+        if (own) return String(own.id);
+        const n = Number(tokenId);
+        return Number.isSafeInteger(n) && n > 200000 ? String((n - 200001) % 3 + 1) : null;
     }
 
     // ================= 标签 / 过滤 =================
@@ -153,7 +325,6 @@ export class MiningView extends Component {
         this.filterRoot.active = tab === 'select';
         this.oneKeyBtn.node.active = tab === 'mining';
         this.startBtn.node.active = tab === 'select';
-        this.startBtn.interactable = false;
         this.refreshList();
     }
 
@@ -164,10 +335,8 @@ export class MiningView extends Component {
 
     // ================= 列表 =================
     private getShowList(): MiningPet[] {
-        if (this._tab === 'mining') {
-            return this._allPets.filter(p => p.isMining);
-        }
-        return this._allPets.filter(p => this._filter === 'all' || p.type === this._filter);
+        if (this._tab === 'mining') return this._miningPets;
+        return this._bagPets.filter(p => this._filter === 'all' || p.type === this._filter);
     }
 
     private refreshList() {
@@ -183,6 +352,12 @@ export class MiningView extends Component {
 
         const list = this.getShowList();
 
+        // 已选的精灵可能被筛掉或变为不可质押, 避免「看不见却仍被选中」
+        for (const id of [...this._selectedIds]) {
+            if (!list.some(p => p.id === id && p.canStake)) this._selectedIds.delete(id);
+        }
+        this.updateStartBtn();
+
         this.emptyNode.active = this._tab === 'mining' && list.length === 0;
 
         const prefab = this._tab === 'mining' ? this.miningItemPrefab : this.selectItemPrefab;
@@ -197,17 +372,28 @@ export class MiningView extends Component {
                     onStop: this.onStopOne.bind(this),
                     onHarvest: this.onHarvestOne.bind(this),
                 });
+                this.loadIcon(pet, frame => {
+                    if (isValid(node) && item.iconSprite) item.iconSprite.spriteFrame = frame;
+                });
                 this._items.push(item);
             } else {
                 const item = node.getComponent(EquipmentItem)!;
-                item.setData({ ...pet, checkable: true });
-                item.setCheckedChangeCallback((item, checked) => {
-                    if (checked) {
-                        this._selectedIds.add(item.data.id);
-                    } else {
-                        this._selectedIds.delete(item.data.id);
-                    }
-                    this.startBtn.interactable = this._selectedIds.size > 0;
+                item.setData({
+                    id: pet.id,
+                    icon: pet.icon,
+                    level: pet.level ?? 1,       // 只决定背景图
+                    isUse: pet.isUse ?? false,
+                    checkable: !!pet.canStake,
+                    checked: this._selectedIds.has(pet.id),
+                });
+                if (pet.canStake) {
+                    item.setCheckedChangeCallback((it, checked) => this.onCheckedChange(it, checked));
+                } else {
+                    // 不可质押: 点击时提示原因 (挖矿中 / 矿池不可用 / 精灵非空闲)
+                    item.setClickCallback(() => this.toast(pet.reason || '暂不可质押'));
+                }
+                this.loadIcon(pet, frame => {
+                    if (isValid(node) && item.equipmentIcon) item.equipmentIcon.spriteFrame = frame;
                 });
                 this._items.push(item);
             }
@@ -215,6 +401,28 @@ export class MiningView extends Component {
 
         content.getComponent(Layout)?.updateLayout();
         this.scrollView.scrollToTop(0);
+    }
+
+    /** 勾选变化: 单选, 选中新的会自动取消上一个 */
+    private onCheckedChange(item: EquipmentItem, checked: boolean) {
+        const id = item.data.id;
+        if (checked) {
+            const previous = new Set(this._selectedIds);
+            previous.delete(id);
+            this._selectedIds.clear();
+            this._selectedIds.add(id);
+            for (const it of this._items) {
+                const other = it as unknown as EquipmentItem;
+                if (other !== item && previous.has(other.data.id)) other.setChecked(false);
+            }
+        } else {
+            this._selectedIds.delete(id);
+        }
+        this.updateStartBtn();
+    }
+
+    private updateStartBtn() {
+        this.startBtn.interactable = this._selectedIds.size === MAX_STAKE_COUNT;
     }
 
     /** 根据当前页签切换 content 的布局方式 */
@@ -244,38 +452,36 @@ export class MiningView extends Component {
 
     // ================= 操作 =================
 
-    /** 开始挖矿（选择挖矿页底部按钮） */
+    /** 开始挖矿（选择挖矿页底部按钮）: 一次只质押一个 */
     private async onStartMining() {
         if (this._busy || this._popupOpen) return;
         if (this._selectedIds.size === 0) {
-            this.toast('请先选择要挖矿的精灵/装备');
+            this.toast('请先选择要挖矿的精灵');
             return;
         }
 
         // 先弹出「确认挖矿」弹窗, 点确认后才执行挖矿逻辑
-        const pets = this._allPets.filter(p => this._selectedIds.has(p.id));
-        console.log('[MiningView] 选中 id:', [...this._selectedIds], '匹配到的精灵数:', pets.length);
-        if (pets.length === 0) {
-            this.toast('选中的精灵/装备数据异常');
+        const pets = this._bagPets.filter(p => this._selectedIds.has(p.id));
+        if (pets.length !== MAX_STAKE_COUNT) {
+            this.toast(pets.length === 0 ? '选中的精灵数据异常' : '目前一次只能质押一个');
+            return;
+        }
+        const pet = pets[0];
+        if (!pet.canStake) {
+            this.toast(pet.reason || '暂不可质押');
             return;
         }
         const ok = await this.showMineConfirmPopup(pets);
-        if (!ok) return;
+        if (!ok || !this.alive) return;
 
-        this._busy = true;
-        try {
-            const res = this.useMock
-                ? await MiningMock.startMining([...this._selectedIds] as number[])
-                : { ok: false, msg: '未接入后端' }; // TODO: 真实请求
-            this.toast(res.msg);
-            if (!res.ok) return;
-
-            await this.loadData();
-            this._selectedIds.clear();
-            this.tabs.select(0);   // 跳回「挖矿中」, 会触发 switchTab('mining')
-        } finally {
-            this._busy = false;
-        }
+        await this.runTx(
+            () => MiningContract.stake(String(pet.id), this.toastRoot),
+            () => {
+                this._selectedIds.clear();
+                if (this._tab === 'mining') this.refreshList();
+                else this.tabs.select(0);   // 跳回「挖矿中」, 会触发 switchTab('mining')
+            },
+        );
     }
 
     /** 停止挖矿(单个): 先弹窗确认 */
@@ -283,81 +489,100 @@ export class MiningView extends Component {
         if (this._busy || this._popupOpen) return;
 
         const ok = await this.showStopPopup(pet);
-        if (!ok) return;
+        if (!ok || !this.alive) return;
 
-        this._busy = true;
-        try {
-            const res = this.useMock
-                ? await MiningMock.stopMining(pet.id)
-                : { ok: false, msg: '未接入后端' }; // TODO: 真实请求
-            this.toast(res.msg);
-            await this.loadData();
-            this.refreshList();
-        } finally {
-            this._busy = false;
-        }
+        await this.runTx(() => MiningContract.unstake(String(pet.id), this.toastRoot));
     }
 
     /** 收获(单个): 先弹窗确认 */
     private async onHarvestOne(pet: MiningPet) {
         if (this._busy || this._popupOpen) return;
 
-        const ok = await this.showHarvestPopup(petName(pet), this.getRewards([pet]), false);
-        if (!ok) return;
+        // 接口没有单只精灵的待领金额, 弹窗不显示数字, 实际到账以交易事件为准
+        const ok = await this.showHarvestPopup(petName(pet), [], '单只精灵的收益以实际到账为准，收获后该精灵继续挖矿');
+        if (!ok || !this.alive) return;
 
+        await this.runTx(() => MiningContract.claim(String(pet.id), this.toastRoot));
+    }
+
+    /** 一键收获: 调用合约 claimAll, 领取该钱包在矿池内全部 NFT 的收益 */
+    private async onHarvestAll() {
+        if (this._busy || this._popupOpen) return;
+
+        let pending: MiningPendingReward | null = null;
         this._busy = true;
         try {
-            const res = this.useMock
-                ? await MiningMock.harvest(pet.id)
-                : { ok: false, msg: '未接入后端', reward: '' }; // TODO: 真实请求
-            this.toast(res.ok ? `已收获: ${res.reward}` : res.msg);
-            await this.loadData();
-            this.refreshList();
+            pending = await LoadingManager.run(() => MiningServiceNet.queryMiningPendingReward(), '正在查询收益');
+            if (this.alive) this.applyPending(pending);
+        } catch (e) {
+            console.warn('[MiningView] 查询待领取收益失败:', e);
+        } finally {
+            this._busy = false;
+        }
+        if (!this.alive) return;
+
+        const known = pending?.status === 'OK';
+        if ((known && pending!.rawAmount === '0') || (!known && this._miningPets.length === 0)) {
+            this.toast('暂无可领取的收益');
+            return;
+        }
+
+        const amount = this.pendingAmount(pending);
+        const ok = await this.showHarvestPopup(
+            '全部NFT',
+            amount === null ? [] : [{ key: ERA_ICON_KEY, amount: Number(amount) }],
+            amount === null
+                ? '待领取金额暂时无法获取，以实际到账为准'
+                : '钱包矿池待领取：包含该钱包质押的全部NFT，收获后继续挖矿',
+        );
+        if (!ok || !this.alive) return;
+
+        await this.runTx(() => MiningContract.claimAll(this.toastRoot));
+    }
+
+    /** 执行一笔链上操作: 锁按钮 -> 钱包签名 -> 核验 -> 提示 -> 刷新 10-4 / 10-5 / 10-7 */
+    private async runTx(send: () => Promise<MiningTxOutcome>, onSuccess?: () => void) {
+        if (this._busy) return;
+        this._busy = true;
+        try {
+            const outcome = await LoadingManager.run(async () => {
+                const result = await send();
+                if (result.status !== 'cancelled' && this.alive) {
+                    // 更新 Loading 文字：show 换文字，hide 抵消计数
+                    LoadingManager.show('正在刷新数据');
+                    LoadingManager.hide();
+                    await this.loadData();
+                }
+                return result;
+            }, '处理中');
+            if (!this.alive) return;
+            this.toast(this.outcomeText(outcome));
+            if (outcome.status === 'cancelled') return;
+            if (outcome.status === 'success' && onSuccess) onSuccess();
+            else this.refreshList();
         } finally {
             this._busy = false;
         }
     }
 
-    /** 一键收获: 先弹窗确认 */
-    private async onHarvestAll() {
-        if (this._busy || this._popupOpen) return;
-
-        const pets = this._allPets.filter(p => p.isMining);
-        if (pets.length === 0) {
-            this.toast('暂无可收获的挖矿');
-            return;
-        }
-
-        const ok = await this.showHarvestPopup('全部精灵', this.getRewards(pets), true);
-        if (!ok) return;
-
-        this._busy = true;
-        try {
-            const res = this.useMock
-                ? await MiningMock.harvestAll()
-                : { ok: false, msg: '未接入后端', count: 0 }; // TODO: 真实请求
-            this.toast(res.msg);
-            await this.loadData();
-            this.refreshList();
-        } finally {
-            this._busy = false;
-        }
+    private outcomeText(o: MiningTxOutcome): string {
+        if (o.status !== 'success' || !o.claimedRaw) return o.message;
+        const amount = formatTokenAmount(o.claimedRaw, this._pending?.decimals);
+        return amount === '—' ? o.message : `${o.message}，到账 ${shortAmount(amount)} ${this._pending!.symbol}`;
     }
 
     // ================= 弹窗 (DialogManager) =================
 
     /** 收获确认弹窗: 内容由 HarvestContentTip 管理 */
-    private showHarvestPopup(name: string, rewards: MiningReward[], isAll: boolean): Promise<boolean> {
-        if (!this.harvestTipPrefab) { console.error('[MiningView] 未设置 harvestTipPrefab'); return Promise.resolve(true); }
+    private showHarvestPopup(name: string, rewards: MiningReward[], tips: string): Promise<boolean> {
+        if (!this.harvestTipPrefab) { console.error('[MiningView] 未设置 harvestTipPrefab'); return Promise.resolve(false); }
 
         const content = instantiate(this.harvestTipPrefab);
         const tip = content.getComponent(HarvestContentTip);
-        // if (!tip) {
-        //     console.error('[MiningView] harvestTipPrefab 根节点缺少 HarvestContentTip 组件');
-        //     content.destroy();
-        //     return Promise.resolve(true);
-        // }
-        tip?.setData({ name, rewards, isAll });
+        if (tip) {
+            tip.tipsOne = tips;
+            tip.setData({ name, rewards, isAll: false });
+        }
 
         return this.openConfirm({
             title: '收获确认',
@@ -369,7 +594,7 @@ export class MiningView extends Component {
 
     /** 停止挖矿确认弹窗: 内容由 StopMiningTip 管理 */
     private showStopPopup(pet: MiningPet): Promise<boolean> {
-        if (!this.stopTipPrefab) { console.error('[MiningView] 未设置 stopTipPrefab'); return Promise.resolve(true); }
+        if (!this.stopTipPrefab) { console.error('[MiningView] 未设置 stopTipPrefab'); return Promise.resolve(false); }
 
         const content = instantiate(this.stopTipPrefab);
         const tip = content.getComponent(StopMiningTip);
@@ -437,7 +662,7 @@ export class MiningView extends Component {
                 popup.show<ListItemData>({
                     title: '确认挖矿',
                     items: this.buildConfirmItems(pets),
-                    emptyText: '未选择任何精灵/装备',
+                    emptyText: '未选择任何精灵',
                     footer,
                     onClose: () => finish(false),   // 点遮罩 / 关闭按钮 / 取消
                 });
@@ -450,29 +675,16 @@ export class MiningView extends Component {
         });
     }
 
-    /** 把选中的精灵/装备转成弹窗列表数据 (缺失字段用 Mock 兜底) */
+    /** 把选中的精灵转成弹窗列表数据 (接口没有质押前的速度, 不传则不显示) */
     private buildConfirmItems(pets: MiningPet[]): ListItemData[] {
-        return pets.map(pet => {
-            const p = pet as any;
-            return {
-                id: pet.id,
-                title: petName(pet),
-                speed: p.speed ?? this.mockSpeed(pet),   // TODO: 接入后端后使用真实速度
-                icon: p.icon ?? null,
-                level: p.level ?? 1,
-                stars: p.stars ?? 0,
-                isUse: false,
-                checkable: false,
-            };
-        });
-    }
-
-    /** Mock 速度: 取 MiningMock 里 reward 的 ERA 数值 (如 '100ERA、100ERG' => 100), 取不到就按 id 生成 */
-    private mockSpeed(pet: MiningPet): number {
-        const m = /(\d+)\s*ERA/.exec(String((pet as any).reward ?? ''));
-        if (m) return Number(m[1]);
-        const n = Number(pet.id);
-        return 30 + ((Number.isNaN(n) ? 0 : n) * 7) % 71;
+        return pets.map(pet => ({
+            id: pet.id,
+            title: petName(pet),
+            icon: pet.icon ?? null,
+            level: pet.level ?? 1,
+            isUse: false,
+            checkable: false,
+        }));
     }
 
     /** 通过 DialogManager 打开确认框: 确认=true, 取消/点遮罩=false; 同时维护 _popupOpen */
@@ -485,24 +697,14 @@ export class MiningView extends Component {
         }
     }
 
-    /**
-     * 汇总一批宠物的待收获收益
-     * 优先读 pet.rewards ([{key, amount}]); 没有则用占位数据, 接入后端后替换这里
-     */
-    private getRewards(pets: MiningPet[]): MiningReward[] {
-        const sum = new Map<string, number>();
-        for (const pet of pets) {
-            const list: MiningReward[] = (pet as any).rewards ?? [
-                { key: 'A', amount: 100 },   // TODO: 换成真实收益
-                { key: 'G', amount: 100 },
-            ];
-            for (const r of list) sum.set(r.key, (sum.get(r.key) ?? 0) + r.amount);
-        }
-        return [...sum.entries()].map(([key, amount]) => ({ key, amount }));
+    // ================= 提示 =================
+
+    private get toastRoot(): Node {
+        return this.popupRoot ?? find('Canvas') ?? this.node;
     }
 
     private toast(msg: string) {
-        // TODO: 接入你项目自己的 Toast
-        console.log('[Toast]', msg);
+        console.log('[MiningView]', msg);
+        if (this.alive) util.message.showUpMessage(this.toastRoot, msg);
     }
 }

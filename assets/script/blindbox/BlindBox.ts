@@ -5,9 +5,12 @@ import {
 import { BlindBoxPopup, BlindBoxResult, BlindBoxType, DrawCount } from './BlindBoxPopup';
 import { BlindBoxOwnMap, fetchBlindBoxRecords } from './BlindBoxApi';
 import BlindBoxOpen from './BlindBoxOpen';
+import type { BlindBoxOpenOutcome } from './BlindBoxOpen';
+import { buildRewardViews } from './BlindBoxReward';
 import BlindBoxServiceNet from '../../serviceNet/BlindBoxServiceNet';
 import type { BlindBoxOwnRecord } from '../../serviceNet/BlindBoxServiceNet';
 import { util } from '../../common/util/Util';
+import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 
 const { ccclass, property } = _decorator;
 
@@ -145,7 +148,7 @@ export class BlindBox extends Component {
         this._refreshCost();
 
         try {
-            const records = await fetchBlindBoxRecords();
+            const records = await LoadingManager.run(() => fetchBlindBoxRecords(), '加载中');
             console.log('[BlindBox] 获取次数成功', records);
             if (!isValid(this, true)) return;
             this._setMyBoxes(records);
@@ -224,13 +227,10 @@ export class BlindBox extends Component {
         if (pendingTransaction) {
             this._drawing = true;
             try {
-                const pending = await BlindBoxOpen.recheckPending(pendingTransaction.boxIdText);
+                const pending = await LoadingManager.run(
+                    () => BlindBoxOpen.recheckPending(pendingTransaction.boxIdText), '正在查询上次开盒结果');
                 if (pending?.status === 'success') {
-                    await this._refreshMyBoxesAfterOpen(
-                        pendingTransaction.boxIdText,
-                        pending.ownedAfter ?? '0',
-                    );
-                    util.message.showUpMessage(this.node, '上次开盒已确认，盲盒数量已刷新。');
+                    await this._showRecovered(pendingTransaction.boxIdText, pending, tab);
                 } else if (pending?.status === 'failed') {
                     util.message.showUpMessage(
                         this.node,
@@ -304,8 +304,32 @@ export class BlindBox extends Component {
         }
     }
 
-    /** 首次抽取和弹窗“再拆”共用，保证页面次数同步 */
-    private async _draw(boxIdText: string, type: BlindBoxType, count: DrawCount): Promise<BlindBoxResult | null> {
+    /** 上次开盒超时、这次查到已成功：刷新数量并补上开盒结果 */
+    private async _showRecovered(boxIdText: string, outcome: BlindBoxOpenOutcome, tab: BlindBoxTab) {
+        const { type, costIcon } = tab;
+        const ownedAfter = outcome.ownedAfter ?? '0';
+        const items = await LoadingManager.run(async () => {
+            await this._refreshAfterOpen(boxIdText, ownedAfter);
+            return buildRewardViews(outcome.rewards, outcome.transactionHash, type);
+        }, '正在加载奖励');
+        if (!isValid(this, true)) return;
+        if (!this.popup || items.length === 0) {
+            util.message.showUpMessage(this.node, '上次开盒已确认，盲盒数量已刷新。');
+            return;
+        }
+        this._openPopup(boxIdText, items[0].type ?? type, items.length >= 10 ? 10 : 1, {
+            items,
+            own: this._own?.[boxIdText] ?? ownedAfter,
+        }, costIcon);
+    }
+
+    /** 首次抽取和弹窗“再拆”共用，期间显示 Loading */
+    private _draw(boxIdText: string, type: BlindBoxType, count: DrawCount): Promise<BlindBoxResult | null> {
+        return LoadingManager.run(() => this._drawInternal(boxIdText, type, count), '开盒中，请在钱包中确认');
+    }
+
+    /** 开盒并同步页面次数 */
+    private async _drawInternal(boxIdText: string, type: BlindBoxType, count: DrawCount): Promise<BlindBoxResult | null> {
         const owned = this._own?.[boxIdText] ?? '0';
         if (!hasEnough(owned, count)) return null;
 
@@ -319,32 +343,31 @@ export class BlindBox extends Component {
             return null;
         }
 
+        // 更新 Loading 文字：show 换文字，hide 抵消计数
+        LoadingManager.show('正在加载奖励');
+        LoadingManager.hide();
         const ownedAfter = subtractCount(owned, count);
         if (this._own && isValid(this, true)) {
             this._own[boxIdText] = ownedAfter;
             this._refreshCost();
         }
         BlindBoxServiceNet.queryOpenLogPage();
+        if (isValid(this, true)) await this._refreshAfterOpen(boxIdText, ownedAfter);
 
+        const items = await buildRewardViews(outcome.rewards, outcome.transactionHash, type);
+        return {
+            items: items.length > 0 ? items : [{ type: null, name: '开盒成功，请到背包查看', data: null }],
+            own: this._own?.[boxIdText] ?? ownedAfter,
+        };
+    }
+
+    /** 刷新持有数量；失败不影响展示开盒结果 */
+    private async _refreshAfterOpen(boxIdText: string, ownedAfter: string) {
         try {
-            if (isValid(this, true)) await this._refreshMyBoxesAfterOpen(boxIdText, ownedAfter);
+            await this._refreshMyBoxesAfterOpen(boxIdText, ownedAfter);
         } catch (err) {
             console.error('[BlindBox] 开盒成功后刷新持有数量失败', err);
         }
-
-        const displayItems = outcome.rewards.map((reward) => {
-            const rewardName = reward.prizeName
-                || reward.assetInfo?.name
-                || reward.prizeTypeName
-                || outcome.prizeTypeName
-                || `奖励 ${reward.refIdText || reward.refId || reward.tokenIdText || ''}`;
-            return `${rewardName}${reward.amount && reward.amount !== '1' ? ` ×${reward.amount}` : ''}`;
-        });
-        return {
-            items: [],
-            own: this._own?.[boxIdText] ?? ownedAfter,
-            displayItems: displayItems.length > 0 ? displayItems : ['开盒成功，奖励同步完成'],
-        };
     }
 
     private _openPopup(

@@ -7,6 +7,7 @@ import { PreLoadingManager } from '../../resources/prefab-resource/pre-loading/P
 import MarketServiceNet from '../../serviceNet/MarketServiceNet';
 import BlindBoxServiceNet from '../../serviceNet/BlindBoxServiceNet';
 import type { BlindBoxListItem } from '../../serviceNet/BlindBoxServiceNet';
+import { formatUnits, loadBlindBoxPrice } from '../blindbox/BlindBoxPrice';
 import LogUtils from '../../common/util/LogUtils';
 const { ccclass, property } = _decorator;
 
@@ -15,6 +16,9 @@ type MarketListItem = MarketData & {
     source?: 'goods' | 'shop' | 'blindbox';
     blindBox?: BlindBoxListItem;
 };
+
+/** 价格未加载完成 / 加载失败时的占位 */
+const PRICE_PLACEHOLDER = '—';
 
 @ccclass('Market')
 export class Market extends Component {
@@ -37,6 +41,7 @@ export class Market extends Component {
     private _loaded = false;   // 首次请求是否已结束
     private _goods: MarketListItem[] = [];
     private _blindBoxes: BlindBoxListItem[] = [];
+    private _blindBoxPrices = new Map<string, string>();   // boxIdText -> 展示单价
     private _items: MarketItem[] = [];
 
     /**
@@ -86,6 +91,7 @@ export class Market extends Component {
         if (!this.isValid) return;
         this._loaded = true;
         this.renderCurrentTab();
+        void this.loadBlindBoxPrices();
     }
 
     private waitDataReady(maxMs = 1500): Promise<void> {
@@ -103,6 +109,28 @@ export class Market extends Component {
             };
             check();
         });
+    }
+
+    /** 逐个加载盲盒单价，加载到一个就刷新对应的 item */
+    private async loadBlindBoxPrices() {
+        const boxes = this._blindBoxes;
+        for (const box of boxes) {
+            let text = PRICE_PLACEHOLDER;
+            try {
+                const price = await loadBlindBoxPrice(box);
+                text = formatUnits(price.unitPrice, price.decimals);
+            } catch (err) {
+                LogUtils.warn(`[Market] 盲盒 ${box.boxIdText} 价格加载失败`, err);
+            }
+            // 场景已离开，或列表已重新拉取
+            if (!this.isValid || boxes !== this._blindBoxes) return;
+            this._blindBoxPrices.set(box.boxIdText, text);
+
+            const index = this._goods.findIndex((g) => g.blindBox === box);
+            if (index < 0 || !this._items[index]) continue;
+            (this._goods[index] as { price?: unknown }).price = text;
+            this.renderItem(this._items[index], this._goods[index]);
+        }
     }
 
     public switchTab(tab: TabKey) {
@@ -145,32 +173,19 @@ export class Market extends Component {
                 itemType: s.item_type ?? s.itemType,
             }) as MarketListItem);
         }
+        // 卡片只展示名称、图片、价格；描述在购买弹窗里看
         return this._blindBoxes
             .filter((box) => box.isOpen !== false)
-            .map((box) => {
-                const paymentName = box.isMainCoin === undefined
-                    ? '支付币种'
-                    : box.isMainCoin ? '主币' : 'ERC20';
-                const description = [
-                    box.description,
-                    box.remainingStock !== undefined ? `剩余库存：${box.remainingStock}` : '',
-                    box.price !== undefined
-                        ? `价格以${paymentName}最小单位计`
-                        : '',
-                ].filter(Boolean).join('\n');
-                const soldOut = box.soldOut === true || String(box.remainingStock) === '0';
-                return {
-                    source: 'blindbox',
-                    blindBox: box,
-                    id: box.id,
-                    name: box.boxName || `盲盒${box.boxIdText}`,
-                    desc: description,
-                    price: box.price,
-                    icon: box.boxImage || null,
-                    num: box.myCount,
-                    soldOut,
-                };
-            });
+            .map((box) => ({
+                source: 'blindbox',
+                blindBox: box,
+                id: box.id,
+                name: box.boxName || `盲盒${box.boxIdText}`,
+                desc: '',
+                price: this._blindBoxPrices.get(box.boxIdText) ?? PRICE_PLACEHOLDER,
+                icon: box.boxImage || null,
+                soldOut: box.soldOut === true || String(box.remainingStock) === '0',
+            }) as MarketListItem);
     }
 
     /** 设置商品列表并刷新，滚动回顶部 */
@@ -242,8 +257,11 @@ export class Market extends Component {
 
     private async refreshBlindBoxList() {
         try {
-            this._blindBoxes = await BlindBoxServiceNet.queryBoxList();
-            if (this.isValid && this._currentTab === 'blindbox') this.renderCurrentTab();
+            const list = await BlindBoxServiceNet.queryBoxList();
+            if (!this.isValid) return;
+            this._blindBoxes = list;
+            if (this._currentTab === 'blindbox') this.renderCurrentTab();
+            void this.loadBlindBoxPrices();   // 单价有缓存，价格没变不会重复请求
         } catch (err) {
             LogUtils.warn('[Market] 刷新盲盒商城列表失败', err);
         }

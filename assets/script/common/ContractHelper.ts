@@ -1,0 +1,218 @@
+import { LinkKit } from "../../common/3rd/LinkKit";
+import { LoadingManager } from "../../resources/prefab-resource/loading/LoadingManager";
+import UserTokenManager from "../../serviceNet/mgr/UserTokenManager";
+import { compareUint, isUint } from "./utils/number";
+
+/**
+ * 合约操作公共方法，盲盒、挖矿等业务共用。标准流程：
+ *
+ *   const wallet = await ContractHelper.connect();                      // 1. 连接并核对钱包
+ *   await ContractHelper.verify(wallet, chainId);                       // 2. 核对账户和网络
+ *   await ContractHelper.prepareErc20({ ... });                         // 3. 需要时授权
+ *   const hash = await ContractHelper.send({ ... });                    // 4. 钱包签名并广播
+ *   const result = await ContractHelper.poll(() => 查服务端结果(hash)); // 5. 等待结果
+ */
+
+type Mutability = "view" | "nonpayable" | "payable";
+
+/** 声明一个合约方法，例如 abiMethod("stake", ["uint256", "uint8"]) */
+export function abiMethod(
+  name: string,
+  inputs: string[],
+  outputs: string[] = [],
+  stateMutability: Mutability = outputs.length > 0 ? "view" : "nonpayable",
+) {
+  const params = (types: string[]) => types.map((type, i) => ({ name: `arg${i}`, type }));
+  return { type: "function", name, stateMutability, inputs: params(inputs), outputs: params(outputs) };
+}
+
+const ERC20_ABI = [
+  abiMethod("balanceOf", ["address"], ["uint256"]),
+  abiMethod("allowance", ["address", "address"], ["uint256"]),
+  abiMethod("approve", ["address", "uint256"]),
+];
+
+const ERC721_ABI = [
+  abiMethod("ownerOf", ["uint256"], ["address"]),
+  abiMethod("getApproved", ["uint256"], ["address"]),
+  abiMethod("isApprovedForAll", ["address", "address"], ["bool"]),
+  abiMethod("approve", ["address", "uint256"]),
+];
+
+const REJECTED_CODE = 4001;
+
+export interface SendOptions {
+  contract: any;
+  method: string;
+  args?: string[];
+  from: string;
+  /** 附带的主币（最小单位），默认 0 */
+  value?: string;
+  /** 等待签名时的 Loading 文字 */
+  loadingText?: string;
+  /** true：等交易上链成功才返回；默认广播后立即返回哈希，结果由 poll 查询 */
+  waitReceipt?: boolean;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+export function sameAddress(a: unknown, b: unknown): boolean {
+  return typeof a === "string" && typeof b === "string" && !!a && a.toLowerCase() === b.toLowerCase();
+}
+
+function assertAddress(value: string | undefined, name: string): string {
+  if (!value || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw new Error(`${name}地址无效`);
+  return value;
+}
+
+export default class ContractHelper {
+  private static get web3(): any {
+    return LinkKit.instance.web3;
+  }
+
+  // ================= 钱包与网络 =================
+
+  /** 连接钱包，并确认与登录账户一致 */
+  static async connect(): Promise<string> {
+    if (!UserTokenManager.hasToken) throw new Error("请先登录钱包");
+    const linkKit = LinkKit.instance;
+    if (!linkKit.web3 || !linkKit.hasWalletProvider) throw new Error("未检测到可用钱包，请连接钱包后重试");
+    const wallet = await linkKit.connectWallet();
+    if (!wallet) throw new Error(linkKit.lastWalletError || "钱包连接失败");
+    if (!sameAddress(wallet, UserTokenManager.address)) throw new Error("当前钱包与登录钱包不一致，请重新登录");
+    return wallet;
+  }
+
+  /** 发交易前确认账户没变、网络正确 */
+  static async verify(wallet: string, chainId: number): Promise<void> {
+    const current = await LinkKit.instance.connectWallet();
+    if (!sameAddress(current, wallet) || !sameAddress(current, UserTokenManager.address)) {
+      throw new Error("钱包账户已变化，请重新登录后再操作");
+    }
+    if (Number(await this.web3.eth.getChainId()) !== chainId) {
+      throw new Error(`请切换到要求的网络（Chain ID: ${chainId}）`);
+    }
+  }
+
+  // ================= 合约与交易 =================
+
+  static contract(abi: any[], address: string | undefined, name = "合约"): any {
+    return new this.web3.eth.Contract(abi, assertAddress(address, name));
+  }
+
+  /** 玩家钱包签名并发送交易，返回交易哈希；玩家拒签时抛出的错误可用 isRejected 判断 */
+  static send(options: SendOptions): Promise<string> {
+    const { contract, method, args = [], from, value = "0", loadingText, waitReceipt = false } = options;
+    if (loadingText) this.setLoadingText(loadingText);
+    return new Promise<string>((resolve, reject) => {
+      let txHash = "";
+      const tx = contract.methods[method](...args).send({ from, value });
+      tx.on("transactionHash", (hash: string) => {
+        txHash = hash;
+        this.setLoadingText("等待链上确认");
+        if (!waitReceipt) resolve(hash);
+      });
+      // 执行失败的交易 web3 会走 error，不会触发 receipt 成功回调
+      tx.once("receipt", () => resolve(txHash));
+      tx.on("error", (err: any) => reject(this.toError(err, method, txHash)));
+    }).then((hash) => {
+      if (!/^0x[0-9a-fA-F]{64}$/.test(hash)) {
+        throw new Error("钱包未返回有效交易哈希，请在钱包中确认交易状态，勿重复操作");
+      }
+      return hash;
+    });
+  }
+
+  /**
+   * 轮询交易结果。query 返回 null 表示还没有最终结果；查询报错会继续重试。
+   * 超时返回 null：不等于失败，不能自动重发交易。
+   */
+  static async poll<T>(query: () => Promise<T | null>, interval = 2000, timeout = 60000): Promise<T | null> {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      await sleep(interval);
+      try {
+        const result = await query();
+        if (result !== null) return result;
+      } catch (err) {
+        console.warn("[ContractHelper] 查询交易结果失败，稍后重试:", err);
+      }
+    }
+    return null;
+  }
+
+  /** 是否为玩家在钱包里点了拒绝 */
+  static isRejected(err: any): boolean {
+    return err?.code === REJECTED_CODE;
+  }
+
+  // ================= 授权 =================
+
+  /** ERC20 支付前置：检查余额，额度不足时授权。返回是否发起过授权 */
+  static async prepareErc20(options: {
+    token: string | undefined;
+    wallet: string;
+    amount: string;
+    /** 授权对象；不需要授权时不传 */
+    spender?: string;
+  }): Promise<boolean> {
+    const { wallet, amount, spender } = options;
+    const token = this.contract(ERC20_ABI, options.token, "支付代币");
+    const atLeast = async (method: string, ...args: string[]) => {
+      const value = String(await token.methods[method](...args).call());
+      if (!isUint(value)) throw new Error("无法读取代币余额或授权额度");
+      return compareUint(value, amount) >= 0;
+    };
+
+    if (!await atLeast("balanceOf", wallet)) throw new Error("代币余额不足");
+    if (spender === undefined) return false;
+    assertAddress(spender, "授权目标");
+    if (await atLeast("allowance", wallet, spender)) return false;
+
+    await this.send({
+      contract: token, method: "approve", args: [spender, amount], from: wallet,
+      loadingText: "第 1 步：请在钱包中授权", waitReceipt: true,
+    });
+    // 节点读到新额度可能有延迟，只重查，不重复发起授权
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (await atLeast("allowance", wallet, spender)) return true;
+      await sleep(1000);
+    }
+    throw new Error("授权额度未达到支付金额，请稍后重试");
+  }
+
+  /** 查询 NFT 持有人 */
+  static nftOwner(nft: string, tokenId: string): Promise<string> {
+    return this.contract(ERC721_ABI, nft, "NFT 合约").methods.ownerOf(tokenId).call();
+  }
+
+  /** 把单个 NFT 授权给 spender；已授权则跳过 */
+  static async approveNft(nft: string, tokenId: string, wallet: string, spender: string): Promise<void> {
+    const contract = this.contract(ERC721_ABI, nft, "NFT 合约");
+    if (sameAddress(await contract.methods.getApproved(tokenId).call(), spender)) return;
+    if (await contract.methods.isApprovedForAll(wallet, spender).call()) return;
+    await this.send({
+      contract, method: "approve", args: [spender, tokenId], from: wallet,
+      loadingText: "第 1 步：请在钱包中授权", waitReceipt: true,
+    });
+  }
+
+  // ================= 内部 =================
+
+  /** 更新正在显示的 Loading 文字：show 换文字，hide 抵消计数 */
+  private static setLoadingText(text: string): void {
+    if (!LoadingManager.isShowing) return;
+    LoadingManager.show(text);
+    LoadingManager.hide();
+  }
+
+  private static toError(err: any, method: string, txHash: string): Error {
+    const message = err?.message ? String(err.message) : `${method} 交易失败`;
+    const rejected = err?.code === REJECTED_CODE || /user (rejected|denied)/i.test(message);
+    const error: any = new Error(rejected ? "已取消签名" : `${message}${txHash ? `，交易哈希：${txHash}` : ""}`);
+    error.code = rejected ? REJECTED_CODE : err?.code;
+    return error;
+  }
+}

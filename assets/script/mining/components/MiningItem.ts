@@ -2,14 +2,19 @@ import { _decorator, Component, Label, Sprite, Button, SpriteFrame } from 'cc';
 const { ccclass, property } = _decorator;
 
 export interface MiningPet {
-    id: number;
+    id: number | string;        // 链上 tokenId, 接口返回字符串, 禁止转 Number
     name: string;
-    level: number;
+    level?: number;             // 稀有度等级 rarityTier, 缺失时不显示
     type: 'pet' | 'equip';      // 精灵 / 装备
     icon?: SpriteFrame;         // 图标，可后续异步加载
+    image?: string;             // 服务端图片标识
     isMining: boolean;          // 是否正在挖矿
     startTime: number;          // 开始挖矿时间戳(ms)
-    reward: string;             // 例如 "100ERA、100ERG"
+    power?: string;             // 算力 (仅挖矿中)
+    canStake?: boolean;         // 是否可质押 (仅背包)
+    reason?: string;            // 不可质押的原因 (仅背包)
+    isUse?: boolean;            // 挖矿中 / 已佩戴
+    reward?: string;            // 仅 MiningMock 使用, 例如 "100ERA、100ERG"
 }
 
 /** 时长格式化: 0天20时20分 */
@@ -47,9 +52,10 @@ export class MiningItem extends Component {
         this._onHarvest = cbs.onHarvest ?? null;
 
         if (data.icon) this.iconSprite.spriteFrame = data.icon;
-        this.levelLabel && (this.levelLabel.string = String(data.level));
+        this.levelLabel && (this.levelLabel.string = data.level === undefined ? '' : String(data.level));
         this.nameLabel.string = data.name;
-        this.rewardLabel.string = `收益: ${data.reward}`;
+        // 接口没有单只精灵的待领金额, 这里展示该精灵的算力
+        this.rewardLabel.string = `算力: ${data.power ?? '—'}`;
         this.refreshTime();
     }
 

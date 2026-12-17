@@ -3,6 +3,8 @@ import type { MarketData } from '../market-item/MarketData';
 import { NumberInput } from '../../number-input/NumberInput'; // 按 NumberInput.ts 的实际位置修改
 import BlindBoxPurchase from '../../../../script/blindbox/BlindBoxPurchase';
 import type { BlindBoxPurchaseItem } from '../../../../script/blindbox/BlindBoxPurchase';
+import { formatBlindBoxAmount, loadBlindBoxPrice } from '../../../../script/blindbox/BlindBoxPrice';
+import type { BlindBoxPrice } from '../../../../script/blindbox/BlindBoxPrice';
 import { util } from '../../../../common/util/Util';
 const { ccclass, property } = _decorator;
 
@@ -30,11 +32,14 @@ export class BuyPop extends Component {
     @property({ type: Label, tooltip: 'marketName/Name' })
     nameLabel: Label = null!;
 
-    @property({ type: Label, tooltip: 'marketName/Num' })
+    @property({ type: Label, tooltip: 'marketName/Num，普通商品显示「拥有」，盲盒显示「单价」' })
     ownedLabel: Label = null!;
 
     @property({ type: Label, tooltip: 'Desc' })
     descLabel: Label = null!;
+
+    @property({ type: Label, tooltip: '【需新增节点】总价，放在 buy-button 上方，仅盲盒显示' })
+    totalLabel: Label | null = null;
 
     @property({ type: NumberInput, tooltip: 'InputWrap' })
     numberInput: NumberInput = null!;
@@ -57,12 +62,15 @@ export class BuyPop extends Component {
     private _onConfirm: BuyConfirm | null = null;
     private _buying = false;
     private _iconToken = 0; // 防止异步加载的旧图标覆盖新图标
+    private _blindBox: BlindBoxPurchaseItem | null = null; // 当前展示的盲盒，普通商品为 null
+    private _price: BlindBoxPrice | null = null;           // 当前盲盒单价，加载完成前不能购买
 
     onLoad() {
         this.mask?.on(Node.EventType.TOUCH_END, this.close, this);
         this.minButton?.on(Node.EventType.TOUCH_END, this.onMin, this);
         this.maxButton?.on(Node.EventType.TOUCH_END, this.onMax, this);
         this.buyButton?.on(Node.EventType.TOUCH_END, this.onBuy, this);
+        this.numberInput?.node.on('value-changed', this.refreshTotal, this);
 
         // 避免点击卡片空白处时穿透到 mask 导致弹窗关闭
         if (this.content && !this.content.getComponent(BlockInputEvents)) {
@@ -74,6 +82,8 @@ export class BuyPop extends Component {
     show(goods: MarketData, onConfirm: BuyConfirm) {
         const data = goods as BuyGoods;
         this._onConfirm = onConfirm;
+        this._blindBox = null;
+        this._price = null;
         this.node.active = true;
         this.setBuying(false);
 
@@ -92,6 +102,7 @@ export class BuyPop extends Component {
             : this.unlimitedMax;
         this.numberInput?.setRange(1, max);
         this.numberInput?.setValue(1);
+        this.refreshTotal();
     }
 
     /** 绑定盲盒商城行并使用服务端预览、钱包合约购买流程 */
@@ -115,19 +126,64 @@ export class BuyPop extends Component {
             bought: 0,
         };
         this.show(mapped, async (count) => {
-            const purchased = await BlindBoxPurchase.purchase(goods, count, this.node.parent || this.node);
-            if (purchased) {
-                this.close();
-                onPurchased?.();
-            }
+            const purchased = await BlindBoxPurchase.purchase(
+                goods, count, this.node.parent || this.node, this._price ?? undefined);
+            if (purchased) onPurchased?.();   // 弹窗由 onBuy 关闭
             return purchased;
         });
+        this._blindBox = goods;
+        if (this.ownedLabel) this.ownedLabel.string = '单价：加载中';
+        this.refreshTotal();
+        this.refreshBuyButton();
+        void this.loadPrice(goods, mapped.limit ?? this.unlimitedMax);
+    }
+
+    /** 加载单价；加载完成前购买按钮不可点 */
+    private async loadPrice(goods: BlindBoxPurchaseItem, max: number) {
+        let price: BlindBoxPrice | null = null;
+        let error = '';
+        try {
+            price = await loadBlindBoxPrice(goods);
+        } catch (err) {
+            console.warn('[BuyPop] 盲盒价格加载失败', err);
+            error = err instanceof Error ? err.message : String(err);
+        }
+        // 等待期间弹窗可能已关闭或换成别的商品
+        if (!this.isValid || this._blindBox !== goods) return;
+        if (!price) {
+            if (this.ownedLabel) this.ownedLabel.string = '单价：—';
+            this.showMessage(`价格加载失败：${error}`);
+            return;
+        }
+        this._price = price;
+        if (this.ownedLabel) this.ownedLabel.string = `单价：${formatBlindBoxAmount(price, 1)}`;
+        if (price.maxCount !== undefined && price.maxCount < max) {
+            this.numberInput?.setRange(1, price.maxCount);
+            if (this.numberInput && this.numberInput.value > price.maxCount) {
+                this.numberInput.setValue(price.maxCount);
+            }
+        }
+        this.refreshTotal();
+        this.refreshBuyButton();
+    }
+
+    /** 总价 = 单价 × 数量，随数量实时变化 */
+    private refreshTotal() {
+        if (!this.totalLabel) return;
+        this.totalLabel.node.active = !!this._blindBox;
+        if (!this._blindBox) return;
+        const count = this.numberInput ? this.numberInput.value : 1;
+        this.totalLabel.string = this._price && Number.isSafeInteger(count) && count > 0
+            ? `总价：${formatBlindBoxAmount(this._price, count)}`
+            : '总价：—';
     }
 
     /** 关闭弹窗（购买请求进行中不允许关闭） */
     close() {
         if (this._buying) return;
         this._onConfirm = null;
+        this._blindBox = null;
+        this._price = null;
         this.node.active = false;
     }
 
@@ -174,6 +230,7 @@ export class BuyPop extends Component {
 
     private async onBuy() {
         if (this._buying || !this._onConfirm) return;
+        if (this._blindBox && !this._price) return; // 价格还没显示出来，不能购买
         const count = this.numberInput ? this.numberInput.commitInput() : 1;
 
         this.setBuying(true);
@@ -195,8 +252,12 @@ export class BuyPop extends Component {
 
     private setBuying(buying: boolean) {
         this._buying = buying;
+        this.refreshBuyButton();
+    }
+
+    private refreshBuyButton() {
         const btn = this.buyButton?.getComponent(Button);
-        if (btn) btn.interactable = !buying;
+        if (btn) btn.interactable = !this._buying && (!this._blindBox || !!this._price);
     }
 
     private showMessage(message: string) {

@@ -1,10 +1,136 @@
+import LogUtils from "../common/util/LogUtils";
 import { CmdDataModel, MiningCmd } from "./mgr/CmdData";
 import HandleMgr from "./mgr/HandleMgr";
 import ResponseHelper from "./mgr/ResponseHelper";
+import UserTokenManager from "./mgr/UserTokenManager";
+import { decodeResponseProto } from "./protocol/ResponseProto";
 import ServiceNetBasic from "./ServiceNetBasic";
+
+/** 精灵集合类型，stake 的第二个参数（不是稀有度） */
+export const ELVES_NFT_TYPE = 2;
+/** 10-4 / 10-5 / 10-9 服务端单页上限 */
+const MAX_PAGE_SIZE = 50;
+const REQUEST_TIMEOUT = 10000;
+
+/** 所有挖矿接口的公共返回字段 */
+export interface MiningCommon {
+  chainId: number;
+  poolAddress: string;
+  nftType: number;
+}
+
+/** 10-10 合约配置 */
+export interface MiningContractInfo extends MiningCommon {
+  nftAddress: string;
+  owner: string;
+  /** 仅控制新增质押；false 时仍可查看、领取、退出 */
+  canStake: boolean;
+}
+
+/** 10-4 精灵背包 */
+export interface MiningBagElves {
+  tokenId: string;
+  name?: string | null;
+  image?: string | null;
+  rarityTier?: number | null;
+  /** 0 已佩戴，1 未佩戴 */
+  wear?: number | null;
+  /** 0 未挖矿，2 挖矿中 */
+  miningStatus: number;
+  canStake: boolean;
+  reason: string;
+}
+
+/** 10-5 挖矿中的精灵 */
+export interface MiningPosition {
+  tokenId: string;
+  status: number;
+  /** Unix 秒字符串 */
+  startTime: string;
+  /** Unix 秒字符串，"0" 表示暂无 */
+  lastClaimTime: string;
+  power: string;
+  name?: string | null;
+  image?: string | null;
+  rarityTier?: number | null;
+}
+
+export interface MiningPage<T> extends MiningCommon {
+  total: number;
+  list: T[];
+}
+
+/** 10-6 钱包矿池待领取（该钱包在矿池内全部 NFT 的收益，不是单只精灵的） */
+export interface MiningPendingReward extends MiningCommon {
+  scope: string;
+  status: "OK" | "UNAVAILABLE";
+  symbol: string;
+  tokenAddress?: string | null;
+  /** 未知时禁止默认按 18 换算 */
+  decimals?: number | null;
+  rawAmount?: string | null;
+  pendingAmount?: string | null;
+}
+
+/** 10-7 挖矿汇总 */
+export interface MiningSummary extends MiningPendingReward {
+  stakingCount: number;
+  power: string;
+  claimedRaw: string;
+  claimedAmount?: string | null;
+}
+
+export type MiningAction = "STAKE" | "CLAIM" | "UNSTAKE";
+
+export interface MiningTxEvent {
+  action: MiningAction;
+  /** 仅 STAKE、UNSTAKE */
+  tokenId?: string;
+  /** 仅 STAKE */
+  power?: string;
+  /** 仅 CLAIM */
+  rawAmount?: string;
+}
+
+/** 10-8 交易核验 */
+export interface MiningTxResult extends MiningCommon {
+  status: "SUCCESS" | "PENDING" | "UNKNOWN" | "FAILED" | "MISMATCH";
+  /** 仅 SUCCESS 返回 */
+  events?: MiningTxEvent[];
+}
+
+/** 10-9 历史流水（两个数组各自分页，没有 total） */
+export interface MiningHistoryPage extends MiningCommon {
+  list: Array<{
+    txHash: string;
+    tokenId: string;
+    action: "stake" | "unstake";
+    power?: string | null;
+    recordedAt: number;
+  }>;
+  claims: Array<{ txHash: string; rawAmount: string; recordedAt: number }>;
+}
+
+interface PendingRequest {
+  resolve: (value: any) => void;
+  reject: (reason: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+  token: string;
+}
+
+function isUint(value: unknown): value is string {
+  return typeof value === "string" && /^(0|[1-9]\d*)$/.test(value);
+}
+
+function isAddress(value: unknown): value is string {
+  return typeof value === "string" && /^0x[0-9a-fA-F]{40}$/.test(value);
+}
 
 export default class MiningServiceNet extends ServiceNetBasic {
   private static registered: boolean = false;
+  private static pendingRequests: Map<number, PendingRequest> = new Map();
+  /** 回包不带请求标识，同一子命令必须排队，一次只发一个 */
+  private static queues: Map<number, Promise<any>> = new Map();
 
   /** 矿池配置列表 */
   public static miningAll: any = null;
@@ -18,6 +144,8 @@ export default class MiningServiceNet extends ServiceNetBasic {
   public static registerHandlers(): void {
     if (MiningServiceNet.registered) return;
     MiningServiceNet.registered = true;
+
+    // ===== 旧矿池接口 10-0 ~ 10-3（不参与精灵挖矿流程）=====
     HandleMgr.addHandler(CmdDataModel.MiningCmd, MiningCmd.QueryMiningAll, (d: Uint8Array) => {
       const v = ResponseHelper.parse(d, "Mining.all");
       if (v) MiningServiceNet.miningAll = v;
@@ -34,7 +162,24 @@ export default class MiningServiceNet extends ServiceNetBasic {
       const v = ResponseHelper.parse(d, "Mining.rewardConfig");
       if (v) MiningServiceNet.rewardConfig = v;
     });
+
+    // ===== 精灵挖矿 10-4 ~ 10-10 =====
+    [
+      MiningCmd.QueryAvailableElves,
+      MiningCmd.QueryMyElvesMining,
+      MiningCmd.QueryMiningPendingReward,
+      MiningCmd.QueryMiningSummary,
+      MiningCmd.QueryMiningTxResult,
+      MiningCmd.QueryMiningHistory,
+      MiningCmd.QueryMiningContractInfo,
+    ].forEach((subCmd) => {
+      HandleMgr.addHandler(CmdDataModel.MiningCmd, subCmd, (d: Uint8Array) => {
+        MiningServiceNet.resolveRequest(subCmd, d);
+      });
+    });
   }
+
+  // ================= 旧矿池接口 =================
 
   public static queryMiningAll(): void {
     MiningServiceNet.registerHandlers();
@@ -53,6 +198,156 @@ export default class MiningServiceNet extends ServiceNetBasic {
 
   public static queryMiningRewardConfig(): void {
     MiningServiceNet.registerHandlers();
-    this.query(CmdDataModel.MiningCmd, MiningCmd.QueryMiningRewardConfig, "奖励配置");
+    this.query(CmdDataModel.MiningCmd, MiningCmd.QueryMiningRewardConfig, "挖矿奖励配置");
+  }
+
+  // ================= 精灵挖矿接口 =================
+
+  /** 10-10 合约配置：合约地址必须从这里动态读取 */
+  public static queryMiningContractInfo(): Promise<MiningContractInfo> {
+    return MiningServiceNet.request(MiningCmd.QueryMiningContractInfo, "挖矿合约配置").then((info) => {
+      if (!isAddress(info.nftAddress) || !isAddress(info.owner) || typeof info.canStake !== "boolean") {
+        throw new Error("挖矿合约配置格式错误");
+      }
+      return info as MiningContractInfo;
+    });
+  }
+
+  /** 10-4 精灵背包（分页） */
+  public static queryAvailableElves(pageNum = 1, pageSize = 20): Promise<MiningPage<MiningBagElves>> {
+    return MiningServiceNet.requestPage(MiningCmd.QueryAvailableElves, "精灵背包", pageNum, pageSize);
+  }
+
+  /** 10-4 精灵背包（全部页） */
+  public static queryAllAvailableElves(): Promise<MiningBagElves[]> {
+    return MiningServiceNet.collectPages((n) => MiningServiceNet.queryAvailableElves(n, MAX_PAGE_SIZE));
+  }
+
+  /** 10-5 挖矿中（分页） */
+  public static queryMyElvesMining(pageNum = 1, pageSize = 20): Promise<MiningPage<MiningPosition>> {
+    return MiningServiceNet.requestPage(MiningCmd.QueryMyElvesMining, "我的精灵挖矿", pageNum, pageSize);
+  }
+
+  /** 10-5 挖矿中（全部页） */
+  public static queryAllMyElvesMining(): Promise<MiningPosition[]> {
+    return MiningServiceNet.collectPages((n) => MiningServiceNet.queryMyElvesMining(n, MAX_PAGE_SIZE));
+  }
+
+  /** 10-6 钱包矿池待领取 */
+  public static queryMiningPendingReward(): Promise<MiningPendingReward> {
+    return MiningServiceNet.request(MiningCmd.QueryMiningPendingReward, "钱包矿池待领取");
+  }
+
+  /** 10-7 挖矿汇总 */
+  public static queryMiningSummary(): Promise<MiningSummary> {
+    return MiningServiceNet.request(MiningCmd.QueryMiningSummary, "挖矿汇总");
+  }
+
+  /** 10-8 核验矿池交易（只传矿池交易哈希，不传授权交易哈希） */
+  public static queryMiningTxResult(txHash: string): Promise<MiningTxResult> {
+    if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
+      return Promise.reject(new Error("挖矿交易哈希格式错误"));
+    }
+    return MiningServiceNet.request(
+      MiningCmd.QueryMiningTxResult,
+      "核验挖矿交易",
+      { data: JSON.stringify({ txHash }) },
+    ).then((result) => {
+      if (typeof result.status !== "string" || (result.status === "SUCCESS" && !Array.isArray(result.events))) {
+        throw new Error("核验挖矿交易响应格式错误");
+      }
+      return result as MiningTxResult;
+    });
+  }
+
+  /** 10-9 历史流水 */
+  public static queryMiningHistory(pageNum = 1, pageSize = 20): Promise<MiningHistoryPage> {
+    return MiningServiceNet.request(MiningCmd.QueryMiningHistory, "挖矿历史流水", { pageNum, pageSize });
+  }
+
+  // ================= 内部 =================
+
+  private static requestPage(subCmd: number, tag: string, pageNum: number, pageSize: number): Promise<any> {
+    return MiningServiceNet.request(subCmd, tag, { pageNum, pageSize }).then((page) => {
+      if (!Array.isArray(page.list) || !Number.isSafeInteger(page.total)) {
+        throw new Error(`${tag} 分页数据格式错误`);
+      }
+      if (!page.list.every((item: any) => isUint(item?.tokenId))) {
+        throw new Error(`${tag} 包含无效的精灵编号`);
+      }
+      return page;
+    });
+  }
+
+  /** 逐页读取；翻页期间数据可能变动，按 tokenId 去重 */
+  private static async collectPages<T extends { tokenId: string }>(
+    load: (pageNum: number) => Promise<MiningPage<T>>,
+  ): Promise<T[]> {
+    const result = new Map<string, T>();
+    for (let pageNum = 1; ; pageNum++) {
+      const page = await load(pageNum);
+      page.list.forEach((item) => result.set(item.tokenId, item));
+      if (page.list.length === 0 || pageNum * MAX_PAGE_SIZE >= page.total) break;
+    }
+    return Array.from(result.values());
+  }
+
+  private static request(
+    subCmd: number,
+    tag: string,
+    options?: { data?: string; pageNum?: number; pageSize?: number },
+  ): Promise<any> {
+    MiningServiceNet.registerHandlers();
+    const previous = MiningServiceNet.queues.get(subCmd) || Promise.resolve();
+    const current = previous.catch((): void => undefined)
+      .then(() => MiningServiceNet.sendRequest(subCmd, tag, options));
+    MiningServiceNet.queues.set(subCmd, current);
+    return current;
+  }
+
+  private static sendRequest(
+    subCmd: number,
+    tag: string,
+    options?: { data?: string; pageNum?: number; pageSize?: number },
+  ): Promise<any> {
+    if (!UserTokenManager.hasToken) return Promise.reject(new Error("请先登录钱包"));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        MiningServiceNet.pendingRequests.delete(subCmd);
+        reject(new Error(`${tag} 请求超时`));
+      }, REQUEST_TIMEOUT);
+      MiningServiceNet.pendingRequests.set(subCmd, { resolve, reject, timer, token: UserTokenManager.token });
+      const sent = this.query(CmdDataModel.MiningCmd, subCmd, tag, options);
+      if (!sent) {
+        clearTimeout(timer);
+        MiningServiceNet.pendingRequests.delete(subCmd);
+        reject(new Error(`${tag} 请求发送失败，请检查网络连接`));
+      }
+    });
+  }
+
+  private static resolveRequest(subCmd: number, data: Uint8Array): void {
+    const pending = MiningServiceNet.pendingRequests.get(subCmd);
+    if (!pending) {
+      LogUtils.warn(`[Mining] 收到无对应请求的响应: 10-${subCmd}`);
+      return;
+    }
+    clearTimeout(pending.timer);
+    MiningServiceNet.pendingRequests.delete(subCmd);
+
+    try {
+      if (pending.token !== UserTokenManager.token) throw new Error("登录账户已变化，请刷新页面");
+      const response = decodeResponseProto(data);
+      // 失败时 data 为空串，不能解析
+      if (!response.success) throw new Error(response.msg || `挖矿接口请求失败 ${response.code ?? ""}`);
+      const body = JSON.parse(response.data || "");
+      if (!body || !Number.isSafeInteger(body.chainId) || body.chainId < 1
+        || !isAddress(body.poolAddress) || body.nftType !== ELVES_NFT_TYPE) {
+        throw new Error(`挖矿接口 10-${subCmd} 返回的合约信息无效`);
+      }
+      pending.resolve(body);
+    } catch (err) {
+      pending.reject(err instanceof Error ? err : new Error(String(err)));
+    }
   }
 }
