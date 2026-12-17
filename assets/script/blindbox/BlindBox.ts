@@ -1,45 +1,22 @@
 import {
     _decorator, Button, Color, Component, Enum, instantiate, isValid,
-    Label, Node, Sprite, SpriteFrame,
+    Label, Node, RichText, Sprite, SpriteFrame,
 } from 'cc';
 import { BlindBoxPopup, BlindBoxResult, BlindBoxType, DrawCount } from './BlindBoxPopup';
-import { BlindBoxOwnMap, fetchBlindBoxRecords } from './BlindBoxApi';
+import { BlindBoxOwnMap, canOpenPrize, fetchBlindBoxRecords } from './BlindBoxApi';
 import BlindBoxOpen from './BlindBoxOpen';
 import type { BlindBoxOpenOutcome } from './BlindBoxOpen';
 import { buildRewardViews } from './BlindBoxReward';
 import BlindBoxServiceNet from '../../serviceNet/BlindBoxServiceNet';
 import type { BlindBoxOwnRecord } from '../../serviceNet/BlindBoxServiceNet';
 import { util } from '../../common/util/Util';
+import { addUint, compareUint, subtractUint } from '../common/utils/number';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 
 const { ccclass, property } = _decorator;
 
 function hasEnough(owned: string, count: number): boolean {
-    const normalized = owned.replace(/^0+(?=\d)/, '');
-    const required = String(count);
-    return normalized.length > required.length
-        || (normalized.length === required.length && normalized >= required);
-}
-
-function compareCount(left: string, right: string): number {
-    const a = left.replace(/^0+(?=\d)/, '');
-    const b = right.replace(/^0+(?=\d)/, '');
-    if (a.length !== b.length) return a.length < b.length ? -1 : 1;
-    return a === b ? 0 : a < b ? -1 : 1;
-}
-
-function subtractCount(owned: string, count: number): string {
-    const digits = owned.split('').map(Number);
-    let borrow = count;
-    for (let i = digits.length - 1; i >= 0 && borrow > 0; i--) {
-        digits[i] -= borrow % 10;
-        borrow = Math.floor(borrow / 10);
-        if (digits[i] < 0) {
-            digits[i] += 10;
-            borrow++;
-        }
-    }
-    return digits.join('').replace(/^0+(?=\d)/, '');
+    return compareUint(owned, String(count)) >= 0;
 }
 
 /** 单个页签的配置 */
@@ -59,6 +36,12 @@ export class BlindBoxTab {
 
     @property({ type: SpriteFrame, displayName: '消耗品图标' })
     costIcon: SpriteFrame | null = null;
+
+    @property({ type: SpriteFrame, displayName: '页面背景图' })
+    background: SpriteFrame | null = null;
+
+    @property({ type: SpriteFrame, displayName: '顶部数量图标', tooltip: '不配置则使用消耗品图标' })
+    numIcon: SpriteFrame | null = null;
 }
 
 @ccclass('BlindBox')
@@ -96,17 +79,26 @@ export class BlindBox extends Component {
     @property({ type: Button, displayName: '拆10次按钮' })
     openTenBtn: Button | null = null;
 
-    @property({ type: Label, displayName: '拆1次-消耗数量' })
-    costOneNum: Label | null = null;
+    @property({ type: RichText, displayName: '拆1次-消耗数量' })
+    costOneNum: RichText | null = null;
 
-    @property({ type: Label, displayName: '拆10次-消耗数量' })
-    costTenNum: Label | null = null;
+    @property({ type: RichText, displayName: '拆10次-消耗数量' })
+    costTenNum: RichText | null = null;
 
     @property({ type: Sprite, displayName: '拆1次-消耗图标' })
     costOneIcon: Sprite | null = null;
 
     @property({ type: Sprite, displayName: '拆10次-消耗图标' })
     costTenIcon: Sprite | null = null;
+
+    @property({ type: Sprite, displayName: '页面背景', tooltip: 'blind/bg' })
+    bgSprite: Sprite | null = null;
+
+    @property({ type: Sprite, displayName: '顶部数量-图标', tooltip: 'body/blindbox-num/icon' })
+    numIconSprite: Sprite | null = null;
+
+    @property({ type: Label, displayName: '顶部数量-文字', tooltip: 'body/blindbox-num/num' })
+    numLabel: Label | null = null;
 
     @property({ type: BlindBoxPopup, displayName: '结果弹窗' })
     popup: BlindBoxPopup | null = null;
@@ -183,7 +175,7 @@ export class BlindBox extends Component {
         const refreshedIndex = refreshed.findIndex(record => record.boxIdText === boxIdText);
         const refreshedRecord = refreshedIndex >= 0 ? refreshed[refreshedIndex] : null;
         const refreshedCount = refreshedRecord?.countText ?? '0';
-        const count = compareCount(refreshedCount, ownedAfter) > 0 ? ownedAfter : refreshedCount;
+        const count = compareUint(refreshedCount, ownedAfter) > 0 ? ownedAfter : refreshedCount;
         const records = refreshed.filter(record => record.boxIdText !== boxIdText);
 
         if (count !== '0') {
@@ -198,25 +190,34 @@ export class BlindBox extends Component {
         this._refreshCost();
     }
 
+    /** 当前页签类型可以开的盲盒，数量多的在前 */
+    private _boxesOf(type: BlindBoxType): BlindBoxOwnRecord[] {
+        return this._myBoxes
+            .filter(record => canOpenPrize(record.boxIdText, type))
+            .sort((a, b) => compareUint(this._own?.[b.boxIdText] ?? '0', this._own?.[a.boxIdText] ?? '0'));
+    }
+
+    /** 刷新顶部数量和两个按钮的消耗 */
     private _refreshCost() {
         const tab = this.tabList[this._index];
         if (!tab) return;
 
-        const firstBox = this._myBoxes[0];
-        const own = this._own
-            ? (firstBox ? this._own[firstBox.boxIdText] ?? '0' : '0')
-            : null;
+        const counts = this._own ? this._boxesOf(tab.type).map(box => this._own![box.boxIdText] ?? '0') : null;
+        // 一次只能开同一种盲盒，按钮用数量最多的那种；顶部显示该类型的总数
+        const own = counts ? counts[0] ?? '0' : null;
         this._setCost(this.costOneNum, this.costOneIcon, tab, own, 1);
         this._setCost(this.costTenNum, this.costTenIcon, tab, own, 10);
+        if (this.numLabel) this.numLabel.string = counts ? counts.reduce(addUint, '0') : '--';
     }
 
-    private _setCost(label: Label | null, icon: Sprite | null, tab: BlindBoxTab, own: string | null, count: DrawCount) {
+    private _setCost(label: RichText | null, icon: Sprite | null, tab: BlindBoxTab, own: string | null, count: DrawCount) {
         this._setFrame(icon, tab.costIcon);
         if (!label) return;
-        label.string = `${own ?? '--'}/${count}`;
-        label.color = own !== null && hasEnough(own, count)
-            ? new Color(80, 230, 100)
-            : new Color(255, 80, 80);
+        const countString = '<color=#00ff00>' + count + '</color>';
+        label.string = own !== null
+            ? `${own} ${countString}`
+            : `<color=#00ff00>--</color> ${countString}`
+
     }
 
     private async _onClickOpen(count: DrawCount) {
@@ -261,15 +262,15 @@ export class BlindBox extends Component {
             return;
         }
 
-        const firstBox = this._myBoxes[0];
-        if (!firstBox) {
-            util.message.showUpMessage(this.node, '当前没有可开盒的盲盒。');
+        const box = this._boxesOf(tab.type)[0];
+        if (!box) {
+            util.message.showUpMessage(this.node, `当前没有可开的「${tab.title}」`);
             return;
         }
 
         let boxIdText: string;
         try {
-            boxIdText = this._getBoxIdText(firstBox);
+            boxIdText = this._getBoxIdText(box);
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             util.message.showUpMessage(this.node, `持有盲盒数据无效：${message}`);
@@ -277,7 +278,7 @@ export class BlindBox extends Component {
         }
         const owned = this._own[boxIdText] ?? '0';
         if (!hasEnough(owned, count)) {
-            util.message.showUpMessage(this.node, '第一个持有盲盒数量不足。');
+            util.message.showUpMessage(this.node, `「${tab.title}」数量不足`);
             return;
         }
 
@@ -346,7 +347,7 @@ export class BlindBox extends Component {
         // 更新 Loading 文字：show 换文字，hide 抵消计数
         LoadingManager.show('正在加载奖励');
         LoadingManager.hide();
-        const ownedAfter = subtractCount(owned, count);
+        const ownedAfter = subtractUint(owned, String(count));
         if (this._own && isValid(this, true)) {
             this._own[boxIdText] = ownedAfter;
             this._refreshCost();
@@ -417,7 +418,10 @@ export class BlindBox extends Component {
         if (index < 0 || index >= this._items.length || index === this._index) return;
         this._index = index;
 
+        const tab = this.tabList[index];
         this._items.forEach((item, i) => this._refreshItem(item, this.tabList[i], i === index));
+        this._setFrame(this.bgSprite, tab.background, true);
+        this._setFrame(this.numIconSprite, tab.numIcon ?? tab.costIcon, true);
         this._refreshCost();
 
         this.node.emit(BlindBox.TAB_CHANGED, index);
@@ -437,9 +441,11 @@ export class BlindBox extends Component {
         }
     }
 
-    /** 没配置图片时保留原来的图 */
-    private _setFrame(sprite: Sprite | null | undefined, frame: SpriteFrame | null) {
-        if (sprite && frame) sprite.spriteFrame = frame;
+    /** 没配置图片时保留原来的图；keepSize 为 true 时不随图片改变节点大小 */
+    private _setFrame(sprite: Sprite | null | undefined, frame: SpriteFrame | null, keepSize = false) {
+        if (!sprite || !frame) return;
+        if (keepSize) sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        sprite.spriteFrame = frame;
     }
 
     onDestroy() {

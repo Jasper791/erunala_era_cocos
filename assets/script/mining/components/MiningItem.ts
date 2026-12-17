@@ -2,19 +2,17 @@ import { _decorator, Component, Label, Sprite, Button, SpriteFrame } from 'cc';
 const { ccclass, property } = _decorator;
 
 export interface MiningPet {
-    id: number | string;        // 链上 tokenId, 接口返回字符串, 禁止转 Number
+    id: number;
     name: string;
-    level?: number;             // 稀有度等级 rarityTier, 缺失时不显示
+    level: number;
     type: 'pet' | 'equip';      // 精灵 / 装备
-    icon?: SpriteFrame;         // 图标，可后续异步加载
-    image?: string;             // 服务端图片标识
+    icon?: SpriteFrame;         // 图标 (加载完成后才有)
+    imageUrl?: string;          // 服务器图片地址
+    resourceId?: string;        // 本地精灵资源编号, 服务器图片失败时使用
     isMining: boolean;          // 是否正在挖矿
-    startTime: number;          // 开始挖矿时间戳(ms)
-    power?: string;             // 算力 (仅挖矿中)
-    canStake?: boolean;         // 是否可质押 (仅背包)
-    reason?: string;            // 不可质押的原因 (仅背包)
-    isUse?: boolean;            // 挖矿中 / 已佩戴
-    reward?: string;            // 仅 MiningMock 使用, 例如 "100ERA、100ERG"
+    startTime: number;          // 开始挖矿时间戳(ms), 0 表示未知
+    reward: string;             // 例如 "100ERA、100ERG"
+    power?: number;             // 算力 (真实接口数据才有)
 }
 
 /** 时长格式化: 0天20时20分 */
@@ -51,17 +49,28 @@ export class MiningItem extends Component {
         this._onStop = cbs.onStop ?? null;
         this._onHarvest = cbs.onHarvest ?? null;
 
-        if (data.icon) this.iconSprite.spriteFrame = data.icon;
-        this.levelLabel && (this.levelLabel.string = data.level === undefined ? '' : String(data.level));
-        this.nameLabel.string = data.name;
-        // 接口没有单只精灵的待领金额, 这里展示该精灵的算力
-        this.rewardLabel.string = `算力: ${data.power ?? '—'}`;
+        if (data.icon) this.setIcon(data.icon);
+        if (this.levelLabel) this.levelLabel.string = String(data.level);
+        if (this.nameLabel) this.nameLabel.string = data.name;
+        if (this.rewardLabel) {
+            this.rewardLabel.string = data.power !== undefined ? `算力: ${data.power}` : `收益: ${data.reward}`;
+        }
         this.refreshTime();
+    }
+
+    /** 更新头像 (图片异步加载完成后调用) */
+    setIcon(frame: SpriteFrame) {
+        if (!this.iconSprite) return;
+        // 固定为预制体里设置的大小, 避免服务器图片按原图尺寸撑大
+        this.iconSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        this.iconSprite.spriteFrame = frame;
     }
 
     /** 每秒调用刷新时长 */
     refreshTime() {
-        if (!this.data) return;
-        this.timeLabel.string = `时长: ${formatDuration(Date.now() - this.data.startTime)}`;
+        if (!this.data || !this.timeLabel) return;
+        this.timeLabel.string = this.data.startTime > 0
+            ? `时长: ${formatDuration(Date.now() - this.data.startTime)}`
+            : '时长: --';
     }
 }
