@@ -209,8 +209,8 @@
         "progress": 1,
         "state": "success",
         "stage": "build",
-        "message": "2026-12-17 12:31:21 build success in 1 min 2 s!",
-        "detailMessage": "TypeError: Cannot read property 'constructor' of null\r    at Function._findComponents (/Applications/Cocos/Creator/3.8.4/CocosCreator.app/Contents/Resources/resources/3d/engine/bin/.cache/dev/editor/b...",
+        "message": "2026-12-17 15:15:50 build success in 32 s!",
+        "detailMessage": "Output asset in bundles success, progress: 24%\r",
         "options": {
           "name": "erunala_era_cocos",
           "server": "",
@@ -387,12 +387,12 @@
           "__version__": "1.3.8",
           "__version": "1.3.8",
           "buildMode": "normal",
-          "__builderUiTaskNavigation": "mxr7mdg0-bzq3a40x729:3",
-          "__builderUiTaskTime": 1797490819581,
+          "__builderUiTaskNavigation": "mxrdijnp-49dci7z1kku:3",
+          "__builderUiTaskTime": 1797500717728,
           "logDest": "project://temp/builder/log/web-mobile2026-12-16 10-06.log",
           "taskId": "1797386791782"
         },
-        "time": "2026-12-17 12:30:19",
+        "time": "2026-12-17 15:15:17",
         "dirty": false
       }
     }

@@ -14,6 +14,7 @@ import HandleMgr from '../../serviceNet/mgr/HandleMgr';
 import LogUtils from '../../common/util/LogUtils';
 import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
 import { getConfig, stockConfig } from '../../common/Config';
+import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 const { ccclass, property } = _decorator;
 
 @ccclass('LoginUiComponent')

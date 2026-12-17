@@ -1,10 +1,10 @@
 import { Canvas, Director, director, instantiate, isValid, Prefab, resources } from 'cc';
+import { EDITOR } from 'cc/env';
 import { Loading } from './Loading';
 
 /**
- * Loading 管理器，不用挂到节点上，直接调用。
+ * Loading 管理器，不用挂到节点上，直接调用。预制体会在首个场景启动后自动加载。
  *
- *   LoadingManager.preload();                              // 进游戏时调用一次
  *   LoadingManager.show('正在加载');                        // 文字可省略
  *   LoadingManager.hide();                                 // 与 show 成对调用
  *   const data = await LoadingManager.run(() => request(), '正在登录'); // 自动 show / hide
@@ -16,45 +16,17 @@ export class LoadingManager {
 
     private static inst: Loading | null = null;
     private static prefab: Prefab | null = null;
-    private static loading: Promise<void> | null = null;
+    private static loading = false;
     private static count = 0;
     private static text = '';
-    private static listening = false;
 
     static get isShowing(): boolean {
         return this.count > 0;
     }
 
-    /** 提前加载预制体，可以 await，也可以不等 */
-    static preload(): Promise<void> {
-        if (this.prefab) return Promise.resolve();
-        if (this.loading) return this.loading;
-        this.loading = new Promise<void>(resolve => {
-            resources.load(this.prefabPath, Prefab, (err, prefab) => {
-                this.loading = null;
-                if (err) {
-                    console.error(`[LoadingManager] 加载 resources/${this.prefabPath} 失败`, err);
-                } else {
-                    prefab.addRef();
-                    this.prefab = prefab;
-                    if (this.count > 0) this.display(); // 加载期间已经有人调用了 show
-                }
-                resolve();
-            });
-        });
-        return this.loading;
-    }
-
     static show(text = ''): void {
         this.count++;
         this.text = text;
-        if (!this.listening) {
-            this.listening = true;
-            // 切场景会销毁旧节点；如果还有未结束的 show，在新场景里接着显示
-            director.on(Director.EVENT_AFTER_SCENE_LAUNCH, () => {
-                if (this.count > 0 && this.prefab) this.display();
-            });
-        }
         if (this.prefab) this.display();
         else this.preload();
     }
@@ -78,6 +50,32 @@ export class LoadingManager {
         } finally {
             this.hide();
         }
+    }
+
+    /** 脚本加载时自动执行一次，见文件末尾 */
+    private static init(): void {
+        if (EDITOR) return; // 编辑器里编辑场景时不加载
+        director.on(Director.EVENT_AFTER_SCENE_LAUNCH, () => {
+            this.preload();
+            // 切场景会销毁旧节点；如果还有未结束的 show，在新场景里接着显示
+            if (this.count > 0 && this.prefab) this.display();
+        });
+        if (director.getScene()) this.preload(); // 脚本在分包里，加载时场景已经启动
+    }
+
+    private static preload(): void {
+        if (this.prefab || this.loading) return;
+        this.loading = true;
+        resources.load(this.prefabPath, Prefab, (err, prefab) => {
+            this.loading = false;
+            if (err) {
+                console.error(`[LoadingManager] 加载 resources/${this.prefabPath} 失败`, err);
+                return;
+            }
+            prefab.addRef();
+            this.prefab = prefab;
+            if (this.count > 0) this.display(); // 加载期间已经有人调用了 show
+        });
     }
 
     private static alive(): boolean {
@@ -104,3 +102,5 @@ export class LoadingManager {
         this.inst!.open(this.text);
     }
 }
+
+LoadingManager['init']();
