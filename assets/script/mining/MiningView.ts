@@ -471,50 +471,75 @@ export class MiningView extends Component {
         await this.runTx(() => MiningContract.unstake(pet.id, this.toastRoot));
     }
 
-    /** 收获(单个): 先弹窗确认 */
+    /** 收获(单个): 先调合约 pendingReward 查该 NFT 待领取, 确认后调用合约 claimReward */
     private async onHarvestOne(pet: MiningPet) {
         if (this._busy || this._popupOpen) return;
 
-        // 接口没有单只精灵的待领金额, 弹窗不显示数字, 实际到账以交易事件为准
-        const ok = await this.showHarvestPopup(pet.name, [], '单只精灵的收益以实际到账为准，收获后该精灵继续挖矿');
+        const raw = await this.queryPending(() => MiningContract.pendingReward(pet.id));
+        if (raw === null || !this.alive) return;
+        if (raw === '0') {
+            this.toast('该精灵暂无可领取的收益');
+            return;
+        }
+
+        const ok = await this.showHarvestPopup(pet.name, await this.eraRewards(raw), '收获后收益将转入钱包，该NFT将继续保持挖矿状态');
         if (!ok || !this.alive) return;
 
         await this.runTx(() => MiningContract.claim(pet.id, this.toastRoot), undefined, o => this.showClaimResult(o));
     }
 
-    /** 一键收获: 调用合约 claimAll, 领取该钱包在矿池内全部 NFT 的收益 */
+    /** 一键收获: 先调合约 getUserPendingRewards 查待领取总额, 确认后调用合约 claimAll */
     private async onHarvestAll() {
         if (this._busy || this._popupOpen) return;
 
-        let pending: MiningPendingReward | null = null;
-        this._busy = true;
-        try {
-            pending = await LoadingManager.run(() => MiningServiceNet.queryMiningPendingReward(), '正在查询收益');
-            if (this.alive) this.applyPending(pending);
-        } catch (e) {
-            console.warn('[MiningView] 查询待领取收益失败:', e);
-        } finally {
-            this._busy = false;
-        }
-        if (!this.alive) return;
-
-        const known = pending?.status === 'OK';
-        if ((known && pending!.rawAmount === '0') || (!known && this._miningPets.length === 0)) {
+        const raw = await this.queryPending(() => MiningContract.getUserPendingRewards());
+        if (raw === null || !this.alive) return;
+        if (raw === '0') {
             this.toast('暂无可领取的收益');
             return;
         }
 
-        const amount = this.pendingAmount(pending);
-        const ok = await this.showHarvestPopup(
-            '全部NFT',
-            amount === null ? [] : [{ key: ERA_ICON_KEY, amount: Number(amount) }],
-            amount === null
-                ? '待领取金额暂时无法获取，以实际到账为准'
-                : '钱包矿池待领取：包含该钱包质押的全部NFT，收获后继续挖矿',
-        );
+        const ok = await this.showHarvestPopup('全部NFT', await this.eraRewards(raw), '收获后收益将转入钱包，所有NFT将继续保持挖矿状态');
         if (!ok || !this.alive) return;
 
         await this.runTx(() => MiningContract.claimAll(this.toastRoot), undefined, o => this.showClaimResult(o));
+    }
+
+    /** 合约查询待领取(最小单位); 失败时提示并返回 null。精度 / 币种来自服务端 10-7, 还没拿到时补查一次 */
+    private async queryPending(query: () => Promise<string>): Promise<string | null> {
+        this._busy = true;
+        try {
+            return await LoadingManager.run(async () => {
+                const [total] = await Promise.all([
+                    query(),
+                    this._pending ? null : MiningServiceNet.queryMiningPendingReward()
+                        .then(p => { if (this.alive) this.applyPending(p); })
+                        .catch(e => console.warn('[MiningView] 查询代币精度失败:', e)),
+                ]);
+                return total;
+            }, '正在查询收益');
+        } catch (e: any) {
+            console.warn('[MiningView] 合约查询待领取收益失败:', e);
+            if (this.alive) this.toast(`查询待领取收益失败：${e?.message ?? e}`);
+            return null;
+        } finally {
+            this._busy = false;
+        }
+    }
+
+    /** 弹窗里显示的 ERA 收益; 精度未知时返回空 (只显示文字) */
+    private async eraRewards(raw: string): Promise<MiningReward[]> {
+        const amount = this.rawToAmount(raw);
+        if (amount === null) return [];
+        // 预制体 rewardIcons 没配图标时用这里加载的
+        const frame = await ImageLoader.load(ERA_ICON_PATH).catch((): null => null);
+        return [{ key: ERA_ICON_KEY, amount: Number(amount), frame }];
+    }
+
+    /** 合约返回的最小单位 -> 显示金额; 未知(含精度未知)返回 null */
+    private rawToAmount(raw: string): string | null {
+        const amount = formatTokenAmount(raw, this._pending?.decimals);
+        return amount === '—' ? null : shortAmount(amount);
     }
 
     /** 执行一笔链上操作: 锁按钮 -> 钱包签名 -> 核验 -> 提示 -> 刷新 10-4 / 10-5 / 10-7 */
@@ -601,16 +626,15 @@ export class MiningView extends Component {
         if (!this.harvestTipPrefab) { console.error('[MiningView] 未设置 harvestTipPrefab'); return Promise.resolve(false); }
 
         const content = instantiate(this.harvestTipPrefab);
-        const tip = content.getComponent(HarvestContentTip);
-        if (tip) {
-            tip.tipsOne = tips;
-            tip.setData({ name, rewards, isAll: false });
-        }
+        // 预制体根节点没挂 HarvestContentTip 时补挂, 否则只会显示预制体里的静态文字
+        const tip = content.getComponent(HarvestContentTip) ?? content.addComponent(HarvestContentTip);
+        tip.tipsOne = tips;
+        tip.setData({ name, rewards, isAll: false });
 
         return this.openConfirm({
             title: '收获确认',
             contentNode: content,
-            confirmText: '确认',
+            confirmText: '确认收获',
             cancelText: '取消',
         });
     }

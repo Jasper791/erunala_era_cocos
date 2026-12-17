@@ -14,6 +14,8 @@ const MINING_POOL_ABI = [
   abiMethod("claimReward", ["uint256"]),
   abiMethod("claimAll", []),
   abiMethod("getUserStakes", ["address"], ["uint256[]"]),
+  abiMethod("getUserPendingRewards", ["address"], ["uint256"]),
+  abiMethod("pendingReward", ["uint256"], ["uint256"]),
 ];
 
 const PENDING_KEY = "erunala_mining_pending_tx";
@@ -69,6 +71,39 @@ export default class MiningContract {
   /** 一键领取该钱包在矿池内全部 NFT 的奖励 */
   static claimAll(parent: Node): Promise<MiningTxOutcome> {
     return this.run("CLAIM", "", parent);
+  }
+
+  /**
+   * 查询当前钱包在矿池内全部质押 NFT 的待领取奖励总额（预估，只读）。
+   * 返回代币最小单位的字符串（ERA），换算显示用 formatTokenAmount。
+   */
+  static async getUserPendingRewards(): Promise<string> {
+    const { pool, wallet } = await this.readPool();
+    return this.toUint(await pool.methods.getUserPendingRewards(wallet).call());
+  }
+
+  /**
+   * 查询单个已质押 NFT 的待领取奖励（预估，只读）；未质押或暂无产出时为 "0"。
+   * 返回代币最小单位的字符串（ERA）。
+   */
+  static async pendingReward(tokenId: string): Promise<string> {
+    if (!isUint(tokenId)) throw new Error("精灵编号无效");
+    const { pool } = await this.readPool();
+    return this.toUint(await pool.methods.pendingReward(tokenId).call());
+  }
+
+  /** 只读查询用的矿池合约：核对钱包和网络，避免读到别的链上的数据 */
+  private static async readPool(): Promise<{ pool: any; wallet: string }> {
+    const wallet = await ContractHelper.connect();
+    const { chainId, poolAddress } = await MiningServiceNet.queryMiningContractInfo();
+    await ContractHelper.verify(wallet, chainId);
+    return { pool: ContractHelper.contract(MINING_POOL_ABI, poolAddress, "矿池合约"), wallet };
+  }
+
+  private static toUint(value: unknown): string {
+    const text = String(value);
+    if (!isUint(text)) throw new Error("无法读取待领取奖励");
+    return text;
   }
 
   /** 进入页面时恢复上次未确认的交易：只查结果，不重发 */

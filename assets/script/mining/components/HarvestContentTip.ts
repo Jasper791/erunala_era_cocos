@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Label, RichText, Sprite, SpriteFrame, instantiate } from 'cc';
+import { _decorator, Component, Node, Label, RichText, Sprite, SpriteFrame, instantiate, UITransform, Layout, Color, LabelOutline } from 'cc';
 
 const { ccclass, property } = _decorator;
 
@@ -6,7 +6,12 @@ const { ccclass, property } = _decorator;
 export interface MiningReward {
     key: string;
     amount: number;
+    /** 直接指定图标 (优先于 rewardIcons 里按 key 配置的) */
+    frame?: SpriteFrame | null;
 }
+
+/** 预制体没配置收益模板时, 代码生成的收益格子尺寸 */
+const REWARD_SIZE = 110;
 
 /** 编辑器里配置: 收益 key -> 图标 */
 @ccclass('MiningRewardIcon')
@@ -78,6 +83,7 @@ export class HarvestContentTip extends Component {
 
     /** 填充弹窗内容(可在节点加入场景前调用) */
     setData(data: HarvestTipData) {
+        this.bindNodes();
         if (this.richText) {
             this.richText.string = `<color=${this.nameColor}>${data.name}</color> 本次收获`;
         }
@@ -97,10 +103,17 @@ export class HarvestContentTip extends Component {
 
         const tpl = this.rewardTemplate;
         wrap.active = rewards.length > 0;
-        if (!tpl) return;
-        tpl.active = false;
+        if (tpl) tpl.active = false;
 
         for (const rw of rewards) {
+            const frame = rw.frame ?? this.rewardIcons.find(r => r.key === rw.key)?.frame;
+            if (!tpl) {
+                // 预制体里没有收益模板: 用代码生成 图标 + 数量
+                const n = this.createRewardNode(rw.amount, frame ?? null, wrap.layer);
+                n.parent = wrap;
+                this._spawned.push(n);
+                continue;
+            }
             const n = instantiate(tpl);
             n.active = true;
             n.parent = wrap;
@@ -109,13 +122,52 @@ export class HarvestContentTip extends Component {
             const label = n.getComponentInChildren(Label);
             if (label) label.string = String(rw.amount);
 
-            const frame = this.rewardIcons.find(r => r.key === rw.key)?.frame;
             if (frame) {
                 const icon = this.findIcon(n);
                 const sp = icon.getComponent(Sprite) ?? n.getComponentInChildren(Sprite);
                 if (sp) sp.spriteFrame = frame;
             }
         }
+        wrap.getComponent(Layout)?.updateLayout();
+    }
+
+    /** 编辑器里没拖引用时, 按预制体里的节点名自动查找 (RichText / wrap / tips) */
+    private bindNodes() {
+        if (!this.richText) this.richText = this.node.getChildByName('RichText')?.getComponent(RichText) ?? null;
+        if (!this.wrap) this.wrap = this.node.getChildByName('wrap');
+        if (!this.tipsNode) this.tipsNode = this.node.getChildByName('tips');
+    }
+
+    /** 代码生成一个收益格子: 图标铺满, 数量在右下角 */
+    private createRewardNode(amount: number, frame: SpriteFrame | null, layer: number): Node {
+        const root = new Node('reward');
+        root.layer = layer;
+        root.addComponent(UITransform).setContentSize(REWARD_SIZE, REWARD_SIZE);
+
+        const icon = new Node('icon');
+        icon.layer = layer;
+        icon.parent = root;
+        icon.addComponent(UITransform).setContentSize(REWARD_SIZE, REWARD_SIZE);
+        const sp = icon.addComponent(Sprite);
+        sp.sizeMode = Sprite.SizeMode.CUSTOM;
+        if (frame) sp.spriteFrame = frame;
+
+        const text = new Node('amount');
+        text.layer = layer;
+        text.parent = root;
+        const tf = text.addComponent(UITransform);
+        tf.setAnchorPoint(1, 0);
+        text.setPosition(REWARD_SIZE / 2 - 6, -REWARD_SIZE / 2 + 4);
+        const label = text.addComponent(Label);
+        label.fontSize = 26;
+        label.lineHeight = 30;
+        label.isBold = true;
+        label.color = Color.WHITE;
+        label.string = String(amount);
+        const outline = text.addComponent(LabelOutline);
+        outline.color = new Color(60, 40, 20, 255);
+        outline.width = 2;
+        return root;
     }
 
     /** 在复制出的收益节点里找图标节点: 优先同名 icon, 否则用节点自身 */
