@@ -1,13 +1,16 @@
-import { _decorator, Component, Node, Label, Sprite, SpriteFrame, Button, BlockInputEvents, resources } from 'cc';
+import { _decorator, Component, Node, Label, Sprite, SpriteFrame, Button, BlockInputEvents, resources, assetManager, ImageAsset, Texture2D } from 'cc';
 import type { MarketData } from '../market-item/MarketData';
 import { NumberInput } from '../../number-input/NumberInput'; // 按 NumberInput.ts 的实际位置修改
+import BlindBoxPurchase from '../../../../script/blindbox/BlindBoxPurchase';
+import type { BlindBoxPurchaseItem } from '../../../../script/blindbox/BlindBoxPurchase';
+import { util } from '../../../../common/util/Util';
 const { ccclass, property } = _decorator;
 
 /** 弹窗用到的展示字段。字段名如与 MarketData 不一致，请改这里和 show() */
 type BuyGoods = MarketData & {
     name?: string;
-    owned?: number;
-    icon?: SpriteFrame | string; // SpriteFrame，或 resources 下的图片路径
+    owned?: number | string;
+    icon?: SpriteFrame | string | null; // SpriteFrame、远程图片 URL 或 resources 下的图片路径
 };
 
 /** 购买回调，返回 true 表示购买成功 */
@@ -91,6 +94,36 @@ export class BuyPop extends Component {
         this.numberInput?.setValue(1);
     }
 
+    /** 绑定盲盒商城行并使用服务端预览、钱包合约购买流程 */
+    showBlindBox(goods: BlindBoxPurchaseItem, onPurchased?: () => void) {
+        if (this._buying) return;
+        const remaining = goods.remainingStock === undefined ? undefined : Number(goods.remainingStock);
+        if (remaining === 0) {
+            if (this.node.parent) this.showMessage('该盲盒已售罄');
+            return;
+        }
+
+        const mapped: BuyGoods = {
+            id: goods.id,
+            name: goods.boxName || `盲盒${goods.boxIdText}`,
+            desc: goods.description || '',
+            icon: goods.boxImage || null,
+            owned: goods.myCount ?? 0,
+            limit: remaining !== undefined && Number.isSafeInteger(remaining) && remaining > 0
+                ? Math.min(remaining, this.unlimitedMax)
+                : undefined,
+            bought: 0,
+        };
+        this.show(mapped, async (count) => {
+            const purchased = await BlindBoxPurchase.purchase(goods, count, this.node.parent || this.node);
+            if (purchased) {
+                this.close();
+                onPurchased?.();
+            }
+            return purchased;
+        });
+    }
+
     /** 关闭弹窗（购买请求进行中不允许关闭） */
     close() {
         if (this._buying) return;
@@ -98,11 +131,27 @@ export class BuyPop extends Component {
         this.node.active = false;
     }
 
-    private setIcon(icon?: SpriteFrame | string) {
+    private setIcon(icon?: SpriteFrame | string | null) {
         const token = ++this._iconToken;
         if (!this.avatar) return;
         this.avatar.spriteFrame = icon instanceof SpriteFrame ? icon : null;
         if (typeof icon !== 'string' || !icon) return;
+
+        if (/^https?:\/\//i.test(icon)) {
+            assetManager.loadRemote<ImageAsset>(icon, (err, image) => {
+                if (err) {
+                    console.warn(`[BuyPop] 图标加载失败: ${icon}`, err);
+                    return;
+                }
+                if (token !== this._iconToken || !this.avatar?.isValid) return;
+                const texture = new Texture2D();
+                texture.image = image;
+                const frame = new SpriteFrame();
+                frame.texture = texture;
+                this.avatar.spriteFrame = frame;
+            });
+            return;
+        }
 
         resources.load(`${icon}/spriteFrame`, SpriteFrame, (err, frame) => {
             if (err) {
@@ -133,6 +182,10 @@ export class BuyPop extends Component {
             ok = await this._onConfirm(count);
         } catch (err) {
             console.warn('[BuyPop] 购买失败', err);
+            if (this.node.parent) {
+                const message = err instanceof Error ? err.message : String(err);
+                this.showMessage(`购买失败：${message}`);
+            }
         }
         if (!this.isValid) return;
 
@@ -144,5 +197,11 @@ export class BuyPop extends Component {
         this._buying = buying;
         const btn = this.buyButton?.getComponent(Button);
         if (btn) btn.interactable = !buying;
+    }
+
+    private showMessage(message: string) {
+        if (this.node.parent) {
+            util.message.showUpMessage(this.node.parent, message);
+        }
     }
 }

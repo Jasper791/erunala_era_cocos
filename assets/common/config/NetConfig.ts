@@ -14,7 +14,7 @@
 export type EnvMode = 'dev' | 'pre' | 'prod'
 
 /** 当前运行环境：dev / pre / prod */
-export const envMode: EnvMode = 'pre'
+export const envMode: EnvMode = 'dev'
 
 /**
  * WebSocket 连接地址（按环境区分）
@@ -23,7 +23,8 @@ export const envMode: EnvMode = 'pre'
  */
 export const wsConfig: Record<EnvMode, { url: string }> = {
     dev: {
-        url: 'ws://192.168.10.2:10100/websocket',
+        // url: 'ws://192.168.10.2:10100/websocket',
+         url: 'wss://ws-connector-pre.pokemontv.org/websocket',
     },
     pre: {
         url: 'wss://ws-connector-pre.pokemontv.org/websocket',

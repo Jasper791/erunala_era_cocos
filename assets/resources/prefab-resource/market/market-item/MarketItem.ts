@@ -123,14 +123,14 @@ export class MarketItem extends BaseListItem<MarketData> {
     }
 
     /** 设置数量：不传则隐藏 */
-    setNum(num?: number) {
+    setNum(num?: number | string) {
         if (!this.numLabel) return;
         this.numLabel.node.active = num !== undefined;
         this.numLabel.string = num !== undefined ? `x${num}` : '';
     }
 
     /** 设置价格 */
-    setPrice(price: number) {
+    setPrice(price: number | string) {
         if (this.priceLabel) {
             this.priceLabel.string = `${price}`;
         }

@@ -1,0 +1,1 @@
+const ERA_TokenAddress = "0xb1Eba5A78C16c0Fc40250AE84dDb88c8804Ce26F";

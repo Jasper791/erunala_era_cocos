@@ -5,10 +5,16 @@ import { SceneNavigatorManager } from '../common/sceneNavigator/SceneNavigatorMa
 import { BuyPop } from '../../resources/prefab-resource/market/buy/BuyPop';
 import { PreLoadingManager } from '../../resources/prefab-resource/pre-loading/PreLoadingManager';
 import MarketServiceNet from '../../serviceNet/MarketServiceNet';
+import BlindBoxServiceNet from '../../serviceNet/BlindBoxServiceNet';
+import type { BlindBoxListItem } from '../../serviceNet/BlindBoxServiceNet';
 import LogUtils from '../../common/util/LogUtils';
 const { ccclass, property } = _decorator;
 
-type TabKey = 'nft' | 'shop';
+type TabKey = 'nft' | 'shop' | 'blindbox';
+type MarketListItem = MarketData & {
+    source?: 'goods' | 'shop' | 'blindbox';
+    blindBox?: BlindBoxListItem;
+};
 
 @ccclass('Market')
 export class Market extends Component {
@@ -27,9 +33,10 @@ export class Market extends Component {
     @property({ type: Node, tooltip: '空状态提示' })
     emptyTip: Node = null!;
 
-    private _currentTab: TabKey = 'nft';
+    private _currentTab: TabKey = 'blindbox';
     private _loaded = false;   // 首次请求是否已结束
-    private _goods: MarketData[] = [];
+    private _goods: MarketListItem[] = [];
+    private _blindBoxes: BlindBoxListItem[] = [];
     private _items: MarketItem[] = [];
 
     /**
@@ -59,10 +66,17 @@ export class Market extends Component {
             await loading.show('加载中...');
             loading.setProgress(0.3);
             MarketServiceNet.queryGoodsAll();
-            loading.setProgress(0.6);
+            loading.setProgress(0.5);
             MarketServiceNet.queryShopGoodsAll();
+            loading.setProgress(0.7);
+            const blindBoxRequest = BlindBoxServiceNet.queryBoxList()
+                .then((list) => { this._blindBoxes = list; })
+                .catch((err) => {
+                    this._blindBoxes = [];
+                    LogUtils.error('[Market] 查询盲盒商城列表失败', err);
+                });
             loading.setProgress(0.9);
-            await this.waitDataReady(1500);
+            await Promise.all([blindBoxRequest, this.waitDataReady(1500)]);
             loading.setProgress(1);
             await new Promise(res => setTimeout(res, 300));
         } finally {
@@ -107,9 +121,7 @@ export class Market extends Component {
     }
 
     /** 服务端数据 -> MarketData */
-    private buildList(): MarketData[] {
-        console.log(MarketServiceNet.shopList);
-        // TODO: 按 MarketData.ts 的实际字段名调整下面的映射
+    private buildList(): MarketListItem[] {
         if (this._currentTab === 'nft') {
             return MarketServiceNet.goodsList.map((g: any) => ({
                 source: 'goods',
@@ -121,21 +133,49 @@ export class Market extends Component {
                 tokenType: g.token_type_id ?? g.tokenTypeId,
                 tradeSymbol: g.tradeSymbol,
                 tradeTypeId: g.trade_type_id ?? g.tradeTypeId,
-            }) as unknown as MarketData);
+            }) as MarketListItem);
         }
-        return MarketServiceNet.shopList.map((s: any) => ({
-            source: 'shop',
-            id: s.item_id ?? s.itemId ?? s.id,
-            name: s.name,
-            price: s.price_erg ?? s.priceErg,
-            priceEra: s.price_era ?? s.priceEra,
-            itemType: s.item_type ?? s.itemType,
-        }) as unknown as MarketData);
+        if (this._currentTab === 'shop') {
+            return MarketServiceNet.shopList.map((s: any) => ({
+                source: 'shop',
+                id: s.item_id ?? s.itemId ?? s.id,
+                name: s.name,
+                price: s.price_erg ?? s.priceErg,
+                priceEra: s.price_era ?? s.priceEra,
+                itemType: s.item_type ?? s.itemType,
+            }) as MarketListItem);
+        }
+        return this._blindBoxes
+            .filter((box) => box.isOpen !== false)
+            .map((box) => {
+                const paymentName = box.isMainCoin === undefined
+                    ? '支付币种'
+                    : box.isMainCoin ? '主币' : 'ERC20';
+                const description = [
+                    box.description,
+                    box.remainingStock !== undefined ? `剩余库存：${box.remainingStock}` : '',
+                    box.price !== undefined
+                        ? `价格以${paymentName}最小单位计`
+                        : '',
+                ].filter(Boolean).join('\n');
+                const soldOut = box.soldOut === true || String(box.remainingStock) === '0';
+                return {
+                    source: 'blindbox',
+                    blindBox: box,
+                    id: box.id,
+                    name: box.boxName || `盲盒${box.boxIdText}`,
+                    desc: description,
+                    price: box.price,
+                    icon: box.boxImage || null,
+                    num: box.myCount,
+                    soldOut,
+                };
+            });
     }
 
     /** 设置商品列表并刷新，滚动回顶部 */
     setGoods(list: MarketData[]) {
-        this._goods = list;
+        this._goods = list as MarketListItem[];
         this.refreshList();
         this.scrollView?.stopAutoScroll();
         this.scrollView?.scrollToTop(0);
@@ -173,7 +213,7 @@ export class Market extends Component {
         content.getComponent(Layout)?.updateLayout();
     }
 
-    private renderItem(item: MarketItem, goods: MarketData) {
+    private renderItem(item: MarketItem, goods: MarketListItem) {
         const limited = goods.limit !== undefined;
         const left = limited ? Math.max(0, goods.limit! - (goods.bought ?? 0)) : 0;
 
@@ -193,7 +233,20 @@ export class Market extends Component {
             console.warn('[Market] 请在属性检查器中绑定 buyPop');
             return;
         }
+        if (goods.source === 'blindbox' && goods.blindBox) {
+            this.buyPop.showBlindBox(goods.blindBox, () => { void this.refreshBlindBoxList(); });
+            return;
+        }
         this.buyPop.show(goods, (count) => this.purchase(goods, count));
+    }
+
+    private async refreshBlindBoxList() {
+        try {
+            this._blindBoxes = await BlindBoxServiceNet.queryBoxList();
+            if (this.isValid && this._currentTab === 'blindbox') this.renderCurrentTab();
+        } catch (err) {
+            LogUtils.warn('[Market] 刷新盲盒商城列表失败', err);
+        }
     }
 
     private isSoldOut(goods: MarketData): boolean {

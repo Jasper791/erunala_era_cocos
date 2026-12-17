@@ -11,20 +11,20 @@ export type { EnvMode }
 export const mode: EnvMode = envMode
 
 export const chain_data = {
-    dev: {
+   dev: {
         chain: {
-            chainId: `0x${Number(1319).toString(16)}`,
-            chainName: 'AIA Mainnet',
+            chainId: `0x${Number(1320).toString(16)}`,
+            chainName: 'AIA Testnet',
             nativeCurrency: {
                 name: 'AIA',
-                symbol: 'AIA',
+                symbol: 'AIA TEST',
                 decimals: 18,
             },
-            rpcUrls: ['https://aia-dataseed1.aiachain.org'],
-            blockExplorerUrls: ['https://block-explorer.aitd.io/'],
+            rpcUrls: ['https://http-testnet.aitd.io'],
+            blockExplorerUrls: ['https://block-explorer-testnet2.aitd.io/'],
         },
-        id: 1319,
-        rpcUrl: 'https://aia-dataseed1.aiachain.org',
+        id: 1320,
+        rpcUrl: 'https://aia-dataseed1-testnet.aiachain.org'
     },
     pre: {
         chain: {

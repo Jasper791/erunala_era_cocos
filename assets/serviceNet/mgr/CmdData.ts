@@ -96,6 +96,11 @@ export enum BlindBoxCmd {
   QueryBoxList = 4,
   QueryPurchaseLogPage = 5,
   QueryOpenLogPage = 6,
+  QueryMyBlindBoxPage = 7,
+  QueryOpenResult = 8,
+  QueryBoxDetail = 9,
+  QueryPurchaseResult = 10,
+  QueryPurchasePreview = 11,
 }
 
 export enum MiningCmd {

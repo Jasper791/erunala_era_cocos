@@ -5,6 +5,7 @@ import { apiHost } from '../config/NetConfig'
 import devContractConfig from '../../resources/config-rerouce/contract-config/contract_dev'
 import preContractConfig from '../../resources/config-rerouce/contract-config/contract_pre'
 const { ccclass, property } = _decorator;
+console.log(mode)
 
 declare var Web3
 
@@ -244,6 +245,7 @@ export class LinkKit {
     public async init() {
         const chainInfo = chain_data[mode]
         const rpcUrl = chainInfo.rpcUrl
+        console.log('chainInfo:', chainInfo)
 
         const loaded = await loadWeb3()
         if (!loaded) {
@@ -322,6 +324,7 @@ export class LinkKit {
 
     async checChainnet(): Promise<boolean> {
         const chainInfo = chain_data[mode]
+        console.log('[LinkKit] Checking chainId, expected:', chainInfo)
         // init 尚未创建 web3 实例时（如点击发生在钱包初始化过程中）直接跳过，
         // 避免阻塞登录主流程
         if (!this._web3) {

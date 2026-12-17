@@ -1,19 +1,20 @@
 import {
     _decorator, Component, Node, Prefab, instantiate, Label, Sprite, SpriteFrame,
-    Button, Color, Vec3, tween, Tween, isValid,
+    Button, Color, Vec3, tween, Tween, isValid, UITransform,
     RichText,
 } from 'cc';
 import { EquipmentItem } from '../../resources/prefab-resource/equipment/EquipmentItem';
 import { PropItem } from '../../resources/prefab-resource/prop/PropItem';
 import { ElveItem } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
+import { util } from '../../common/util/Util';
 
 const { ccclass, property } = _decorator;
 
 /** 盲盒类型 */
 export enum BlindBoxType {
-    EQUIP = 1,  // 装备
-    PROP = 2,   // 道具
-    SPIRIT = 3, // 精灵
+    EQUIP = 2,  // 装备
+    PROP = 3,   // 道具
+    SPIRIT = 1, // 精灵
 }
 
 /** 抽取次数 */
@@ -29,17 +30,10 @@ export type BlindBoxItemData = EquipItemData | PropItemData | SpiritItemData;
 /** 一次抽取的结果 */
 export interface BlindBoxResult {
     items: BlindBoxItemData[];
-    /** 抽取后剩余的消耗品数量 */
-    own: number;
-}
-
-
-
-/** 一次抽取的结果 */
-export interface BlindBoxResult {
-    items: BlindBoxItemData[];
-    /** 抽取后剩余的消耗品数量 */
-    own: number;
+    /** 开盒后剩余的盲盒数量 */
+    own: number | string;
+    /** 链上开盒结果的展示文本 */
+    displayItems?: string[];
 }
 
 export interface BlindBoxOptions extends BlindBoxResult {
@@ -84,7 +78,7 @@ export class BlindBoxPopup extends Component {
     costNum: RichText = null!;
 
     private _options: BlindBoxOptions | null = null;
-    private _own = 0;
+    private _own = '0';
     private _busy = false;
     /** 用于丢弃弹窗重新打开前发出的旧请求 */
     private _session = 0;
@@ -130,14 +124,23 @@ export class BlindBoxPopup extends Component {
     }
 
     private render(result: BlindBoxResult) {
-        this._own = result.own;
+        this._own = String(result.own);
         this.refreshCost();
-        this.renderItems(result.items);
+        if (result.displayItems) this.renderDisplayItems(result.displayItems);
+        else this.renderItems(result.items);
     }
 
     private refreshCost() {
-        const enough = this._own >= this.totalCost;
+        const enough = this.hasEnough(this._own, this.totalCost);
+        this.againBtn.interactable = enough && !this._busy;
         this.costNum.string = `${this._own}/${this.totalCost}`;
+    }
+
+    private hasEnough(owned: string, count: number): boolean {
+        const normalized = owned.replace(/^0+(?=\d)/, '');
+        const required = String(count);
+        return normalized.length > required.length
+            || (normalized.length === required.length && normalized >= required);
     }
 
     private getItemPrefab(type: BlindBoxType): Prefab | null {
@@ -150,13 +153,7 @@ export class BlindBoxPopup extends Component {
     }
 
     private renderItems(items: BlindBoxItemData[]) {
-        // 先从 wrap 移除再销毁,避免 Layout 在本帧把旧 item 算进去
-        const oldItems = [...this.wrap.children];
-        this.wrap.removeAllChildren();
-        oldItems.forEach(child => {
-            Tween.stopAllByTarget(child);
-            child.destroy();
-        });
+        this.clearItems();
 
         const type = this._options!.type;
         const prefab = this.getItemPrefab(type);
@@ -181,6 +178,32 @@ export class BlindBoxPopup extends Component {
         });
     }
 
+    private renderDisplayItems(items: string[]) {
+        this.clearItems();
+        const width = this.wrap.getComponent(UITransform)?.contentSize.width || 560;
+        items.forEach((text, index) => {
+            const node = new Node(`reward-${index}`);
+            node.layer = this.wrap.layer;
+            node.addComponent(UITransform).setContentSize(width, 48);
+            const label = node.addComponent(Label);
+            label.string = text;
+            label.fontSize = 24;
+            label.lineHeight = 32;
+            label.color = Color.WHITE;
+            label.horizontalAlign = Label.HorizontalAlign.CENTER;
+            this.wrap.addChild(node);
+        });
+    }
+
+    private clearItems() {
+        const oldItems = [...this.wrap.children];
+        this.wrap.removeAllChildren();
+        oldItems.forEach(child => {
+            Tween.stopAllByTarget(child);
+            child.destroy();
+        });
+    }
+
     private setItemData(type: BlindBoxType, item: Node, data: BlindBoxItemData) {
         switch (type) {
             case BlindBoxType.EQUIP:
@@ -199,7 +222,7 @@ export class BlindBoxPopup extends Component {
         const options = this._options;
         if (this._busy || !options?.onAgain) return;
 
-        if (this._own < this.totalCost) {
+        if (!this.hasEnough(this._own, this.totalCost)) {
             console.warn('[BlindBoxPopup] 消耗品不足'); // TODO: 换成项目里的提示
             return;
         }
@@ -216,10 +239,12 @@ export class BlindBoxPopup extends Component {
             }
         } catch (err) {
             console.error('[BlindBoxPopup] 抽取失败', err);
+            const message = err instanceof Error ? err.message : String(err);
+            util.message.showUpMessage(this.node, `开盒失败：${message}`);
         } finally {
             if (session === this._session && isValid(this.node)) {
                 this._busy = false;
-                this.againBtn.interactable = true;
+                this.refreshCost();
                 this.confirmBtn.interactable = true;
             }
         }

@@ -3525,7 +3525,7 @@
   {
     "__type__": "BlindBoxTab",
     "title": "精灵盲盒",
-    "type": 3,
+    "type": 1,
     "icon": {
       "__uuid__": "a240f7c0-1f0a-42d6-a4cb-f36b24f61c2b@f9941",
       "__expectedType__": "cc.SpriteFrame"
@@ -3539,7 +3539,7 @@
   {
     "__type__": "BlindBoxTab",
     "title": "装备盲盒",
-    "type": 1,
+    "type": 2,
     "icon": {
       "__uuid__": "3988c99e-3886-40c6-82ff-4a5d866f00e4@f9941",
       "__expectedType__": "cc.SpriteFrame"
@@ -3553,7 +3553,7 @@
   {
     "__type__": "BlindBoxTab",
     "title": "道具盲盒",
-    "type": 2,
+    "type": 3,
     "icon": {
       "__uuid__": "dba88669-2d6a-410c-9daa-9d0a66a9b7dd@f9941",
       "__expectedType__": "cc.SpriteFrame"
