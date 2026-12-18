@@ -2,7 +2,7 @@
   "ver": "1.0.27",
   "importer": "image",
   "imported": true,
-  "uuid": "337c0ace-b902-4c4c-a36a-e0cc921cd3c6",
+  "uuid": "194ceefc-f6bc-4cb5-bbf0-0cdbc116531e",
   "files": [
     ".json",
     ".png"
@@ -10,20 +10,20 @@
   "subMetas": {
     "6c48a": {
       "importer": "texture",
-      "uuid": "337c0ace-b902-4c4c-a36a-e0cc921cd3c6@6c48a",
+      "uuid": "194ceefc-f6bc-4cb5-bbf0-0cdbc116531e@6c48a",
       "displayName": "addition_1",
       "id": "6c48a",
       "name": "texture",
       "userData": {
-        "wrapModeS": "repeat",
-        "wrapModeT": "repeat",
+        "wrapModeS": "clamp-to-edge",
+        "wrapModeT": "clamp-to-edge",
+        "imageUuidOrDatabaseUri": "194ceefc-f6bc-4cb5-bbf0-0cdbc116531e",
+        "isUuid": true,
+        "visible": false,
         "minfilter": "linear",
         "magfilter": "linear",
         "mipfilter": "none",
-        "anisotropy": 0,
-        "isUuid": true,
-        "imageUuidOrDatabaseUri": "337c0ace-b902-4c4c-a36a-e0cc921cd3c6",
-        "visible": false
+        "anisotropy": 0
       },
       "ver": "1.0.22",
       "imported": true,
@@ -34,7 +34,7 @@
     },
     "f9941": {
       "importer": "sprite-frame",
-      "uuid": "337c0ace-b902-4c4c-a36a-e0cc921cd3c6@f9941",
+      "uuid": "194ceefc-f6bc-4cb5-bbf0-0cdbc116531e@f9941",
       "displayName": "addition_1",
       "id": "f9941",
       "name": "spriteFrame",
@@ -114,7 +114,7 @@
           ]
         },
         "isUuid": true,
-        "imageUuidOrDatabaseUri": "337c0ace-b902-4c4c-a36a-e0cc921cd3c6@6c48a",
+        "imageUuidOrDatabaseUri": "194ceefc-f6bc-4cb5-bbf0-0cdbc116531e@6c48a",
         "atlasUuid": ""
       },
       "ver": "1.0.12",
@@ -126,9 +126,9 @@
     }
   },
   "userData": {
-    "fixAlphaTransparencyArtifacts": true,
-    "hasAlpha": true,
     "type": "sprite-frame",
-    "redirect": "337c0ace-b902-4c4c-a36a-e0cc921cd3c6@6c48a"
+    "hasAlpha": true,
+    "fixAlphaTransparencyArtifacts": false,
+    "redirect": "194ceefc-f6bc-4cb5-bbf0-0cdbc116531e@6c48a"
   }
 }

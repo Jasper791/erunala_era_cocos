@@ -10,7 +10,7 @@ export class Elves003 extends ElvesMateState {
 
     id: string = "3"
 
-    name: string = "重楼"
+    name: string = "杰尼龟"
 
     camp: CampEnum = CampEnum.ABYSS
 
@@ -33,9 +33,9 @@ export class Elves003 extends ElvesMateState {
     animationDirection: "left" | "right" = "right"
 
     // 动画类型
-    animationType: "DragonBones" | "Spine" = "DragonBones"
+    animationType: "DragonBones" | "Spine" = "Spine"
     // 动画缩放
-    animationScale: number = 1.0
+    animationScale: number = 4.0
 
     addition_1_introduce: string = `魔君之体\n
     额外获得20%的穿透
@@ -81,7 +81,7 @@ export class Elves003 extends ElvesMateState {
             const returnFunction =
                 await self.moveCharacterToEnemyCoordinate(enemy.coordinate.row , enemy.coordinate.clo)
             self.playSkillMusic()
-            await self.playCharacterAnimation("skill" , 1)
+            await self.playCharacterAnimation("skill1" , 1)
             await returnFunction()
         }
     }

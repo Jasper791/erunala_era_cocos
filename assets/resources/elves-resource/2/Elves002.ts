@@ -10,7 +10,7 @@ export class Elves002 extends ElvesMateState {
 
     id: string = "2"
 
-    name: string = "比卡丘"
+    name: string = "小火龙"
 
     camp: CampEnum = CampEnum.ABYSS
 
