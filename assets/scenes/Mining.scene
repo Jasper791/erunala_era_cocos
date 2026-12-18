@@ -618,7 +618,7 @@
     ],
     "value": {
       "__type__": "cc.Vec3",
-      "x": 150,
+      "x": 0,
       "y": 0,
       "z": 0
     }
@@ -1825,6 +1825,8 @@
     "startBtn": {
       "__id__": 86
     },
+    "pendingLabel": null,
+    "summaryLabel": null,
     "harvestTipPrefab": {
       "__uuid__": "16053a9c-aaf9-4b65-9008-cd0951c601af",
       "__expectedType__": "cc.Prefab"
@@ -1847,7 +1849,6 @@
     "popupRoot": {
       "__id__": 2
     },
-    "useMock": true,
     "_id": "8bdTcSq3pOo7r3vNXZ0+tA"
   },
   {
