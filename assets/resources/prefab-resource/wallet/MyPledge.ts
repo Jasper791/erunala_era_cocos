@@ -1,20 +1,22 @@
 import { _decorator, Component, Label, Button, Sprite, SpriteFrame } from 'cc';
 import type { MyPledge as MyPledgeData } from '../../../script/wallet/WalletService';
-import { checkBindings, fmt, setFrame, setText } from './WalletUtil';
+import { formatTime } from '../../../script/wallet/WalletContract';
+import { checkBindings, fmt, numOrDash, setFrame, setText } from './WalletUtil';
 const { ccclass, property } = _decorator;
 
 /**
  * 我的质押（挂在 my-pledge-era.prefab 根节点）
- * setData(null) 或质押数量为 0 时隐藏整张卡片；点"赎回"回调 onRedeem(data)。
+ * setData(null) 或质押数量为 0 时隐藏整张卡片；点"赎回"回调 onRedeem(data)，点"领取"回调 onClaim(data)。
+ * ERA、ERG 都有质押时需要两张卡片：场景里再放一个 my-pledge-era 实例绑到 WalletScene.myPledgeErg。
  *
  * 编辑器绑定：
  *   icon ← token/icon   nameLabel ← token/symbol   amountLabel ← token/pledge-num   daysLabel ← token/pledge-time
  *   heldNum ← content/column-held/held-num         yesterdayNum ← content/column-yesterday/yesterday-num
  *   totalNum ← content/column-total/total-num      apyNum ← content/column-apy/APY-Num
  *   redeemBtn ← shuhui-btn
- *
- *   myPledge.setData(data, eraFrame);
- *   myPledge.onRedeem = data => this.openRedeem(data);
+ *   claimBtn  ← TODO【缺节点】预制体里还没有"领取收益"按钮，需要美术/UI 在 shuhui-btn 旁边加一个再绑定；
+ *               不绑也能运行，只是不能单独领取（赎回时合约会一并发放利息）
+ *   claimLabel ← claimBtn 下的 Label（可选），显示 "领取 12.34"
  */
 @ccclass('MyPledge')
 export class MyPledge extends Component {
@@ -27,8 +29,11 @@ export class MyPledge extends Component {
     @property({ type: Label, tooltip: 'content/column-total/total-num 累计收益' }) totalNum: Label = null!;
     @property({ type: Label, tooltip: 'content/column-apy/APY-Num' }) apyNum: Label = null!;
     @property({ type: Button, tooltip: 'shuhui-btn 赎回' }) redeemBtn: Button = null!;
+    @property({ type: Button, tooltip: '领取收益按钮（预制体里暂无，需新增）' }) claimBtn: Button | null = null;
+    @property({ type: Label, tooltip: '领取按钮文字（可选）' }) claimLabel: Label | null = null;
 
     onRedeem: ((data: MyPledgeData) => void) | null = null;
+    onClaim: ((data: MyPledgeData) => void) | null = null;
 
     private data: MyPledgeData | null = null;
 
@@ -36,13 +41,19 @@ export class MyPledge extends Component {
         checkBindings('MyPledge', {
             icon: this.icon, nameLabel: this.nameLabel, amountLabel: this.amountLabel, daysLabel: this.daysLabel,
             heldNum: this.heldNum, yesterdayNum: this.yesterdayNum, totalNum: this.totalNum, apyNum: this.apyNum,
-            redeemBtn: this.redeemBtn,
+            redeemBtn: this.redeemBtn, claimBtn: this.claimBtn,
         });
         this.redeemBtn?.node.on(Button.EventType.CLICK, this.onClickRedeem, this);
+        this.claimBtn?.node.on(Button.EventType.CLICK, this.onClickClaim, this);
     }
 
     protected onDestroy() {
         this.redeemBtn?.node?.targetOff(this);
+        this.claimBtn?.node?.targetOff(this);
+    }
+
+    get symbol() {
+        return this.data?.symbol ?? null;
     }
 
     /** icon 不传时保留预制体里的图标 */
@@ -50,17 +61,28 @@ export class MyPledge extends Component {
         this.data = data;
         this.node.active = !!data && data.amount > 0;
         if (!data) return;
+        const locked = Date.now() < data.unlockAt;
         setFrame(this.icon, icon);
         setText(this.nameLabel, data.name);
         setText(this.amountLabel, `质押数量 ${fmt(data.amount, 0)} ${data.symbol}`);
-        setText(this.daysLabel, `| 已质押 ${data.days} 天`);
-        setText(this.heldNum, fmt(data.held));
-        setText(this.yesterdayNum, fmt(data.yesterday));
-        setText(this.totalNum, fmt(data.total));
-        setText(this.apyNum, `${fmt(data.apy, 1)}%`);
+        setText(this.daysLabel, locked
+            ? `| 已质押 ${data.days} 天 · ${formatTime(data.unlockAt)} 解锁`
+            : `| 已质押 ${data.days} 天`);
+        setText(this.heldNum, numOrDash(data.held));
+        setText(this.yesterdayNum, numOrDash(data.yesterday));
+        setText(this.totalNum, numOrDash(data.total));
+        setText(this.apyNum, data.apy != null ? `${fmt(data.apy, 1)}%` : '--');
+        // 锁定期内按钮保持可点，点了提示解锁时间（比置灰更直观）
+        if (this.redeemBtn) this.redeemBtn.interactable = true;
+        if (this.claimBtn) this.claimBtn.interactable = data.pending > 0;
+        if (this.claimLabel) setText(this.claimLabel, data.pending > 0 ? `领取 ${fmt(data.pending)}` : '暂无收益');
     }
 
     private onClickRedeem() {
         if (this.data && this.data.amount > 0) this.onRedeem?.(this.data);
+    }
+
+    private onClickClaim() {
+        if (this.data && this.data.pending > 0) this.onClaim?.(this.data);
     }
 }

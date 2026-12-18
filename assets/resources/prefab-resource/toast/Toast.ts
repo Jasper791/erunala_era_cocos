@@ -26,10 +26,11 @@ export interface ToastOptions {
 }
 
 /**
- * 挂在场景里的 Toast 节点上(节点直接放在 Canvas 下,保持激活状态)。
+ * Toast 节点脚本。场景里可以不摆,ToastManager 会自动用 Toast.prefab 创建;
+ * 如果手动摆(直接放在 Canvas 下,保持激活状态)则优先用手动摆的。
  *   Toast  (UITransform + Sprite[圆角底图] + 本组件)
  *    └─ Text (UITransform + Label)
- * 运行时自动注册到 ToastManager,并先隐藏,不会用代码创建任何节点。
+ * 运行时自动注册到 ToastManager,并先隐藏。
  */
 @ccclass('Toast')
 export class Toast extends Component {
@@ -68,9 +69,9 @@ export class Toast extends Component {
         const sp = this.node.getComponent(Sprite);
         if (sp) sp.sizeMode = Sprite.SizeMode.CUSTOM;
 
-        // 注册到管理器,并先隐藏
-        ToastManager.instance.register(this);
+        // 先隐藏再注册:注册时如果队列里有消息会立刻 play,顺序反了第一条会被隐藏掉
         this.node.active = false;
+        ToastManager.instance.register(this);
     }
 
     onDestroy() {

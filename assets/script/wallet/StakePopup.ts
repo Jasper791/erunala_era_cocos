@@ -1,6 +1,6 @@
 import {
     _decorator, Component, Node, Label, EditBox, Button,
-    UIOpacity, Vec3, tween, Tween, Sprite, SpriteFrame,
+    UIOpacity, Vec3, tween, Tween, Sprite, SpriteFrame, BlockInputEvents, Color,
 } from 'cc';
 const { ccclass, property } = _decorator;
 
@@ -12,7 +12,7 @@ export interface StakePopupOptions {
     symbol?: string;
     /** 代币图标 */
     icon?: SpriteFrame;
-    /** 最小质押数量 */
+    /** 已不在弹窗里校验（最低质押额改为发交易前检查），保留字段只为兼容旧调用 */
     minAmount?: number;
     /** 输入小数位数,默认 2 */
     decimals?: number;
@@ -74,9 +74,16 @@ export class StakePopup extends Component {
     private _opts!: Required<Pick<StakePopupOptions, 'balance' | 'symbol' | 'minAmount' | 'decimals'>> & StakePopupOptions;
     private _busy = false;
     private _opacity: UIOpacity | null = null;
+    /** Panel 在编辑器里的原始位置，动画以它为基准 */
+    private _panelPos = new Vec3();
 
     onLoad() {
         this._opacity = this.getComponent(UIOpacity) || this.addComponent(UIOpacity);
+        if (this.panelNode) {
+            this._panelPos.set(this.panelNode.position);
+            // 吞掉 Panel 上的点击，否则会穿透到底下的 Mask 触发关闭
+            if (!this.panelNode.getComponent(BlockInputEvents)) this.panelNode.addComponent(BlockInputEvents);
+        }
 
         this.cancelBtn?.node.on(Button.EventType.CLICK, this.onCancel, this);
         this.confirmBtn?.node.on(Button.EventType.CLICK, this.onConfirm, this);
@@ -84,6 +91,7 @@ export class StakePopup extends Component {
         this.maskNode?.on(Node.EventType.TOUCH_END, this.onCancel, this);
 
         if (this.amountInput) {
+            this.fixInputTextColor();
             this.amountInput.node.on(EditBox.EventType.TEXT_CHANGED, this.onInputChanged, this);
             this.amountInput.node.on(EditBox.EventType.EDITING_DID_ENDED, this.onInputEnded, this);
         }
@@ -167,12 +175,8 @@ export class StakePopup extends Component {
 
     private async onConfirm() {
         if (this._busy) return;
+        // 弹窗不做校验，数量、最低质押额、余额都在发交易前由 onConfirm 检查，抛出的错误显示在 TipLabel
         const amount = parseFloat(this.amountInput?.string || '');
-        const { balance, minAmount, symbol } = this._opts;
-
-        if (isNaN(amount) || amount <= 0) return this.setTip('请输入质押数量');
-        if (amount < minAmount) return this.setTip(`最小质押数量为 ${minAmount} ${symbol}`);
-        if (amount > balance) return this.setTip('余额不足');
 
         this._busy = true;
         this.setBtnEnabled(false);
@@ -229,24 +233,45 @@ export class StakePopup extends Component {
         return Number(n.toFixed(this._opts.decimals)).toString();
     }
 
+    /**
+     * 场景里 EditBox/TEXT_LABEL 的颜色配错了（质押弹窗是全透明，赎回弹窗是白字配浅色底），输入内容看不见。
+     * 网页上编辑时的原生输入框也沿用这个颜色，这里统一改成和占位文字同色、不透明。
+     * 编辑器里把 TEXT_LABEL 颜色改成 #242631 后，这段可以删掉。
+     */
+    private fixInputTextColor() {
+        const text = this.amountInput.textLabel;
+        if (!text) return;
+        const ref = this.amountInput.placeholderLabel?.color;
+        text.color = ref ? new Color(ref.r, ref.g, ref.b, 255) : new Color(36, 38, 49, 255);
+    }
+
     // ===================== 动画 =====================
+    // 注意：不要缩放 Panel。Panel 和子节点上有 Widget，激活那一帧如果 scale != 1，
+    // Widget 会把宽度算成 宽/scale（0.8 时 660 → 825），且之后不会再自动改回，弹窗会被横向撑宽。
+    // 所以这里只做淡入 + 纵向位移（Panel 的 Widget 只管左右，不影响 y）。
 
     private playOpen() {
         if (!this._opacity || !this.panelNode) return;
         Tween.stopAllByTarget(this.panelNode);
         Tween.stopAllByTarget(this._opacity);
+        const base = this._panelPos;
+        this.panelNode.setScale(Vec3.ONE);
+        this.panelNode.setPosition(base.x, base.y - 40, base.z);
         this._opacity.opacity = 0;
-        this.panelNode.setScale(new Vec3(0.8, 0.8, 1));
         tween(this._opacity).to(0.18, { opacity: 255 }).start();
-        tween(this.panelNode).to(0.22, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+        tween(this.panelNode).to(0.22, { position: new Vec3(this.panelNode.position.x, base.y, base.z) }, { easing: 'backOut' }).start();
     }
 
     private playClose(done: () => void) {
         if (!this._opacity || !this.panelNode) return done();
         Tween.stopAllByTarget(this.panelNode);
         Tween.stopAllByTarget(this._opacity);
-        tween(this.panelNode).to(0.15, { scale: new Vec3(0.85, 0.85, 1) }).start();
-        tween(this._opacity).to(0.15, { opacity: 0 }).call(done).start();
+        const base = this._panelPos;
+        tween(this.panelNode).to(0.15, { position: new Vec3(this.panelNode.position.x, base.y - 30, base.z) }).start();
+        tween(this._opacity).to(0.15, { opacity: 0 }).call(() => {
+            this.panelNode.setPosition(this.panelNode.position.x, base.y, base.z);
+            done();
+        }).start();
     }
 }
 

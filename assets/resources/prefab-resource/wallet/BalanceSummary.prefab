@@ -1133,7 +1133,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 41.123046875,
+      "width": 43.33984375,
       "height": 50.4
     },
     "_anchorPoint": {
@@ -1169,7 +1169,7 @@
       "b": 125,
       "a": 255
     },
-    "_string": "ERA",
+    "_string": "ERG",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
     "_actualFontSize": 20,

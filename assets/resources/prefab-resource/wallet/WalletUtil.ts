@@ -25,3 +25,8 @@ export function fmt(n: number, digits = 2): string {
     const int = i.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     return digits > 0 ? `${int}.${d}` : int;
 }
+
+/** 数值为空时显示 "--"（合约暂缺的字段用） */
+export function numOrDash(n: number | null | undefined, digits = 2): string {
+    return n == null ? '--' : fmt(n, digits);
+}

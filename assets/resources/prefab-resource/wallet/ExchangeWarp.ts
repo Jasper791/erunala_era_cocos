@@ -13,6 +13,8 @@ export type ExchangeHandler = (from: TokenSymbol, amount: number) => Promise<voi
  * 代币兑换（挂在 ExchangeWarp.prefab 根节点）
  * 负责输入、切换方向、汇率/手续费/预计到账计算和按钮状态；
  * 真正的兑换由外部通过 onExchange 传入。
+ * 报价按恒定乘积：扣手续费后 到账 = 输入·R出 / (R入 + 输入)，大额兑换会有价格冲击，所以"预计到账"不是简单的 数量×汇率。
+ * TODO【缺节点】滑点（默认 1%）和"最少到账"界面上没有显示位置，需要的话在 Row-002 下面加一行再绑定 minReceiveNum。
  *
  * 编辑器绑定：
  *   eraFrame / ergFrame          ERA、ERG 代币图标（资源里的 SpriteFrame）
@@ -41,6 +43,7 @@ export class ExchangeWarp extends Component {
     @property({ type: Label, tooltip: 'Row-001/Label 手续费标题' }) feeTitle: Label = null!;
     @property({ type: Label, tooltip: 'Row-001/Num 手续费' }) feeNum: Label = null!;
     @property({ type: Label, tooltip: 'Row-002/Num 预计到账' }) receiveNum: Label = null!;
+    @property({ type: Label, tooltip: '最少到账（可选，预制体里暂无）' }) minReceiveNum: Label | null = null;
 
     @property({ type: Button, tooltip: 'Switch-Btn' }) switchBtn: Button = null!;
     @property({ type: Button, tooltip: 'Exchage-Btn' }) exchangeBtn: Button = null!;
@@ -49,7 +52,7 @@ export class ExchangeWarp extends Component {
     onToast: (msg: string) => void = msg => console.log('[ExchangeWarp]', msg);
 
     private fromToken: TokenSymbol = 'ERA';
-    private config: SwapConfig = { eraToErg: 0, feeRate: 0 };
+    private config: SwapConfig = { feeRate: 0, reserveEra: 0, reserveErg: 0, slippage: 0 };
     private busy = false;
 
     protected onLoad() {
@@ -121,6 +124,7 @@ export class ExchangeWarp extends Component {
         if (amount <= 0) return this.onToast('请输入兑换数量');
         if (amount > BalanceSummary.amount(from)) return this.onToast('余额不足');
         if (this.rate(from) <= 0) return this.onToast('汇率获取失败，请稍后重试');
+        if (this.quote(from, amount) <= 0) return this.onToast('兑换数量过小或池子流动性不足');
         if (!this.onExchange) return console.error('[ExchangeWarp] 没有设置 onExchange');
 
         this.busy = true;
@@ -145,7 +149,7 @@ export class ExchangeWarp extends Component {
         const amount = this.inputAmount();
         const rate = this.rate(from);
         const fee = amount * this.config.feeRate;
-        const receive = (amount - fee) * rate;
+        const receive = this.quote(from, amount);
         const hasRate = rate > 0;
 
         setText(this.paySymbol, from);
@@ -159,10 +163,12 @@ export class ExchangeWarp extends Component {
         setText(this.feeTitle, `手续费 (${fmt(this.config.feeRate * 100)}%)`);
         setText(this.feeNum, amount > 0 ? `${fmt(fee, 4)} ${from}` : '--');
         setText(this.receiveNum, amount > 0 && hasRate ? `${fmt(receive)} ${to}` : '--');
+        setText(this.minReceiveNum, amount > 0 && hasRate
+            ? `${fmt(receive * (1 - this.config.slippage))} ${to}` : '--');
 
         if (this.exchangeBtn) {
             this.exchangeBtn.interactable =
-                !this.busy && hasRate && amount > 0 && amount <= BalanceSummary.amount(from);
+                !this.busy && hasRate && amount > 0 && receive > 0 && amount <= BalanceSummary.amount(from);
         }
         if (this.switchBtn) this.switchBtn.interactable = !this.busy;
     }
@@ -173,11 +179,20 @@ export class ExchangeWarp extends Component {
         return t === 'ERA' ? 'ERG' : 'ERA';
     }
 
-    /** 1 from = ? to */
+    /** 池子当前价格：1 from ≈ ? to（不含手续费和价格冲击） */
     private rate(from: TokenSymbol): number {
-        const r = this.config.eraToErg;
-        if (r <= 0) return 0;
-        return from === 'ERA' ? r : 1 / r;
+        const { reserveEra, reserveErg } = this.config;
+        if (reserveEra <= 0 || reserveErg <= 0) return 0;
+        return from === 'ERA' ? reserveErg / reserveEra : reserveEra / reserveErg;
+    }
+
+    /** 恒定乘积预计到账（展示用，交易时 WalletContract 会用最新储备按最小单位重算） */
+    private quote(from: TokenSymbol, amount: number): number {
+        const { reserveEra, reserveErg, feeRate } = this.config;
+        const [rin, rout] = from === 'ERA' ? [reserveEra, reserveErg] : [reserveErg, reserveEra];
+        const inAfterFee = amount * (1 - feeRate);
+        if (amount <= 0 || rin <= 0 || rout <= 0) return 0;
+        return inAfterFee * rout / (rin + inAfterFee);
     }
 
     private frame(t: TokenSymbol): SpriteFrame | null {

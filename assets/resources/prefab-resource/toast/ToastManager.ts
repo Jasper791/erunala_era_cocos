@@ -1,3 +1,5 @@
+import { Canvas, director, instantiate, isValid, Node, Prefab, resources } from 'cc';
+import { EDITOR } from 'cc/env';
 import type { Toast, ToastOptions } from './Toast';
 export { ToastPosition } from './Toast';
 export type { ToastOptions } from './Toast';
@@ -9,7 +11,8 @@ interface ToastItem {
 
 /**
  * Toast 管理器(单例,队列显示)。
- * 不创建任何节点,只控制场景里已经摆好的 Toast 节点。
+ * 场景里摆了 Toast 节点就用它;没有的话第一次 show 时自动加载 resources/prefab-resource/toast/Toast
+ * 预制体挂到当前场景的 Canvas 下,不需要手动拖。切场景后旧节点被销毁,下次 show 会自动重新创建。
  *
  * 用法:
  *   ToastManager.show('成功质押');
@@ -22,7 +25,14 @@ export class ToastManager {
         return this._instance;
     }
 
+    /** 预制体在 assets/resources 下的路径,不带后缀 */
+    static prefabPath = 'prefab-resource/toast/Toast';
+
     private _toast: Toast | null = null;
+    /** 自动创建出来的节点(区别于场景里手动摆的) */
+    private _autoNode: Node | null = null;
+    private _prefab: Prefab | null = null;
+    private _loading = false;
     private _queue: ToastItem[] = [];
     private _showing = false;
 
@@ -35,6 +45,11 @@ export class ToastManager {
 
     /** 由 Toast 组件 onLoad 时自动调用 */
     register(toast: Toast) {
+        // 场景里手动摆的 Toast 优先,之前自动创建的就不要了
+        if (this._autoNode && this._autoNode !== toast.node) {
+            if (isValid(this._autoNode)) this._autoNode.destroy();
+            this._autoNode = null;
+        }
         this._toast = toast;
         if (!this._showing) this._next(); // 注册前已排队的消息继续显示
     }
@@ -62,11 +77,10 @@ export class ToastManager {
     }
 
     private _next() {
-        const toast = this._toast;
+        const toast = this._toast && isValid(this._toast.node) ? this._toast : null;
         if (!toast) {
-            if (this._queue.length) {
-                console.warn('[ToastManager] 场景中没有 Toast 节点,请把 Toast 预制体拖进 Canvas 并挂上 Toast 脚本');
-            }
+            this._toast = null;
+            if (this._queue.length) this._create();
             return;
         }
 
@@ -78,5 +92,35 @@ export class ToastManager {
 
         this._showing = true;
         toast.play(item.text, item.opts, () => this._next());
+    }
+
+    /** 当前场景没有 Toast 时自动创建;创建后 Toast.onLoad 会调 register,接着显示队列 */
+    private _create() {
+        if (EDITOR) return;
+        if (!this._prefab) return this._preload();
+        if (this._autoNode && isValid(this._autoNode)) return; // 正在等它 onLoad
+        const canvas = director.getScene()?.getComponentInChildren(Canvas);
+        if (!canvas) {
+            console.warn('[ToastManager] 当前场景没有 Canvas,无法显示 Toast');
+            return;
+        }
+        const node = instantiate(this._prefab);
+        this._autoNode = node;
+        node.parent = canvas.node; // 触发 Toast.onLoad -> register -> _next
+    }
+
+    private _preload() {
+        if (this._prefab || this._loading) return;
+        this._loading = true;
+        resources.load(ToastManager.prefabPath, Prefab, (err: Error | null, prefab: Prefab) => {
+            this._loading = false;
+            if (err) {
+                console.error(`[ToastManager] 加载 resources/${ToastManager.prefabPath} 失败`, err);
+                return;
+            }
+            prefab.addRef();
+            this._prefab = prefab;
+            if (this._queue.length && !this._toast) this._create(); // 加载期间已经有人调用了 show
+        });
     }
 }

@@ -1,13 +1,14 @@
 import { _decorator, Component, Label, Button } from 'cc';
 import type { StakePool } from '../../../script/wallet/WalletService';
-import { checkBindings, fmt, setText } from './WalletUtil';
+import { checkBindings, fmt, numOrDash, setText } from './WalletUtil';
 const { ccclass, property } = _decorator;
 
 /**
  * 单张质押卡片（挂在 Pledge-Wrap 下的 Pledge-ERA、Pledge-ERG 节点上）
  *
  * 编辑器绑定：
- *   nameLabel ← Label        symbolLabel ← symbol
+ *   nameLabel ← Label        symbolLabel ← symbol（没绑 balanceLabel 时在这里显示 "12,389.00 ERA"）
+ *   balanceLabel ← 可选，单独显示可质押数量的节点（预制体里暂无）
  *   yesterdayValue ← yesterday/Value   totalValue ← summary/Value   apyValue ← ary/Value
  *   stakeBtn ← pledge-btn
  */
@@ -15,6 +16,7 @@ const { ccclass, property } = _decorator;
 export class PledgeCard extends Component {
     @property({ type: Label, tooltip: 'Label 卡片标题' }) nameLabel: Label = null!;
     @property({ type: Label, tooltip: 'symbol' }) symbolLabel: Label = null!;
+    @property({ type: Label, tooltip: '可质押数量（可选，不绑则显示在 symbol 上）' }) balanceLabel: Label | null = null;
     @property({ type: Label, tooltip: 'yesterday/Value 昨日收益' }) yesterdayValue: Label = null!;
     @property({ type: Label, tooltip: 'summary/Value 累计收益' }) totalValue: Label = null!;
     @property({ type: Label, tooltip: 'ary/Value APY' }) apyValue: Label = null!;
@@ -35,14 +37,24 @@ export class PledgeCard extends Component {
         this.stakeBtn?.node?.targetOff(this);
     }
 
-    /** pool 为空时显示 "--" 并禁用按钮 */
-    setData(pool: StakePool | undefined, defaultName: string, symbol: string) {
+    /**
+     * pool 为空时收益显示 "--"；质押按钮只看余额，有余额就能点
+     * @param balance 可质押数量（钱包余额）显示文字，还没查到时传 "--"
+     * @param canStake 余额是否大于 0
+     */
+    setData(pool: StakePool | undefined, defaultName: string, symbol: string, balance: string, canStake: boolean) {
         setText(this.nameLabel, pool?.name ?? defaultName);
-        setText(this.symbolLabel, symbol);
-        setText(this.yesterdayValue, pool ? fmt(pool.yesterday) : '--');
-        setText(this.totalValue, pool ? fmt(pool.total) : '--');
-        setText(this.apyValue, pool ? `${fmt(pool.apy, 1)}%` : '--');
-        if (this.stakeBtn) this.stakeBtn.interactable = !!pool;
+        if (this.balanceLabel) {
+            setText(this.symbolLabel, symbol);
+            setText(this.balanceLabel, `${balance} ${symbol}`);
+        } else {
+            setText(this.symbolLabel, `${balance} ${symbol}`);
+        }
+        // 昨日收益合约暂无数据（见 WalletService 的 TODO【缺字段】），为 null 时显示 "--"
+        setText(this.yesterdayValue, numOrDash(pool?.yesterday));
+        setText(this.totalValue, numOrDash(pool?.total));
+        setText(this.apyValue, pool?.apy != null ? `${fmt(pool.apy, 1)}%` : '--');
+        if (this.stakeBtn) this.stakeBtn.interactable = canStake;
     }
 
     private onClickStake() {

@@ -61,3 +61,11 @@ export function formatUnits(raw: string, decimals: number): string {
   const fraction = digits.slice(split).replace(/0+$/, "");
   return fraction ? `${digits.slice(0, split)}.${fraction}` : digits.slice(0, split);
 }
+
+/** 展示金额 → 最小单位，例如 ("1.5", 18) → "1500000000000000000"；多出的小数直接截断 */
+export function parseUnits(amount: string, decimals: number): string {
+  const text = amount.trim();
+  if (!/^\d+(\.\d+)?$/.test(text)) throw new Error("金额格式不正确");
+  const [whole, fraction = ""] = text.split(".");
+  return trimZero(whole + fraction.slice(0, decimals).padEnd(decimals, "0"));
+}

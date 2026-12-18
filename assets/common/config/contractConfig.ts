@@ -8,3 +8,18 @@ export const TOKEN_ADDRESS = {
 };
 
 export type TokenSymbol = keyof typeof TOKEN_ADDRESS;
+
+/**
+ * 资产页合约（代理地址）。
+ * TODO【缺数据】目前只有开发环境地址（2026/12/18 Constantin 提供），pre / prod 地址还没给，
+ *   上线前需要按 envMode 区分，或改成从服务端下发（参考 MiningServiceNet.queryMiningContractInfo）。
+ */
+export const WALLET_CONTRACT = {
+    /** 单币质押池：ERA 质押产 ERA，ERG 质押产 ERG */
+    StakingPool: {
+        ERA: "0x37b45d9b5Ee2DB54b11CAFfe8aF675Ce9BB8095C",
+        ERG: "0x29C0EBAb00aD41A7be12Fa5D381cd37311FC26AE",
+    } as Record<TokenSymbol, string>,
+    /** ERA ⇄ ERG 恒定乘积兑换池 */
+    SwapPool: "0xB172Acf44069e003682d4D385b9D4bA64872E32c",
+};
