@@ -4,10 +4,9 @@ import {
 import { MiningItem, petImageSources } from './components/MiningItem';
 import type { MiningPet } from './components/MiningItem';
 
-import { FilterTabs } from '../../resources/prefab-resource/filter-tabs/FilterTabs';
 // TODO: 按你项目里 Tabs.ts 实际存放的位置修改路径
 import { Tabs } from './components/Tabs';
-import { EquipmentItem } from '../../resources/prefab-resource/equipment/EquipmentItem';
+import { SelectMineItem } from './components/SelectMineItem';
 // TODO: 按实际存放位置修改以下路径
 import { ListItemData } from './components/MineConfrimItem';
 import { ListPopup } from '../../resources/prefab-resource/popup-summary/list-pupop/ListPopup';
@@ -32,12 +31,9 @@ import { GainPop, GainType } from '../../resources/prefab-resource/gain-pop/Gain
 const { ccclass, property } = _decorator;
 
 type Tab = 'mining' | 'select';
-type Filter = 'all' | 'pet' | 'equip';
 
 /** Tabs 里配置的 type(0/1) 对应的页签, 顺序要和 setTabs 一致 */
 const TAB_BY_TYPE: Tab[] = ['mining', 'select'];
-/** FilterTabs 里配置的 type(0/1/2) 对应的筛选值 */
-const FILTER_BY_TYPE: Filter[] = ['all', 'pet', 'equip'];
 
 /** 目前一次只能质押一个 (合约 stake 只接收一个 nftId) */
 const MAX_STAKE_COUNT = 1;
@@ -67,9 +63,6 @@ export class MiningView extends Component {
     @property(Prefab) miningItemPrefab: Prefab = null!;
     @property(Prefab) selectItemPrefab: Prefab = null!;
     @property(Node) emptyNode: Node = null!;       // “暂无挖矿”皮卡丘
-
-    // ===== 过滤 =====
-    @property(Node) filterRoot: Node = null!;      // 全部/精灵/装备 所在节点（仅选择模式显示）
 
     // ===== 底部按钮 =====
     @property(Button) oneKeyBtn: Button = null!;   // 一键收获（挖矿中）
@@ -103,7 +96,6 @@ export class MiningView extends Component {
     popupRoot: Node = null!;
 
     private _tab: Tab = 'mining';
-    private _filter: Filter = 'all';
     private _miningPets: MiningPet[] = [];          // 10-5 挖矿中
     private _bagPets: MiningPet[] = [];             // 10-4 背包 (含挖矿中的, 不可选)
     private _pending: MiningPendingReward | null = null;   // 最近一次成功的待领取
@@ -113,7 +105,6 @@ export class MiningView extends Component {
     private _timer = 0;
     private _busy = false;          // 防止重复点击请求
     private _popupOpen = false;     // 弹窗打开中
-    private _filterTabs: FilterTabs = null!;
     private _gainPop: GainPop | null = null;       // 恭喜获得弹窗, 首次领取成功时创建, 之后复用
 
     onLoad() {
@@ -123,7 +114,6 @@ export class MiningView extends Component {
 
     async start() {
         this.initTabs();
-        this.initFilterTabs();
         this.switchTab('mining');
 
         if (!UserTokenManager.hasToken) {
@@ -175,22 +165,6 @@ export class MiningView extends Component {
         this.tabs.setTabs([
             { title: '挖矿中', type: 0, onClick },
             { title: '选择挖矿', type: 1, onClick },
-        ], 0);
-    }
-
-    /** 筛选标签: 全部 / 精灵 / 装备 */
-    private initFilterTabs() {
-        const node = this.node.getChildByName('filter-tabs') ?? this.filterRoot.getChildByName('filter-tabs');
-        const tabs = node?.getComponent(FilterTabs);
-        if (!tabs) {
-            console.error('[MiningView] 找不到 filter-tabs 节点或 FilterTabs 组件');
-            return;
-        }
-        this._filterTabs = tabs;
-        tabs.setTabs([
-            { title: '全部', type: 0, onClick: (tab) => this.setFilter(FILTER_BY_TYPE[tab.type as number]) },
-            { title: '精灵', type: 1, onClick: (tab) => this.setFilter(FILTER_BY_TYPE[tab.type as number]) },
-            { title: '装备', type: 2, onClick: (tab) => this.setFilter(FILTER_BY_TYPE[tab.type as number]) },
         ], 0);
     }
 
@@ -299,27 +273,19 @@ export class MiningView extends Component {
         return Number.isSafeInteger(n) && n > 200000 ? String((n - 200001) % 3 + 1) : undefined;
     }
 
-    // ================= 标签 / 过滤 =================
+    // ================= 标签 =================
     private switchTab(tab: Tab) {
         this._tab = tab;
         this._selectedIds.clear();
-        this._filter = 'all';
-        this._filterTabs?.select(0, false);              // 回到「全部」, 不触发回调
-        this.filterRoot.active = tab === 'select';
         this.oneKeyBtn.node.active = tab === 'mining';
         this.startBtn.node.active = tab === 'select';
-        this.refreshList();
-    }
-
-    private setFilter(f: Filter) {
-        this._filter = f;
         this.refreshList();
     }
 
     // ================= 列表 =================
     private getShowList(): MiningPet[] {
         if (this._tab === 'mining') return this._miningPets;
-        return this._bagPets.filter(p => this._filter === 'all' || p.type === this._filter);
+        return this._bagPets;
     }
 
     private refreshList() {
@@ -335,7 +301,7 @@ export class MiningView extends Component {
 
         const list = this.getShowList();
 
-        // 已选的精灵可能被筛掉或变为不可质押, 避免「看不见却仍被选中」
+        // 已选的精灵可能已不在列表或变为不可质押, 避免「看不见却仍被选中」
         for (const id of [...this._selectedIds]) {
             if (!list.some(p => p.id === id && p.canStake)) this._selectedIds.delete(id);
         }
@@ -357,21 +323,17 @@ export class MiningView extends Component {
                 });
                 this._items.push(item);
             } else {
-                const item = node.getComponent(EquipmentItem)!;
-                item.setData({
-                    id: pet.id,
-                    level: pet.level ?? 1,       // 只决定背景图
-                    isUse: pet.isUse ?? false,
-                    checkable: !!pet.canStake,
-                    checked: this._selectedIds.has(pet.id),
-                });
-                if (pet.canStake) {
-                    item.setCheckedChangeCallback((it, checked) => this.onCheckedChange(it, checked));
-                } else {
-                    // 不可质押: 点击时提示原因 (挖矿中 / 矿池不可用 / 精灵非空闲)
-                    item.setClickCallback(() => this.toast(pet.reason || '暂不可质押'));
+                const item = node.getComponent(SelectMineItem);
+                if (!item) {
+                    console.error('[MiningView] selectItemPrefab 根节点缺少 SelectMineItem 组件');
+                    node.destroy();
+                    continue;
                 }
-                ImageLoader.setSprite(item.equipmentIcon, petImageSources(pet));
+                item.setData(pet, this._selectedIds.has(pet.id), {
+                    onCheckedChange: (it, checked) => this.onCheckedChange(it, checked),
+                    // 不可质押: 点击时提示原因 (挖矿中 / 矿池不可用 / 精灵非空闲)
+                    onDisabledClick: () => this.toast(pet.reason || '暂不可质押'),
+                });
                 this._items.push(item);
             }
         }
@@ -381,7 +343,7 @@ export class MiningView extends Component {
     }
 
     /** 勾选变化: 单选, 选中新的会自动取消上一个 */
-    private onCheckedChange(item: EquipmentItem, checked: boolean) {
+    private onCheckedChange(item: SelectMineItem, checked: boolean) {
         const id = String(item.data.id);
         if (checked) {
             const previous = new Set(this._selectedIds);
@@ -389,8 +351,8 @@ export class MiningView extends Component {
             this._selectedIds.clear();
             this._selectedIds.add(id);
             for (const it of this._items) {
-                const other = it as unknown as EquipmentItem;
-                if (other !== item && previous.has(String(other.data.id))) other.setChecked(false);
+                if (!(it instanceof SelectMineItem) || it === item) continue;
+                if (previous.has(String(it.data.id))) it.setChecked(false);
             }
         } else {
             this._selectedIds.delete(id);
@@ -409,22 +371,13 @@ export class MiningView extends Component {
             console.error('[MiningView] scrollView.content 上缺少 Layout 组件');
             return;
         }
-        if (this._tab === 'mining') {
-            // 挖矿中: 纵向列表
-            layout.type = Layout.Type.VERTICAL;
-            layout.resizeMode = Layout.ResizeMode.CONTAINER;
-            layout.spacingY = 10;            // TODO: 按设计稿调整
-        } else {
-            // 选择挖矿: 网格
-            layout.type = Layout.Type.GRID;
-            layout.resizeMode = Layout.ResizeMode.CONTAINER;
-            layout.startAxis = Layout.AxisDirection.HORIZONTAL;
-            layout.spacingX = 20;            // TODO: 按设计稿调整
-            layout.spacingY = 20;
-            layout.paddingLeft = 35
-            layout.paddingBottom = 20;
-            // layout.paddingRight = 20;
-        }
+        // 挖矿中 / 选择挖矿 都是纵向列表
+        layout.type = Layout.Type.VERTICAL;
+        layout.resizeMode = Layout.ResizeMode.CONTAINER;
+        layout.spacingY = 10;            // TODO: 按设计稿调整
+        layout.paddingLeft = 0;
+        layout.paddingRight = 0;
+        layout.paddingBottom = 20;
     }
 
     // ================= 操作 =================
