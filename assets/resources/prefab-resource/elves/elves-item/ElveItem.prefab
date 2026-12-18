@@ -114,7 +114,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": 22.5,
+      "y": 0,
       "z": 0
     },
     "_lrot": {
@@ -154,8 +154,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 210,
-      "height": 255
+      "width": 140,
+      "height": 200
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -225,9 +225,9 @@
     "__prefab": {
       "__id__": 8
     },
-    "_alignFlags": 1,
+    "_alignFlags": 45,
     "_target": null,
-    "_left": 85,
+    "_left": 0,
     "_right": 0,
     "_top": 0,
     "_bottom": 0,
@@ -239,10 +239,10 @@
     "_isAbsBottom": true,
     "_isAbsHorizontalCenter": true,
     "_isAbsVerticalCenter": true,
-    "_originalWidth": 0,
-    "_originalHeight": 0,
+    "_originalWidth": 210,
+    "_originalHeight": 255,
     "_alignMode": 2,
-    "_lockFlags": 1,
+    "_lockFlags": 41,
     "_id": ""
   },
   {
@@ -289,7 +289,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": 51,
+      "y": 36,
       "z": 0
     },
     "_lrot": {
@@ -329,8 +329,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 198,
-      "height": 198
+      "width": 134,
+      "height": 128
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -400,9 +400,9 @@
     "__prefab": {
       "__id__": 16
     },
-    "_alignFlags": 41,
+    "_alignFlags": 1,
     "_target": null,
-    "_left": 6,
+    "_left": 3,
     "_right": 6,
     "_top": 0,
     "_bottom": 0,
@@ -464,7 +464,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": -55,
+      "y": -44.38900000000001,
       "z": 0
     },
     "_lrot": {
@@ -575,7 +575,7 @@
     "__prefab": {
       "__id__": 24
     },
-    "_alignFlags": 5,
+    "_alignFlags": 0,
     "_target": null,
     "_left": 0,
     "_right": 0,
@@ -638,8 +638,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 0,
-      "y": -136.14,
+      "x": 1.5950000000000273,
+      "y": -82.15200000000004,
       "z": 0
     },
     "_lrot": {
@@ -778,7 +778,7 @@
     "_left": 0,
     "_right": 0,
     "_top": 0,
-    "_bottom": 0,
+    "_bottom": 3.987999999999957,
     "_horizontalCenter": 0,
     "_verticalCenter": 0,
     "_isAbsLeft": true,
@@ -790,7 +790,7 @@
     "_originalWidth": 0,
     "_originalHeight": 0,
     "_alignMode": 2,
-    "_lockFlags": 4,
+    "_lockFlags": 0,
     "_id": ""
   },
   {
@@ -833,8 +833,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -56.70999999999998,
-      "y": 41.58800000000008,
+      "x": -39.96199999999999,
+      "y": 25.638000000000034,
       "z": 0
     },
     "_lrot": {
@@ -874,8 +874,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 54,
-      "height": 54
+      "width": 36,
+      "height": 36
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -972,8 +972,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -62.002999999999986,
-      "y": 108.12700000000007,
+      "x": -39.673,
+      "y": 70.644,
       "z": 0
     },
     "_lrot": {
@@ -1013,8 +1013,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 54,
-      "height": 54
+      "width": 36,
+      "height": 36
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -1150,8 +1150,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 67.29600000000005,
-      "y": 113.42100000000016,
+      "x": 39.38299999999998,
+      "y": 62.379999999999995,
       "z": 0
     },
     "_lrot": {
@@ -1367,8 +1367,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 65.25800000000004,
-      "y": -17.15099999999984,
+      "x": 40.535000000000025,
+      "y": -17.150999999999954,
       "z": 0
     },
     "_lrot": {
@@ -1674,8 +1674,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 210,
-      "height": 300
+      "width": 140,
+      "height": 200
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -1762,9 +1762,7 @@
     "petIcon": {
       "__id__": 13
     },
-    "start": {
-      "__id__": 21
-    },
+    "stars": null,
     "nameLabel": {
       "__id__": 29
     },

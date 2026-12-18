@@ -7,7 +7,7 @@
     "v1": {
       "openpaas": "3000+ Platforms",
       "ohos": "HarmonyOS",
-      "gi-bytedance": "Douyin Live",
+      "gi-bytedance": "Douyin",
       "wechatgame": "WeChat Mini Game",
       "harmonyos-next": "HarmonyOS NEXT",
       "bytedance-mini-game": "Douyin Mini Game",
@@ -29,7 +29,7 @@
       "wechatgame-subcontext": "WeChat Mini Game Open Data Context",
       "bytedance-subcontext": "Douyin Mini Game Open Data Context",
       "zhongxing": "ZTE Game Center",
-      "redmagic-game-space": "REDMAGIC Game Center",
+      "redmagic-game-space": "REDMAGIC Game Space",
       "nubiya": "Nubia Game Center",
       "huya": "APKPure"
     }
@@ -56,13 +56,13 @@
       },
       {
         "id": "gi-bytedance",
-        "name": "Douyin Live",
+        "name": "Douyin",
         "template": "gi-openpaas",
         "enabled": true
       },
       {
         "id": "redmagic-game-space",
-        "name": "REDMAGIC Game Center",
+        "name": "REDMAGIC Game Space",
         "template": "openpaas",
         "enabled": true
       }
@@ -209,8 +209,8 @@
         "progress": 1,
         "state": "success",
         "stage": "build",
-        "message": "2026-12-17 22:55:38 build success in 1 min 44 s!",
-        "detailMessage": "Asset DB is resume!\r",
+        "message": "2026-12-18 11:49:23 build success in 32 s!",
+        "detailMessage": "// ---- build task web-mobile：onBeforeCopyBuildTemplate ----\r",
         "options": {
           "name": "erunala_era_cocos",
           "server": "",
@@ -387,12 +387,12 @@
           "__version__": "1.3.8",
           "__version": "1.3.8",
           "buildMode": "normal",
-          "__builderUiTaskNavigation": "mxrojeai-8lxvh3s45xm:3",
-          "__builderUiTaskTime": 1797519233993,
+          "__builderUiTaskNavigation": "mxslkoxb-7c9ppfb2bef:3",
+          "__builderUiTaskTime": 1797574730067,
           "logDest": "project://temp/builder/log/web-mobile2026-12-16 10-06.log",
           "taskId": "1797386791782"
         },
-        "time": "2026-12-17 22:53:53",
+        "time": "2026-12-18 11:48:50",
         "dirty": false
       }
     }

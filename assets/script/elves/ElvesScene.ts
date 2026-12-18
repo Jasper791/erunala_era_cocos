@@ -1,12 +1,12 @@
-import { _decorator, Component, find, instantiate, Layout, Node, NodePool, Prefab, ScrollView, UITransform } from 'cc';
-import { ElfData, ElfItem } from './ElfItem';
+import { _decorator, Component, instantiate, Node, NodePool, Prefab, ScrollView, SpriteFrame, Vec2 } from 'cc';
 import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
+import type { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
 import { getConfig } from '../../common/Config';
 import { util } from '../../common/util/Util';
 import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
 import { SceneNavigator } from '../common/SceneNavigator';
-import { CategoryFilters } from '../../resources/prefab-resource/category-filters/CategoryFilters';  
-import {EquipmentItem} from '../../resources/prefab-resource/equipment/EquipmentItem';
+import { CategoryFilters } from '../../resources/prefab-resource/category-filters/CategoryFilters';
+import { ElveAttr, ElveData, ElveItem, ElveLevel } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
 const { ccclass, property } = _decorator;
 
 /**
@@ -23,6 +23,33 @@ const CAMP_TO_KEY: Record<string, string> = {
     '暗夜 DARK': 'dark',
 };
 
+/** 星级 → 卡片等级（决定背景 / 星星 / 稀有度图标） */
+function starToElveLevel(star: number): ElveLevel {
+    if (star >= 10) return ElveLevel.SS;
+    if (star >= 8) return ElveLevel.S_PLUS;
+    if (star >= 5) return ElveLevel.S;
+    if (star >= 3) return ElveLevel.A;
+    return ElveLevel.B;
+}
+
+/** 服务端 attr → 卡片属性图标 */
+function mapElveAttr(raw: any): ElveAttr {
+    if (raw == null || raw === '') return ElveAttr.FIRE;
+    const s = String(raw).toLowerCase();
+    if (s.includes('water') || s.includes('水') || s === '2') return ElveAttr.WATER;
+    if (s.includes('grass') || s.includes('草') || s.includes('plant') || s === '3') return ElveAttr.GRASS;
+    if (s.includes('electric') || s.includes('电') || s.includes('thunder') || s === '4') return ElveAttr.ELECTRIC;
+    if (s.includes('ice') || s.includes('冰') || s === '5') return ElveAttr.ICE;
+    return ElveAttr.FIRE;
+}
+
+/** 列表里的一条：卡片显示数据 + 原始精灵数据 + 分类 */
+export interface ElvesListEntry {
+    view: ElveData;
+    raw: ElvesCreateData;
+    category: number;
+}
+
 @ccclass('ElvesScene')
 export class ElvesScene extends Component {
     @property({ type: CategoryFilters, tooltip: 'category-filters 节点（挂 CategoryFilters 脚本）' })
@@ -34,18 +61,17 @@ export class ElvesScene extends Component {
     @property({ type: Node, tooltip: 'EmptyTip 空状态节点' })
     emptyTip: Node | null = null;
 
-    @property({ type: Prefab, tooltip: '精灵预制体(需挂 ElfItem)' })
+    @property({ type: Prefab, tooltip: '精灵卡片预制体 ElveItem.prefab（挂 ElveItem）' })
     elfPrefab: Prefab | null = null;
 
-    @property({ tooltip: '使用 mock 数据（不请求服务端），上线前取消勾选' })
-    useMock = true;
-
-    @property({ tooltip: 'mock 精灵数量' })
-    mockCount = 40;
+    /** 头像缓存：跨场景复用，避免每次进来都重新加载 */
+    private static iconCache = new Map<string, SpriteFrame | null>();
 
     private currentTab = -1;          // 0 = 全部，其余 = category-filters 的下标
-    private allElves: ElfData[] = [];
+    private allElves: ElvesListEntry[] = [];
+    private lastSignature = '';       // 上次渲染的数据签名，数据没变就不重刷
     private pool = new NodePool();
+    private defaultIcon: SpriteFrame | null = null;
 
     protected onLoad() {
         // events 在构造时就创建好了，这里订阅不受组件 start 顺序影响
@@ -53,35 +79,20 @@ export class ElvesScene extends Component {
     }
 
     protected async start() {
-        // 动态补全场景里没绑的引用
-        // await this.ensureScrollView();
-        // await this.ensureElfPrefab();
-
-        let list: ElfData[];
-        if (this.useMock) {
-            list = this.createMockData();
-        } else {
-            // 走真实服务端数据
-            await ElvesServiceNet.queryElvesAll();
-            if (!this.isValid) return;
-
-            const cfg = getConfig();
-            list = [...cfg.userData.elves].map(e => {
-                const mate = ElvesEnum[e.id] || {};
-                const camp: string = (mate as any).camp || '';
-                return {
-                    id: Number(e.id) || 0,
-                    name: (mate as any).name || (e as any).extra?.name || `精灵${e.id}`,
-                    level: e.lv || 1,
-                    star: e.star || 1,
-                    category: this.campToCategory(camp),
-                };
-            });
-        }
-
         // 初始 tab 取 category-filters 的默认选中项
         this.currentTab = this.categoryFilters?.defaultIndex ?? 0;
-        this.setElves(list);
+
+        // 1. 先用缓存渲染（config.userData.elves，持久化在 localStorage），进来就不是空的
+        const cached = this.buildList();
+        if (cached.length > 0) this.setElves(cached);
+
+        // 2. 再请求服务端；成功后 ElvesServiceNet.applyElvesPage 会写回 userData 并 stockConfig() 更新缓存
+        const ok = await ElvesServiceNet.queryElvesAll();
+        if (!this.isValid) return;
+        if (!ok) console.warn('[ElvesScene] 查询精灵失败，继续显示缓存数据');
+
+        // 3. 用最新数据刷新（数据没变则跳过，不闪烁、不跳回顶部）
+        this.setElves(this.buildList(), cached.length > 0);
     }
 
     protected onDestroy() {
@@ -89,25 +100,24 @@ export class ElvesScene extends Component {
         this.pool.clear();
     }
 
-    /** mock 数据：均匀分配到各个分类，固定种子保证每次一致 */
-    private createMockData(): ElfData[] {
-        const names = ['皮卡丘', '小火龙', '杰尼龟', '妙蛙种子', '伊布', '胖丁', '耿鬼', '卡比兽',
-            '喷火龙', '水箭龟', '妙蛙花', '超梦', '快龙', '暴鲤龙', '拉普拉斯', '百变怪'];
-        const categoryCount = Math.max((this.categoryFilters?.keys.length ?? 7) - 1, 1);   // 去掉"全部"
-        let seed = 20240601;
-        const rand = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-
-        const list: ElfData[] = [];
-        for (let i = 0; i < this.mockCount; i++) {
-            list.push({
-                id: 1000 + i,
-                name: names[i % names.length],
-                level: 1 + Math.floor(rand() * 100),   // 1~100
-                star: 1 + Math.floor(rand() * 5),      // 1~5
-                category: 1 + (i % categoryCount),     // 1 ~ N，对应各阵营
-            });
-        }
-        return list;
+    /** 从 config.userData（缓存 / 最新请求结果）组装列表数据 */
+    private buildList(): ElvesListEntry[] {
+        const cfg = getConfig();
+        // 出战队列里的 uuid 是重新生成的，用 serverId 判断是否出战
+        const fightIds = new Set(cfg.userData.elvesQueue.map(e => e.serverId).filter(Boolean));
+        return [...cfg.userData.elves].map(e => {
+            const mate = ElvesEnum[e.id] || {};
+            const camp: string = (mate as any).camp || '';
+            const view: ElveData = {
+                id: Number(e.id) || 0,
+                name: (e.extra as any)?.name || (mate as any).name || `精灵${e.id}`,
+                level: starToElveLevel(e.star || 1),
+                attr: mapElveAttr((e.extra as any)?.attr),
+                num: e.lv || 1,
+                isFight: !!e.serverId && fightIds.has(e.serverId),
+            };
+            return { view, raw: e, category: this.campToCategory(camp) };
+        });
     }
 
     /** 阵营 → category 下标（= 该阵营 key 在 category-filters.keys 里的位置，0 为"全部"，找不到则只在"全部"里出现） */
@@ -118,45 +128,19 @@ export class ElvesScene extends Component {
         return index > 0 ? index : 0;
     }
 
-    private async ensureScrollView() {
-        if (this.scrollView) return;
-        const found = find('Canvas/page/List') || find('Canvas/MainPage/ScrollView') || find('Canvas/ScrollView');
-        const sv = found?.getComponent(ScrollView);
-        if (sv) { this.scrollView = sv; return; }
-
-        // 动态创建一个最小可用 ScrollView
-        const root = this.categoryFilters?.node.parent || this.node;
-        const svNode = new Node('ScrollView');
-        svNode.parent = root;
-        svNode.setPosition(0, 0, 0);
-        svNode.addComponent(UITransform).setContentSize(800, 1000);
-        const viewNode = new Node('view');
-        viewNode.parent = svNode;
-        viewNode.addComponent(UITransform).setContentSize(800, 1000);
-        const contentNode = new Node('content');
-        contentNode.parent = viewNode;
-        contentNode.addComponent(UITransform).setContentSize(800, 1000);
-        contentNode.addComponent(Layout);
-        const newSv = svNode.addComponent(ScrollView);
-        newSv.content = contentNode;
-        this.scrollView = newSv;
-        console.warn('[ElvesScene] scrollView 未绑定，已动态创建');
-    }
-
-    private async ensureElfPrefab() {
-        if (this.elfPrefab) return;
-        try {
-            const prefab = await util.resource.loadResource('prefab-resource/elves-item/ElveItem', Prefab);
-            this.elfPrefab = prefab;
-            console.warn('[ElvesScene] elfPrefab 未绑定，已动态加载');
-        } catch (e) {
-            console.error('[ElvesScene] 动态加载 elfPrefab 失败:', e);
-        }
-    }
-
-    public setElves(list: ElfData[]) {
+    /**
+     * 设置列表数据
+     * @param keepScroll 刷新时保持滚动位置（后台数据回来时用）
+     */
+    public setElves(list: ElvesListEntry[], keepScroll = false) {
+        const signature = JSON.stringify(list.map(e => {
+            const { icon, ...v } = e.view;
+            return [e.raw.serverId, v, e.category];
+        }));
+        if (signature === this.lastSignature) return;
+        this.lastSignature = signature;
         this.allElves = list;
-        if (this.currentTab >= 0) this.refreshList();
+        if (this.currentTab >= 0) this.refreshList(keepScroll);
     }
 
     /** category-filters 选中变化 */
@@ -170,9 +154,10 @@ export class ElvesScene extends Component {
         this.refreshList();
     }
 
-    private refreshList() {
+    private refreshList(keepScroll = false) {
         if (!this.scrollView || !this.elfPrefab) return;
         const content = this.scrollView.content!;
+        const offset = keepScroll ? this.scrollView.getScrollOffset() : null;
 
         this.recycleAll(content);
 
@@ -185,32 +170,56 @@ export class ElvesScene extends Component {
         this.scrollView.node.active = !isEmpty;
         if (isEmpty) return;
 
-        list.forEach(data => {
+        list.forEach(entry => {
             const node = this.getItemNode();
             node.parent = content;
-            const item = node.getComponent(EquipmentItem)!;
-            item.setData(data);
-            item.setClickCallback(() => this.onElfClick(data));
+            const item = node.getComponent(ElveItem);
+            if (!item) return;
+
+            const iconKey = String(entry.raw.id);
+            const cachedIcon = ElvesScene.iconCache.get(iconKey);
+            entry.view.icon = cachedIcon ?? undefined;
+            // 复用节点时先还原默认头像，防止显示上一个精灵的头像
+            if (!cachedIcon && item.petIcon) item.petIcon.spriteFrame = this.defaultIcon;
+
+            item.init(entry.view, () => this.onElfClick(entry));
+
+            if (cachedIcon === undefined) this.loadIcon(iconKey, item, entry.view);
         });
 
-        this.scrollView.scrollToTop(0);
+        if (offset) this.scrollView.scrollToOffset(new Vec2(Math.abs(offset.x), Math.abs(offset.y)), 0);
+        else this.scrollView.scrollToTop(0);
+    }
+
+    /** 异步加载头像并缓存，加载完时 item 还显示同一个精灵才赋值 */
+    private async loadIcon(key: string, item: ElveItem, view: ElveData) {
+        let frame: SpriteFrame | null = null;
+        try {
+            frame = await util.resource.loadResource<SpriteFrame>(`elves-resource/${key}/avatar/spriteFrame`, SpriteFrame);
+        } catch (e) { }
+        ElvesScene.iconCache.set(key, frame ?? null);
+        if (!frame || !this.isValid || !item.isValid || item.data !== view) return;
+        view.icon = frame;
+        if (item.petIcon) item.petIcon.spriteFrame = frame;
     }
 
     private getItemNode(): Node {
-        return this.pool.size() > 0 ? this.pool.get()! : instantiate(this.elfPrefab!);
+        if (this.pool.size() > 0) return this.pool.get()!;
+        const node = instantiate(this.elfPrefab!);
+        if (!this.defaultIcon) this.defaultIcon = node.getComponent(ElveItem)?.petIcon?.spriteFrame ?? null;
+        return node;
     }
 
     private recycleAll(content: Node) {
         for (let i = content.children.length - 1; i >= 0; i--) {
             const child = content.children[i];
-            const item = child.getComponent(EquipmentItem);
-            if (item) item.setClickCallback(null);
+            child.getComponent(ElveItem)?.onRecycle();
             this.pool.put(child);
         }
     }
 
-    private onElfClick(data: ElfData) {
-        console.log('[ElvesScene] 点击精灵:', data);
-        SceneNavigator.push('ElvesDetail', { elfData: data });
+    private onElfClick(entry: ElvesListEntry) {
+        console.log('[ElvesScene] 点击精灵:', entry.raw);
+        SceneNavigator.push('ElvesDetail', { elfData: entry.view, elves: entry.raw });
     }
 }
