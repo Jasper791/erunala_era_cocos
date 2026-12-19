@@ -7,12 +7,34 @@ import { BlindBoxType } from "./BlindBoxPopup";
 const OPEN_BOX_ABI = [abiMethod("openBox", ["uint256", "uint8", "uint256"])];
 
 export interface BlindBoxOpenOutcome {
-  status: "success" | "failed" | "pending" | "error";
+  /** cancelled：玩家关闭了进度弹窗，停止轮询（交易仍记录在待确认列表里） */
+  status: "success" | "failed" | "pending" | "error" | "cancelled";
   transactionHash: string;
   reason?: string;
   ownedAfter?: string;
   rewards: BlindBoxOpenReward[];
   prizeTypeName: string;
+}
+
+/** 已广播的开盒交易 */
+export interface BlindBoxSent {
+  boxIdText: string;
+  transactionHash: string;
+  ownedAfter: string;
+  prizeTypeName: string;
+}
+
+export interface BlindBoxWaitOptions {
+  /** 返回 true 时停止轮询 */
+  isCancelled?: () => boolean;
+  /** 轮询间隔，毫秒 */
+  interval?: number;
+  /** 最长等待时间，毫秒；0 表示一直等到取消 */
+  timeout?: number;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 interface PendingOpen {
@@ -61,12 +83,13 @@ export default class BlindBoxOpen {
     }
   }
 
-  static async open(
+  /** 发送开盒交易，拿到哈希就返回；结果用 waitResult 查询 */
+  static async send(
     boxIdText: string,
     type: BlindBoxType,
     count: number,
     ownedCount: string,
-  ): Promise<BlindBoxOpenOutcome> {
+  ): Promise<BlindBoxSent> {
     if (!isUint(boxIdText)) throw new Error("盲盒链上编号无效");
     const pendingHash = this.getPendingTransaction(boxIdText);
     if (pendingHash) throw new Error(`该盲盒已有交易待确认，请勿重复开盒。交易哈希：${pendingHash}`);
@@ -85,16 +108,47 @@ export default class BlindBoxOpen {
       loadingText: "请在钱包中确认开盒",
     });
 
-    // 广播后先记录，中途出错也不会重复开盒
+    // 广播后先记录，中途出错或玩家关闭进度弹窗也不会重复开盒
     const ownedAfter = subtractUint(ownedCount, String(count));
     this.pendingByBox.set(boxIdText, { transactionHash: txHash, ownedAfter });
-    const outcome = await ContractHelper.poll(async () => {
-      const current = toOutcome(txHash, await BlindBoxServiceNet.queryOpenResult(txHash));
-      return current.status === "pending" ? null : current;
-    }) ?? toOutcome(txHash, null);
+    return { boxIdText, transactionHash: txHash, ownedAfter, prizeTypeName };
+  }
 
+  /** 轮询开盒结果，直到拿到最终结果、超时或被取消 */
+  static async waitResult(sent: BlindBoxSent, options: BlindBoxWaitOptions = {}): Promise<BlindBoxOpenOutcome> {
+    const { boxIdText, transactionHash, ownedAfter, prizeTypeName } = sent;
+    const { isCancelled = () => false, interval = 2000, timeout = 60000 } = options;
+    const deadline = timeout > 0 ? Date.now() + timeout : Infinity;
+    const cancelled = (): BlindBoxOpenOutcome => ({ ...toOutcome(transactionHash, null), status: "cancelled" });
+
+    let outcome: BlindBoxOpenOutcome | null = null;
+    while (!outcome && Date.now() < deadline) {
+      // 分段等待，关闭弹窗后能尽快停下
+      for (let waited = 0; waited < interval && !isCancelled(); waited += 200) await sleep(200);
+      if (isCancelled()) return { ...cancelled(), ownedAfter, prizeTypeName };
+      try {
+        const current = toOutcome(transactionHash, await BlindBoxServiceNet.queryOpenResult(transactionHash));
+        if (current.status !== "pending") outcome = current;
+      } catch (err) {
+        console.warn("[BlindBoxOpen] 查询开盒结果失败，稍后重试:", err);
+      }
+    }
+    // 查询返回时玩家可能刚好关了弹窗，以已关闭为准，结果留给下次 recheckPending
+    if (isCancelled()) return { ...cancelled(), ownedAfter, prizeTypeName };
+
+    outcome = outcome ?? toOutcome(transactionHash, null);
     if (outcome.status === "success" || outcome.status === "failed") this.pendingByBox.delete(boxIdText);
     return { ...outcome, ownedAfter, prizeTypeName };
+  }
+
+  /** 发送并等待结果（不显示进度弹窗时使用） */
+  static async open(
+    boxIdText: string,
+    type: BlindBoxType,
+    count: number,
+    ownedCount: string,
+  ): Promise<BlindBoxOpenOutcome> {
+    return this.waitResult(await this.send(boxIdText, type, count, ownedCount));
   }
 
   /** 查 9-9，确认当前盲盒、奖品类型和数量可以开盒 */

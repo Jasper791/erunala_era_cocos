@@ -1,7 +1,7 @@
 [
   {
     "__type__": "cc.Prefab",
-    "_name": "my-pledge-era",
+    "_name": "my-pledge",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_native": "",
@@ -13,7 +13,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "my-pledge-era",
+    "_name": "my-pledge",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": null,
@@ -1740,6 +1740,8 @@
       "__id__": 0
     },
     "fileId": "e2qI3XIHtHDrbKJJ3DDgsP",
+    "instance": null,
+    "targetOverrides": null,
     "nestedPrefabInstanceRoots": null
   },
   {
@@ -1990,6 +1992,8 @@
       "__id__": 0
     },
     "fileId": "afRZT1h7NEiYHQLgN9UtJh",
+    "instance": null,
+    "targetOverrides": null,
     "nestedPrefabInstanceRoots": null
   },
   {
@@ -2696,6 +2700,8 @@
       "__id__": 0
     },
     "fileId": "2dzouVNkdIKJIN7blIyMCd",
+    "instance": null,
+    "targetOverrides": null,
     "nestedPrefabInstanceRoots": null
   },
   {
@@ -4422,6 +4428,8 @@
       "__id__": 0
     },
     "fileId": "6eScSggeBPE7PQPtN+yt5L",
+    "instance": null,
+    "targetOverrides": null,
     "nestedPrefabInstanceRoots": null
   },
   {
@@ -4973,6 +4981,16 @@
     },
     "redeemBtn": {
       "__id__": 199
+    },
+    "claimBtn": null,
+    "claimLabel": null,
+    "eraFrame": {
+      "__uuid__": "a6d8f888-7095-40d1-aec8-c96269326dc5@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
+    "ergFrame": {
+      "__uuid__": "53dfd367-fd61-4c3c-9b3d-69e9686d7ca9@f9941",
+      "__expectedType__": "cc.SpriteFrame"
     },
     "_id": ""
   },

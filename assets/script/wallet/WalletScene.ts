@@ -1,4 +1,4 @@
-import { _decorator, instantiate, Node, Prefab, resources } from 'cc';
+import { _decorator, instantiate, Layout, Node, Prefab, resources } from 'cc';
 import { BaseSceneUiComponent } from '../common/BaseSceneUiComponent';
 import TokenBalance from '../common/TokenBalance';
 import type { TokenSymbol } from '../../common/config/contractConfig';
@@ -7,11 +7,10 @@ import { BalanceSummary } from '../../resources/prefab-resource/wallet/BalanceSu
 import { ExchangeWarp } from '../../resources/prefab-resource/wallet/ExchangeWarp';
 import { PledgeWrap } from '../../resources/prefab-resource/wallet/PledgeWrap';
 import { MyPledge } from '../../resources/prefab-resource/wallet/MyPledge';
-import { EmptyTip } from '../../resources/prefab-resource/empty-tip/EmptyTip';
 import { StakePopup } from './StakePopup';
 import { RedeemPopup } from './RedeemPopup';
 import { formatTime } from './WalletContract';
-import WalletService, { MyPledge as MyPledgeData } from './WalletService';
+import WalletService, { MyPledge as MyPledgeData, StakePool } from './WalletService';
 import { checkBindings, fmt } from '../../resources/prefab-resource/wallet/WalletUtil';
 const { ccclass, property } = _decorator;
 
@@ -26,10 +25,11 @@ const { ccclass, property } = _decorator;
  *
  * 编辑器绑定（全部拖到 Canvas/page 上的本组件）：
  *   balanceSummary ← BalanceSummary 预制体实例   exchange ← ExchangeWarp 预制体实例
- *   pledgeWrap     ← Pledge-Wrap 预制体实例      myPledge ← my-pledge-era 预制体实例
- *   myPledgeErg    ← TODO【缺节点】再放一个 my-pledge-era 实例给 ERG 用（可选；不绑时只显示一条质押，ERA 优先）
+ *   pledgeWrap     ← Pledge-Wrap 预制体实例
+ *   myPledgeWrap   ← content/my-pledge-wrap（「我的质押」外层容器，带 Layout）；不绑时按节点名自动查找
+ *   myPledgePrefab ← my-pledge 预制体；不绑时从 resources/prefab-resource/wallet/my-pledge 加载
+ *                    运行时在容器里按 ERA、ERG 各生成一张，没质押的显示 0
  *   stakePopup     ← Canvas/Pledge               redeemPopup ← Canvas/redemption
- *   pledgeEmpty    ← 可选：「我的质押」为空时显示的节点；不绑则自动加载 EmptyTip 预制体插到卡片位置
  */
 @ccclass('WalletScene')
 export class WalletScene extends BaseSceneUiComponent {
@@ -42,11 +42,11 @@ export class WalletScene extends BaseSceneUiComponent {
     @property({ type: PledgeWrap, tooltip: 'Pledge-Wrap 预制体实例' }) 
     pledgeWrap: PledgeWrap = null!;
 
-    @property({ type: MyPledge, tooltip: 'my-pledge-era 预制体实例（第一张）' }) 
-    myPledge: MyPledge = null!;
+    @property({ type: Node, tooltip: '「我的质押」外层容器 content/my-pledge-wrap（不绑按名字查找）' })
+    myPledgeWrap: Node | null = null;
 
-    @property({ type: MyPledge, tooltip: '第二张我的质押（ERA、ERG 都有质押时用，可选）' }) 
-    myPledgeErg: MyPledge | null = null;
+    @property({ type: Prefab, tooltip: 'my-pledge 预制体（不绑从 resources 加载）' })
+    myPledgePrefab: Prefab | null = null;
 
     @property({ type: StakePopup, tooltip: 'Canvas/Pledge' }) 
     stakePopup: StakePopup = null!;
@@ -54,8 +54,8 @@ export class WalletScene extends BaseSceneUiComponent {
     @property({ type: RedeemPopup, tooltip: 'Canvas/redemption' }) 
     redeemPopup: RedeemPopup = null!;
 
-    @property({ type: Node, tooltip: '我的质押为空时显示（可选，不绑自动用 EmptyTip 预制体）' })
-    pledgeEmpty: Node | null = null;
+    /** 「我的质押」卡片，ERA、ERG 各一张，运行时生成 */
+    private pledgeCards = new Map<TokenSymbol, MyPledge>();
 
     private loadingVersion = 0;
     private claiming = false;
@@ -64,7 +64,7 @@ export class WalletScene extends BaseSceneUiComponent {
     protected onLoad() {
         checkBindings('WalletScene', {
             balanceSummary: this.balanceSummary, exchange: this.exchange, pledgeWrap: this.pledgeWrap,
-            myPledge: this.myPledge, stakePopup: this.stakePopup, redeemPopup: this.redeemPopup,
+            stakePopup: this.stakePopup, redeemPopup: this.redeemPopup,
         });
 
         if (this.stakePopup) this.stakePopup.node.active = false;
@@ -79,12 +79,6 @@ export class WalletScene extends BaseSceneUiComponent {
             };
         }
         if (this.pledgeWrap) this.pledgeWrap.onStake = symbol => this.openStake(symbol);
-        for (const card of this.pledgeCards()) {
-            // 数据回来前先隐藏，避免露出预制体里的占位数字
-            card.node.active = false;
-            card.onRedeem = data => this.openRedeem(data);
-            card.onClaim = data => this.claim(data);
-        }
     }
 
     /** 基类 start() 调用，完成后进度条才走到 100% */
@@ -101,61 +95,62 @@ export class WalletScene extends BaseSceneUiComponent {
             WalletService.getSwapConfig().catch(this.logErr('getSwapConfig')),
             WalletService.getPools().catch(this.logErr('getPools')),
             WalletService.getMyPledges().catch(this.logErr('getMyPledges')),
+            this.ensurePledgeCards(),
         ]);
         // 页面已销毁，或期间又刷新过一次，以最新一次为准
         if (!this.isValid || version !== this.loadingVersion) return;
         if (cfg) this.exchange?.setConfig(cfg);
         if (pools) this.pledgeWrap?.setPools(pools);
-        if (mine) this.renderMyPledges(mine);
-        else this.showPledgeEmpty('质押数据加载失败');
+        // 卡片固定 ERA、ERG 两张；没质押或加载失败都填 0
+        this.renderMyPledges(mine ?? [], pools ?? []);
         if (!balanceOk || !cfg || !pools || !mine) this.toast('部分数据加载失败，请稍后重试');
     }
 
-    /** 质押按 ERA、ERG 顺序依次填进卡片，多出来的卡片隐藏 */
-    private renderMyPledges(list: MyPledgeData[]) {
-        const cards = this.pledgeCards();
-        cards.forEach((card, i) => {
-            const data = list[i] ?? null;
-            card.setData(data, data ? this.icon(data.symbol) : null);
-        });
-        this.showPledgeEmpty(list.length ? null : '暂无质押');
-        if (list.length > cards.length) {
-            console.warn('[WalletScene] 质押记录比卡片多，未显示：', list.slice(cards.length).map(p => p.symbol));
+    private renderMyPledges(list: MyPledgeData[], pools: StakePool[]) {
+        for (const symbol of PLEDGE_SYMBOLS) {
+            const data = list.find(p => p.symbol === symbol) ?? emptyPledge(symbol, pools.find(p => p.symbol === symbol));
+            this.pledgeCards.get(symbol)?.setData(data, this.icon(symbol));
         }
     }
 
-    /** 「我的质押」空状态：msg 为 null 时隐藏，否则隐藏卡片并显示这段文字 */
-    private async showPledgeEmpty(msg: string | null) {
-        if (msg !== null) this.pledgeCards().forEach(c => (c.node.active = false));
-        const node = msg === null ? this.pledgeEmpty : await this.ensurePledgeEmpty();
-        if (!node || !node.isValid) return;
-        node.active = msg !== null;
-        if (msg !== null) node.getComponent(EmptyTip)?.setMessage(msg);
-    }
+    private cardsLoading: Promise<void> | null = null;
 
-    private emptyLoading: Promise<Node | null> | null = null;
-
-    /** 没绑定 pledgeEmpty 时，加载 EmptyTip 预制体，插到「我的质押」卡片后面 */
-    private ensurePledgeEmpty(): Promise<Node | null> {
-        if (this.pledgeEmpty) return Promise.resolve(this.pledgeEmpty);
-        const anchor = this.myPledge?.node;
-        if (!anchor?.parent) return Promise.resolve(null);
-        return this.emptyLoading ??= new Promise(resolve => {
-            resources.load('prefab-resource/empty-tip/EmptyTip', Prefab, (err: Error | null, prefab: Prefab) => {
-                if (err || !this.isValid || !anchor.isValid) {
-                    if (err) console.warn('[WalletScene] 加载 EmptyTip 失败', err);
-                    return resolve(null);
+    /** 在 my-pledge-wrap 容器里按 ERA、ERG 顺序各生成一张 my-pledge 卡片（只生成一次） */
+    private ensurePledgeCards(): Promise<void> {
+        return this.cardsLoading ??= (async () => {
+            const wrap = this.myPledgeWrap ?? findByName(this.node.scene ?? this.node, 'my-pledge-wrap');
+            if (!wrap) return console.warn('[WalletScene] 找不到「我的质押」容器 my-pledge-wrap');
+            // 容器里在编辑器放好的 my-pledge 先复用（按顺序给 ERA、ERG），不够再用预制体生成，多余的删掉
+            const placed = wrap.children.map(n => n.getComponent(MyPledge)).filter((c): c is MyPledge => !!c);
+            placed.slice(PLEDGE_SYMBOLS.length).forEach(c => c.node.destroy());
+            const need = PLEDGE_SYMBOLS.length - placed.length;
+            const prefab = need > 0 ? this.myPledgePrefab ?? await loadPrefab('prefab-resource/wallet/my-pledge') : null;
+            if (!this.isValid || !wrap.isValid) return;
+            for (const [i, symbol] of PLEDGE_SYMBOLS.entries()) {
+                let card: MyPledge | null = placed[i] ?? null;
+                if (!card && prefab) {
+                    const node = instantiate(prefab);
+                    card = node.getComponent(MyPledge);
+                    if (!card) {
+                        console.warn('[WalletScene] my-pledge 预制体根节点上没有 MyPledge 组件');
+                        node.destroy();
+                        break;
+                    }
+                    wrap.addChild(node);
                 }
-                const node = instantiate(prefab);
-                anchor.parent!.insertChild(node, anchor.getSiblingIndex() + 1);
-                this.pledgeEmpty = node;
-                resolve(node);
-            });
-        });
-    }
-
-    private pledgeCards(): MyPledge[] {
-        return [this.myPledge, this.myPledgeErg].filter((c): c is MyPledge => !!c);
+                if (!card) break;
+                card.node.name = `my-pledge-${symbol.toLowerCase()}`;
+                card.onRedeem = data => this.openRedeem(data);
+                card.onClaim = data => this.claim(data);
+                this.pledgeCards.set(symbol, card);
+            }
+            // 容器高度要跟着卡片走，ScrollView 的 content 才能算对高度（场景里 my-pledge-wrap 的 Layout 是 NONE、高度 0）
+            const layout = wrap.getComponent(Layout);
+            if (layout) {
+                if (layout.resizeMode === Layout.ResizeMode.NONE) layout.resizeMode = Layout.ResizeMode.CONTAINER;
+                layout.updateLayout();
+            }
+        })();
     }
 
     private logErr(name: string) {
@@ -181,7 +176,19 @@ export class WalletScene extends BaseSceneUiComponent {
             // 名义日收益，未计平方根衰减（见 WalletService.dailyRate 的 TODO）；池信息没有时显示 "--"
             calcDailyIncome: dailyRate == null ? undefined : amount => amount * dailyRate,
             onConfirm: async amount => {
-                await WalletService.stake(symbol, amount);
+                // 数量不对 / 低于最低质押额直接 toast，弹窗不关；minAmount 是页面加载时的值，发交易前合约里还会再按实时值查一次
+                const err = !(amount > 0) ? '请输入正确的数量'
+                    : pool && amount < pool.minAmount ? `最低质押 ${fmt(pool.minAmount)} ${symbol}` : '';
+                if (err) {
+                    this.toast(err);
+                    throw new Error(err);
+                }
+                try {
+                    await WalletService.stake(symbol, amount);
+                } catch (e: any) {
+                    this.toast(e?.message || '质押失败，请重试');
+                    throw e;
+                }
                 const lockDays = pool ? Math.ceil(pool.lockDuration / 86400) : 0;
                 this.toast(lockDays > 0 ? `质押成功，锁定 ${lockDays} 天` : '质押成功');
                 this.loadData();
@@ -190,6 +197,7 @@ export class WalletScene extends BaseSceneUiComponent {
     }
 
     private openRedeem(data: MyPledgeData) {
+        if (data.amount <= 0) return this.toast('当前没有质押');
         if (Date.now() < data.unlockAt) {
             return this.toast(`锁定期未满，${formatTime(data.unlockAt)} 后可赎回`);
         }
@@ -232,4 +240,32 @@ export class WalletScene extends BaseSceneUiComponent {
     private toast(msg: string) {
         ToastManager.show(msg);
     }
+}
+
+const PLEDGE_SYMBOLS: TokenSymbol[] = ['ERA', 'ERG'];
+const PLEDGE_NAME: Record<TokenSymbol, string> = { ERA: 'ERA Chain', ERG: 'ERG Network' };
+
+/** 没有质押时卡片显示的数据：全部为 0，APY 取池子的 */
+function emptyPledge(symbol: TokenSymbol, pool?: StakePool): MyPledgeData {
+    return {
+        symbol, name: pool?.name ?? PLEDGE_NAME[symbol],
+        amount: 0, days: 0, held: 0, yesterday: 0, total: 0, pending: 0,
+        apy: pool?.apy ?? 0, unlockAt: 0,
+    };
+}
+
+function findByName(root: Node, name: string): Node | null {
+    if (root.name === name) return root;
+    for (const child of root.children) {
+        const found = findByName(child, name);
+        if (found) return found;
+    }
+    return null;
+}
+
+function loadPrefab(path: string): Promise<Prefab | null> {
+    return new Promise(resolve => resources.load(path, Prefab, (err: Error | null, prefab: Prefab) => {
+        if (err) console.warn(`[WalletScene] 加载 ${path} 失败`, err);
+        resolve(err ? null : prefab);
+    }));
 }

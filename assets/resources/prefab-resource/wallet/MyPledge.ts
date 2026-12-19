@@ -5,15 +5,16 @@ import { checkBindings, fmt, numOrDash, setFrame, setText } from './WalletUtil';
 const { ccclass, property } = _decorator;
 
 /**
- * 我的质押（挂在 my-pledge-era.prefab 根节点）
- * setData(null) 或质押数量为 0 时隐藏整张卡片；点"赎回"回调 onRedeem(data)，点"领取"回调 onClaim(data)。
- * ERA、ERG 都有质押时需要两张卡片：场景里再放一个 my-pledge-era 实例绑到 WalletScene.myPledgeErg。
+ * 我的质押（挂在 my-pledge.prefab 根节点）
+ * setData(null) 时隐藏整张卡片，质押数量为 0 也照常显示；点"赎回"回调 onRedeem(data)，点"领取"回调 onClaim(data)。
+ * 由 WalletScene 在 my-pledge-wrap 容器里按 ERA、ERG 各生成一张。
  *
  * 编辑器绑定：
  *   icon ← token/icon   nameLabel ← token/symbol   amountLabel ← token/pledge-num   daysLabel ← token/pledge-time
  *   heldNum ← content/column-held/held-num         yesterdayNum ← content/column-yesterday/yesterday-num
  *   totalNum ← content/column-total/total-num      apyNum ← content/column-apy/APY-Num
  *   redeemBtn ← shuhui-btn
+ *   eraFrame / ergFrame ← ERA、ERG 图标（SpriteFrame），按 data.symbol 自动切换，ERA/ERG 共用这一个预制体
  *   claimBtn  ← TODO【缺节点】预制体里还没有"领取收益"按钮，需要美术/UI 在 shuhui-btn 旁边加一个再绑定；
  *               不绑也能运行，只是不能单独领取（赎回时合约会一并发放利息）
  *   claimLabel ← claimBtn 下的 Label（可选），显示 "领取 12.34"
@@ -31,6 +32,8 @@ export class MyPledge extends Component {
     @property({ type: Button, tooltip: 'shuhui-btn 赎回' }) redeemBtn: Button = null!;
     @property({ type: Button, tooltip: '领取收益按钮（预制体里暂无，需新增）' }) claimBtn: Button | null = null;
     @property({ type: Label, tooltip: '领取按钮文字（可选）' }) claimLabel: Label | null = null;
+    @property({ type: SpriteFrame, tooltip: 'ERA 图标' }) eraFrame: SpriteFrame | null = null;
+    @property({ type: SpriteFrame, tooltip: 'ERG 图标' }) ergFrame: SpriteFrame | null = null;
 
     onRedeem: ((data: MyPledgeData) => void) | null = null;
     onClaim: ((data: MyPledgeData) => void) | null = null;
@@ -56,13 +59,13 @@ export class MyPledge extends Component {
         return this.data?.symbol ?? null;
     }
 
-    /** icon 不传时保留预制体里的图标 */
+    /** 图标优先用预制体上挂的 eraFrame / ergFrame；没挂时用传入的 icon，都没有则保留预制体里的图标 */
     setData(data: MyPledgeData | null, icon?: SpriteFrame | null) {
         this.data = data;
-        this.node.active = !!data && data.amount > 0;
+        this.node.active = !!data; // 没质押时也显示，数值为 0
         if (!data) return;
         const locked = Date.now() < data.unlockAt;
-        setFrame(this.icon, icon);
+        setFrame(this.icon, (data.symbol === 'ERA' ? this.eraFrame : this.ergFrame) ?? icon);
         setText(this.nameLabel, data.name);
         setText(this.amountLabel, `质押数量 ${fmt(data.amount, 0)} ${data.symbol}`);
         setText(this.daysLabel, locked
@@ -79,7 +82,7 @@ export class MyPledge extends Component {
     }
 
     private onClickRedeem() {
-        if (this.data && this.data.amount > 0) this.onRedeem?.(this.data);
+        if (this.data) this.onRedeem?.(this.data);
     }
 
     private onClickClaim() {

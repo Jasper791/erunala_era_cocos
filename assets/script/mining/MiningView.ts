@@ -1,16 +1,13 @@
 import {
     _decorator, Component, Node, Prefab, instantiate, ScrollView, Button, Layout, Label, find, isValid,
 } from 'cc';
-import { MiningItem, petImageSources } from './components/MiningItem';
+import { MiningItem } from './components/MiningItem';
 import type { MiningPet } from './components/MiningItem';
 
 // TODO: 按你项目里 Tabs.ts 实际存放的位置修改路径
 import { Tabs } from './components/Tabs';
 import { SelectMineItem } from './components/SelectMineItem';
-// TODO: 按实际存放位置修改以下路径
-import { ListItemData } from './components/MineConfrimItem';
-import { ListPopup } from '../../resources/prefab-resource/popup-summary/list-pupop/ListPopup';
-import { ConfirmFooter } from './components/ConfirmFooter';
+import type { SelectMinePet } from './components/SelectMineItem';
 // TODO: 按实际存放位置修改以下路径
 import { HarvestContentTip, MiningReward } from './components/HarvestContentTip';
 import { StopMiningTip } from './components/StopMiningTip';
@@ -82,22 +79,12 @@ export class MiningView extends Component {
     @property({ type: Prefab, tooltip: '停止挖矿确认内容预制体: stop-mining-tip' })
     stopTipPrefab: Prefab = null!;
 
-    // ===== 确认挖矿弹窗 (ListPopup 预制体 + MineConfrimItem + ConfirmFooter) =====
-    @property({ type: Node, tooltip: '场景里的 ListPopup 节点 (挂 ListPopup 组件, 需设置 footerRoot, 默认可隐藏)' })
-    minePopupNode: Node = null!;
-
-    @property({ type: Prefab, tooltip: '列表 item 预制体 (根节点挂 MineConfrimItem)' })
-    mineItemPrefab: Prefab = null!;
-
-    @property({ type: Prefab, tooltip: '底部预制体 (根节点挂 ConfirmFooter: 提示文字 + 取消 / 确认按钮)' })
-    mineFooterPrefab: Prefab = null!;
-
     @property({ type: Node, tooltip: '弹窗挂载节点, 建议拖 Canvas (显示在最上层); 不填则挂在本节点下' })
     popupRoot: Node = null!;
 
     private _tab: Tab = 'mining';
     private _miningPets: MiningPet[] = [];          // 10-5 挖矿中
-    private _bagPets: MiningPet[] = [];             // 10-4 背包 (含挖矿中的, 不可选)
+    private _bagPets: SelectMinePet[] = [];             // 10-4 背包 (含挖矿中的, 不可选)
     private _pending: MiningPendingReward | null = null;   // 最近一次成功的待领取
     private _pendingLoading = false;
     private _selectedIds = new Set<string>();
@@ -199,7 +186,7 @@ export class MiningView extends Component {
         if (errors.length > 0) this.toast(`挖矿数据加载失败：${errors[0]}`);
     }
 
-    private fromBag(e: MiningBagElves): MiningPet {
+    private fromBag(e: MiningBagElves): SelectMinePet {
         const isMining = e.miningStatus === 2;
         return {
             id: e.tokenId,
@@ -213,7 +200,14 @@ export class MiningView extends Component {
             canStake: e.canStake,
             reason: e.reason,
             isUse: isMining || e.wear === 0,
+            profit: this.hourlyReward(e.expectedHourlyReward),
         };
+    }
+
+    /** 10-4 expectedHourlyReward -> 预期收益显示值 (原样显示); 缺失时返回 undefined (显示 "--") */
+    private hourlyReward(v: string | number | null | undefined): string | undefined {
+        if (v === null || v === undefined || v === '') return undefined;
+        return String(v);   // 接口值直接显示, 不做换算 / 截断
     }
 
     private fromPosition(e: MiningPosition, bag?: MiningBagElves): MiningPet {
@@ -329,7 +323,7 @@ export class MiningView extends Component {
                     node.destroy();
                     continue;
                 }
-                item.setData(pet, this._selectedIds.has(pet.id), {
+                item.setData(pet as SelectMinePet, this._selectedIds.has(pet.id), {
                     onCheckedChange: (it, checked) => this.onCheckedChange(it, checked),
                     // 不可质押: 点击时提示原因 (挖矿中 / 矿池不可用 / 精灵非空闲)
                     onDisabledClick: () => this.toast(pet.reason || '暂不可质押'),
@@ -390,7 +384,6 @@ export class MiningView extends Component {
             return;
         }
 
-        // 先弹出「确认挖矿」弹窗, 点确认后才执行挖矿逻辑
         const pets = this._bagPets.filter(p => this._selectedIds.has(p.id));
         if (pets.length !== MAX_STAKE_COUNT) {
             this.toast(pets.length === 0 ? '选中的精灵数据异常' : '目前一次只能质押一个');
@@ -401,9 +394,7 @@ export class MiningView extends Component {
             this.toast(pet.reason || '暂不可质押');
             return;
         }
-        const ok = await this.showMineConfirmPopup(pets);
-        if (!ok || !this.alive) return;
-
+        // 不再弹「确认挖矿」弹窗, 直接调用合约质押
         await this.runTx(
             () => MiningContract.stake(pet.id, this.toastRoot),
             () => {
@@ -606,86 +597,6 @@ export class MiningView extends Component {
             confirmText: '确认停止',
             cancelText: '继续挖矿',
         });
-    }
-
-    /** 确认挖矿弹窗: 确认=true, 取消 / 点遮罩 / 点关闭=false (使用场景里已有的 ListPopup 节点) */
-    private showMineConfirmPopup(pets: MiningPet[]): Promise<boolean> {
-        if (!this.minePopupNode) { console.error('[MiningView] 未设置 minePopupNode'); return Promise.resolve(false); }
-
-        const node = this.minePopupNode;
-        if (!node.isValid) {
-            console.error('[MiningView] minePopupNode 已被销毁');
-            return Promise.resolve(false);
-        }
-        const popup = node.getComponent(ListPopup);
-        if (!popup) {
-            console.error('[MiningView] minePopupNode 上缺少 ListPopup 组件');
-            return Promise.resolve(false);
-        }
-
-        return new Promise<boolean>(resolve => {
-            let done = false;
-            const finish = (v: boolean) => {
-                if (done) return;
-                done = true;
-                this._popupOpen = false;
-                resolve(v);
-            };
-            this._popupOpen = true;
-
-            // 场景常驻节点: 关闭时只隐藏, 不销毁, 这样可以重复打开
-            popup.destroyOnClose = false;
-
-            // 用挖矿的 item 预制体覆盖 ListPopup 里配置的
-            if (this.mineItemPrefab) popup.itemPrefab = this.mineItemPrefab;
-
-            // 底部: 取消 / 确认
-            let footer: Node | undefined;
-            if (this.mineFooterPrefab) {
-                footer = instantiate(this.mineFooterPrefab);
-                const comp = footer.getComponent(ConfirmFooter);
-                if (comp) {
-                    comp.setData({
-                        hint: '提示: 挖矿期间不可再次选取',
-                        confirmText: '确认挖矿',
-                        cancelText: '取消',
-                        // 先标记确认, 再关闭 (close 会触发 onClose => finish(false), 此时已被忽略)
-                        onConfirm: () => { finish(true); popup.close(); },
-                        onCancel: () => popup.close(),
-                    });
-                } else {
-                    console.error('[MiningView] mineFooterPrefab 根节点缺少 ConfirmFooter 组件');
-                }
-            }
-
-            try {
-                popup.show<ListItemData>({
-                    title: '确认挖矿',
-                    items: this.buildConfirmItems(pets),
-                    emptyText: '未选择任何精灵',
-                    footer,
-                    onClose: () => finish(false),   // 点遮罩 / 关闭按钮 / 取消
-                });
-            } catch (e) {
-                console.error('[MiningView] 打开确认弹窗失败 (检查 itemPrefab 是否已设置):', e);
-                node.active = false;
-                footer?.destroy();
-                finish(false);
-            }
-        });
-    }
-
-    /** 把选中的精灵转成弹窗列表数据 (接口没有质押前的速度, 不传则不显示) */
-    private buildConfirmItems(pets: MiningPet[]): ListItemData[] {
-        return pets.map(pet => ({
-            id: pet.id,
-            title: pet.name,
-            // 列表里已经加载过, 直接取缓存; 没有则保留预制体默认图
-            icon: petImageSources(pet).map(s => ImageLoader.get(s)).find(f => !!f) ?? undefined,
-            level: pet.level ?? 1,
-            isUse: false,
-            checkable: false,
-        }));
     }
 
     /** 通过 DialogManager 打开确认框: 确认=true, 取消/点遮罩=false; 同时维护 _popupOpen */

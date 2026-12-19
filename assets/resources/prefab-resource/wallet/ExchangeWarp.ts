@@ -64,7 +64,7 @@ export class ExchangeWarp extends Component {
             switchBtn: this.switchBtn, exchangeBtn: this.exchangeBtn,
         });
         if (this.payInput) {
-            this.payInput.string = '';
+            this.payInput.string = '0.00';
             this.payInput.inputMode = EditBox.InputMode.DECIMAL;
             this.payInput.node.on(EditBox.EventType.TEXT_CHANGED, this.onInputChanged, this);
             this.payInput.node.on(EditBox.EventType.EDITING_DID_ENDED, this.onInputEnded, this);

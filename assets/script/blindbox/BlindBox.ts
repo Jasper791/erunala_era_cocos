@@ -5,12 +5,13 @@ import {
 import { BlindBoxPopup, BlindBoxResult, BlindBoxType, DrawCount } from './BlindBoxPopup';
 import { BlindBoxOwnMap, canOpenPrize, fetchBlindBoxRecords } from './BlindBoxApi';
 import BlindBoxOpen from './BlindBoxOpen';
-import type { BlindBoxOpenOutcome } from './BlindBoxOpen';
+import type { BlindBoxOpenOutcome, BlindBoxSent } from './BlindBoxOpen';
+import { BlindeBoxProgress } from './BlindeBoxProgress';
 import { buildRewardViews } from './BlindBoxReward';
 import BlindBoxServiceNet from '../../serviceNet/BlindBoxServiceNet';
 import type { BlindBoxOwnRecord } from '../../serviceNet/BlindBoxServiceNet';
 import { util } from '../../common/util/Util';
-import { addUint, compareUint, subtractUint } from '../common/utils/number';
+import { addUint, compareUint } from '../common/utils/number';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 
 const { ccclass, property } = _decorator;
@@ -42,6 +43,15 @@ export class BlindBoxTab {
 
     @property({ type: SpriteFrame, displayName: '顶部数量图标', tooltip: '不配置则使用消耗品图标' })
     numIcon: SpriteFrame | null = null;
+
+    @property({ type: SpriteFrame, displayName: '开启进度-背景图', tooltip: '不配置则保留弹窗原图' })
+    progressBg: SpriteFrame | null = null;
+
+    @property({ type: SpriteFrame, displayName: '开启进度-盒子图', tooltip: '不配置则保留弹窗原图' })
+    progressBox: SpriteFrame | null = null;
+
+    @property({ type: SpriteFrame, displayName: '开启进度-光图', tooltip: '不配置则保留弹窗原图' })
+    progressGlow: SpriteFrame | null = null;
 }
 
 @ccclass('BlindBox')
@@ -103,6 +113,12 @@ export class BlindBox extends Component {
     @property({ type: BlindBoxPopup, displayName: '结果弹窗' })
     popup: BlindBoxPopup | null = null;
 
+    @property({ type: BlindeBoxProgress, displayName: '开启进度弹窗', tooltip: 'blind-progress-tip' })
+    progress: BlindeBoxProgress | null = null;
+
+    @property({ displayName: '进度弹窗最长等待(秒)', tooltip: '超时后关闭弹窗并提示交易仍在同步；0 表示一直等到玩家关闭' })
+    progressTimeout: number = 300;
+
     private _items: Node[] = [];
     private _index: number = -1; // 0 精灵 1 装备 2 道具
     /** null 表示次数还没拿到 */
@@ -118,6 +134,7 @@ export class BlindBox extends Component {
     onLoad() {
         // 进入页面时弹窗保持隐藏
         if (this.popup) this.popup.node.active = false;
+        if (this.progress) this.progress.node.active = false;
 
         this.openOneBtn?.node.on(Button.EventType.CLICK, () => this._onClickOpen(1), this);
         this.openTenBtn?.node.on(Button.EventType.CLICK, () => this._onClickOpen(10), this);
@@ -222,7 +239,7 @@ export class BlindBox extends Component {
 
     private async _onClickOpen(count: DrawCount) {
         const tab = this.tabList[this._index];
-        if (!tab || this._drawing || this.popup?.node.active) return;
+        if (!tab || this._drawing || this.popup?.node.active || this.progress?.isShowing) return;
 
         const pendingTransaction = BlindBoxOpen.getPendingTransactions()[0];
         if (pendingTransaction) {
@@ -324,17 +341,25 @@ export class BlindBox extends Component {
         }, costIcon);
     }
 
-    /** 首次抽取和弹窗“再拆”共用，期间显示 Loading */
-    private _draw(boxIdText: string, type: BlindBoxType, count: DrawCount): Promise<BlindBoxResult | null> {
-        return LoadingManager.run(() => this._drawInternal(boxIdText, type, count), '开盒中，请在钱包中确认');
-    }
-
-    /** 开盒并同步页面次数 */
-    private async _drawInternal(boxIdText: string, type: BlindBoxType, count: DrawCount): Promise<BlindBoxResult | null> {
+    /**
+     * 首次抽取和弹窗“再拆”共用：
+     * 钱包签名期间显示 Loading，拿到哈希后显示开启进度弹窗并轮询结果，查到奖励后关闭弹窗返回结果。
+     * 玩家关闭进度弹窗则停止轮询，交易留在待确认列表，下次点开盒时补查。
+     */
+    private async _draw(boxIdText: string, type: BlindBoxType, count: DrawCount): Promise<BlindBoxResult | null> {
         const owned = this._own?.[boxIdText] ?? '0';
         if (!hasEnough(owned, count)) return null;
 
-        const outcome = await BlindBoxOpen.open(boxIdText, type, count, owned);
+        const sent = await LoadingManager.run(
+            () => BlindBoxOpen.send(boxIdText, type, count, owned), '开盒中，请在钱包中确认');
+        const outcome = await this._waitWithProgress(sent, type);
+        if (!isValid(this, true)) return null;
+
+        if (outcome.status === 'cancelled') {
+            util.message.showUpMessage(this.node, '已停止等待，交易仍在链上执行。稍后再点击拆盲盒即可查看本次结果。');
+            if (this.popup?.node.active) this.popup.close();
+            return null;
+        }
         if (outcome.status !== 'success') {
             const message = outcome.status === 'pending'
                 ? `交易已提交，开盒结果仍在同步，请勿重复开盒。\n交易哈希：${outcome.transactionHash}`
@@ -344,16 +369,47 @@ export class BlindBox extends Component {
             return null;
         }
 
-        // 更新 Loading 文字：show 换文字，hide 抵消计数
-        LoadingManager.show('正在加载奖励');
-        LoadingManager.hide();
-        const ownedAfter = subtractUint(owned, String(count));
-        if (this._own && isValid(this, true)) {
+        return LoadingManager.run(() => this._loadRewards(boxIdText, type, outcome), '正在加载奖励');
+    }
+
+    /** 显示开启进度弹窗并轮询开盒结果；弹窗背景和盒子按盲盒类型切换 */
+    private async _waitWithProgress(sent: BlindBoxSent, type: BlindBoxType): Promise<BlindBoxOpenOutcome> {
+        const progress = this.progress;
+        const timeout = this.progressTimeout > 0 ? this.progressTimeout * 1000 : 0;
+        if (!progress) {
+            console.warn('[BlindBox] 请配置开启进度弹窗，暂时用 Loading 代替');
+            return LoadingManager.run(() => BlindBoxOpen.waitResult(sent, { timeout: timeout || 60000 }), '等待链上确认');
+        }
+
+        const tab = this.tabList.find(item => item.type === type);
+        let closed = false;
+        progress.show({
+            background: tab?.progressBg,
+            box: tab?.progressBox,
+            glow: tab?.progressGlow,
+            transactionHash: sent.transactionHash,
+            onClose: () => { closed = true; },
+            onCheckTask: hash => util.message.showUpMessage(this.node, `交易哈希：${hash}`),
+        });
+        try {
+            return await BlindBoxOpen.waitResult(sent, {
+                isCancelled: () => closed || !isValid(this, true),
+                timeout,
+            });
+        } finally {
+            if (!closed && isValid(progress, true)) progress.hide();
+        }
+    }
+
+    /** 开盒成功：同步页面次数并生成奖励卡片 */
+    private async _loadRewards(boxIdText: string, type: BlindBoxType, outcome: BlindBoxOpenOutcome): Promise<BlindBoxResult> {
+        const ownedAfter = outcome.ownedAfter ?? '0';
+        if (this._own) {
             this._own[boxIdText] = ownedAfter;
             this._refreshCost();
         }
         BlindBoxServiceNet.queryOpenLogPage();
-        if (isValid(this, true)) await this._refreshAfterOpen(boxIdText, ownedAfter);
+        await this._refreshAfterOpen(boxIdText, ownedAfter);
 
         const items = await buildRewardViews(outcome.rewards, outcome.transactionHash, type);
         return {

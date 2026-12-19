@@ -262,7 +262,7 @@
       "b": 125,
       "a": 255
     },
-    "_string": "收到",
+    "_string": "支付",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
     "_actualFontSize": 22,
@@ -1000,7 +1000,7 @@
       "__id__": 35
     },
     "_children": [],
-    "_active": false,
+    "_active": true,
     "_components": [
       {
         "__id__": 37
@@ -1091,10 +1091,10 @@
       "b": 49,
       "a": 255
     },
-    "_string": "",
+    "_string": "0.00",
     "_horizontalAlign": 0,
     "_verticalAlign": 1,
-    "_actualFontSize": 40,
+    "_actualFontSize": 36,
     "_fontSize": 36,
     "_fontFamily": "Arial",
     "_lineHeight": 40,
@@ -1159,7 +1159,7 @@
       "__id__": 35
     },
     "_children": [],
-    "_active": true,
+    "_active": false,
     "_components": [
       {
         "__id__": 43
@@ -1402,7 +1402,7 @@
       "__id__": 45
     },
     "_returnType": 0,
-    "_string": "",
+    "_string": "0.00",
     "_tabIndex": 0,
     "_backgroundImage": null,
     "_inputFlag": 5,

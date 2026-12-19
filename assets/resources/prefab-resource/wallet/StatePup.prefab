@@ -4712,7 +4712,9 @@
     "balanceLabel": {
       "__id__": 43
     },
-    "amountInput": null,
+    "amountInput": {
+      "__id__": 87
+    },
     "tokenIcon": {
       "__id__": 95
     },

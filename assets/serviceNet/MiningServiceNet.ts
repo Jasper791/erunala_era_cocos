@@ -39,6 +39,8 @@ export interface MiningBagElves {
   miningStatus: number;
   canStake: boolean;
   reason: string;
+  /** 预期每小时收益 (ERA/时), 选择挖矿列表显示用 */
+  expectedHourlyReward?: string | number | null;
 }
 
 /** 10-5 挖矿中的精灵 */

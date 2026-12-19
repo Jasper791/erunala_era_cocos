@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Label, Sprite, SpriteFrame, Button, BlockInputEvents, resources, assetManager, ImageAsset, Texture2D } from 'cc';
+import { _decorator, Component, Node, Label, Sprite, SpriteFrame, Button, BlockInputEvents, resources, assetManager, ImageAsset, Texture2D, RichText } from 'cc';
 import type { MarketData } from '../market-item/MarketData';
 import { NumberInput } from '../../number-input/NumberInput'; // 按 NumberInput.ts 的实际位置修改
 import BlindBoxPurchase from '../../../../script/blindbox/BlindBoxPurchase';
@@ -35,8 +35,8 @@ export class BuyPop extends Component {
     @property({ type: Label, tooltip: 'marketName/Num，普通商品显示「拥有」，盲盒显示「单价」' })
     ownedLabel: Label = null!;
 
-    @property({ type: Label, tooltip: 'Desc' })
-    descLabel: Label = null!;
+    @property({ type: RichText, tooltip: 'Desc（RichText 组件）' })
+    descLabel: RichText = null!;
 
     @property({ type: Label, tooltip: '【需新增节点】总价，放在 buy-button 上方，仅盲盒显示' })
     totalLabel: Label | null = null;
@@ -91,9 +91,7 @@ export class BuyPop extends Component {
         if (this.ownedLabel) this.ownedLabel.string = `拥有：${data.owned ?? 0}`;
         if (this.descLabel) {
             const desc = String(data.desc ?? '');
-            this.descLabel.string = desc.length > this.descMaxLength
-                ? desc.slice(0, this.descMaxLength) + '…'
-                : desc;
+            this.descLabel.string =  this.truncateRichText(String(desc ?? ''), this.descMaxLength);
         }
         this.setIcon(data.icon);
 
@@ -136,6 +134,59 @@ export class BuyPop extends Component {
         this.refreshTotal();
         this.refreshBuyButton();
         void this.loadPrice(goods, mapped.limit ?? this.unlimitedMax);
+    }
+
+    /**
+ * 按「可见字符数」截断富文本：不计标签，超出时加省略号，并自动补全未闭合的标签。
+ * 例：<color=#f00>abcdef</color> 截到 3 个字 → <color=#f00>abc…</color>
+ */
+    private truncateRichText(text: string, maxLen: number): string {
+        if (maxLen <= 0) return text;
+
+        const stack: string[] = [];   // 未闭合的标签名
+        let visible = 0;
+        let i = 0;
+        let out = '';
+
+        while (i < text.length) {
+            const ch = text[i];
+
+            // 标签：<color=#fff> </color> <br/> <img src='x'/>
+            if (ch === '<') {
+                const end = text.indexOf('>', i);
+                if (end === -1) break; // 标签不完整，丢弃剩余部分
+                const tag = text.slice(i, end + 1);
+                out += tag;
+                i = end + 1;
+
+                if (tag.startsWith('</')) {
+                    stack.pop();
+                } else if (!tag.endsWith('/>')) {
+                    const m = /^<\s*([a-zA-Z]+)/.exec(tag);
+                    if (m) stack.push(m[1]);
+                }
+                continue;
+            }
+
+            // 转义实体（&lt; &gt; &amp; 等）算一个可见字符
+            let unit = ch;
+            if (ch === '&') {
+                const semi = text.indexOf(';', i);
+                if (semi !== -1 && semi - i <= 6) unit = text.slice(i, semi + 1);
+            }
+
+            if (visible >= maxLen) {
+                out += '…';
+                break;
+            }
+            out += unit;
+            i += unit.length;
+            visible++;
+        }
+
+        // 补全未闭合的标签
+        while (stack.length) out += `</${stack.pop()}>`;
+        return out;
     }
 
     /** 加载单价；加载完成前购买按钮不可点 */

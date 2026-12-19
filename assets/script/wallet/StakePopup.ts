@@ -90,6 +90,11 @@ export class StakePopup extends Component {
         this.allBtn?.node.on(Button.EventType.CLICK, this.onAll, this);
         this.maskNode?.on(Node.EventType.TOUCH_END, this.onCancel, this);
 
+        // 预制体里 amountInput 曾漏绑，读到的永远是空串 → NaN →「请输入正确的数量」。没绑时兜底找 Panel 下的 EditBox
+        if (!this.amountInput) {
+            this.amountInput = this.panelNode?.getComponentInChildren(EditBox) ?? this.getComponentInChildren(EditBox)!;
+            console.warn('[StakePopup] amountInput 没有在编辑器里绑定，已自动查找:', !!this.amountInput);
+        }
         if (this.amountInput) {
             this.fixInputTextColor();
             this.amountInput.node.on(EditBox.EventType.TEXT_CHANGED, this.onInputChanged, this);
