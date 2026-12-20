@@ -9,7 +9,7 @@ import { EquipmentDetail, EquipmentAttr } from '../../resources/prefab-resource/
 import { PropItem } from '../../resources/prefab-resource/prop/PropItem';
 import { PropUsePop } from '../../resources/prefab-resource/prop/PropUsePop';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
-import BagServiceNet, { BagAssetType, BagAssetTypeName } from '../../serviceNet/BagServiceNet';
+import BagServiceNet, { BagAssetType, BagAssetTypeName, ElvesStatus } from '../../serviceNet/BagServiceNet';
 import type { BagAsset, BagPage, BagStats } from '../../serviceNet/BagServiceNet';
 import { getConfig } from '../../common/Config';
 import { util } from '../../common/util/Util';
@@ -25,7 +25,45 @@ const TAB_CONFIG: BagAssetType[] = [
     BagAssetType.BlindBox,
 ];
 
+/** 打开背包时默认选中的分类（文档约定为精灵） */
+const DEFAULT_TAB: BagAssetType = BagAssetType.Elves;
+
 const PAGE_SIZE = 40;
+
+const ELVES_STATUS_NAME: Record<number, string> = {
+    [ElvesStatus.Unknown]: '未知',
+    [ElvesStatus.Idle]: '空闲',
+    [ElvesStatus.Battle]: '出战',
+    [ElvesStatus.Mining]: '挖矿中',
+};
+const ELVES_ATTR_NAME = ['金', '木', '水', '火', '土'];
+const SEX_NAME = ['未知', '男', '女'];
+
+/** 卡片键：同编号可跨分类出现，不能只用 assetId */
+function cardKey(vo: BagAsset): string {
+    return `${vo.assetType}:${vo.assetId}`;
+}
+
+/** 精灵星级 1~6，缺失时显示 1 */
+function starOf(vo: BagAsset): number {
+    return Math.min(6, Math.max(1, vo.star ?? 1));
+}
+
+/**
+ * 精灵状态：优先用 status；老数据没有 status 时按 miningStatus 兜底。
+ * 返回 null 表示空闲（卡片上隐藏标签）
+ */
+function elvesStatusOf(vo: BagAsset): { code: ElvesStatus; name: string } | null {
+    let code: number | null | undefined = vo.status;
+    if (code === null || code === undefined) {
+        if (vo.miningStatus === 2) code = ElvesStatus.Mining;
+        else if (vo.miningStatus === -1) code = ElvesStatus.Unknown;
+        else code = ElvesStatus.Idle;
+    }
+    if (code === ElvesStatus.Idle) return null;
+    const name = vo.statusName || ELVES_STATUS_NAME[code] || ELVES_STATUS_NAME[ElvesStatus.Unknown];
+    return { code: code as ElvesStatus, name };
+}
 
 function assetName(vo: BagAsset): string {
     return vo.name || `${BagAssetTypeName[vo.assetType]} #${vo.assetId}`;
@@ -70,7 +108,7 @@ export class BackpackView extends Component {
     private _renderToken = 0;                          // 防止快速切换标签时旧请求覆盖新结果
     private _iconCache = new Map<string, SpriteFrame | null>(); // 图标缓存
     private _stats: BagStats | null = null;
-    private _shown = new Set<string>();                // 已显示的 assetId，翻页期间数据变动时去重
+    private _shown = new Set<string>();                // 已显示的卡片键（assetType:assetId），翻页期间数据变动时去重
     private _page = 0;                                 // 已加载到第几页
     private _hasMore = false;
     private _loadingMore = false;
@@ -86,12 +124,17 @@ export class BackpackView extends Component {
         if (this.equipmentDetail) this.equipmentDetail.node.active = false;
 
         this.initFilterTabs();
-        this.setFilter(TAB_CONFIG[0]);   // 已处理重复调用，不会重复渲染
+        // 打开背包时 15-0 统计和 15-1 第一页并行请求
         void this.loadStats();
+        this.setFilter(this.defaultTab);   // 已处理重复调用，不会重复渲染
     }
 
     onDestroy() {
         this._renderToken++;   // 让还在等待中的异步结果作废
+    }
+
+    private get defaultTab(): BagAssetType {
+        return TAB_CONFIG.indexOf(DEFAULT_TAB) >= 0 ? DEFAULT_TAB : TAB_CONFIG[0];
     }
 
     /** 筛选标签 */
@@ -109,7 +152,7 @@ export class BackpackView extends Component {
                 type: index,
                 onClick: () => this.setFilter(type),
             })),
-            0,
+            TAB_CONFIG.indexOf(this.defaultTab),
         );
     }
 
@@ -125,6 +168,18 @@ export class BackpackView extends Component {
     /** 重新拉取统计和当前分类（购买、开盒、挖矿成功后可调用） */
     async refresh() {
         await Promise.all([this.loadStats(), this.loadFirstPage()]);
+    }
+
+    /**
+     * 按分类刷新：统计总是刷新，当前分类在 types 里才重新拉列表。
+     * - 购买盲盒确认后：refreshTypes([BlindBox])
+     * - 开盒结果同步后：refreshTypes([BlindBox, 奖品 prizeType])
+     * - 挖矿交易经 10-8 核验后：refreshTypes([Elves])
+     */
+    async refreshTypes(types: BagAssetType[]) {
+        const tasks: Promise<void>[] = [this.loadStats()];
+        if (this._currentTab !== null && types.indexOf(this._currentTab) >= 0) tasks.push(this.loadFirstPage());
+        await Promise.all(tasks);
     }
 
     // ================= 数据 =================
@@ -211,8 +266,9 @@ export class BackpackView extends Component {
         this._page = page.current;
         this._hasMore = page.list.length > 0 && page.current * page.size < page.total;
         for (const vo of page.list) {
-            if (this._shown.has(vo.assetId)) continue;
-            this._shown.add(vo.assetId);
+            const key = cardKey(vo);
+            if (this._shown.has(key)) continue;
+            this._shown.add(key);
             if (vo.assetType === BagAssetType.Prop || vo.assetType === BagAssetType.BlindBox) this.renderStackItem(vo);
             else this.renderUnitItem(vo);
         }
@@ -248,12 +304,19 @@ export class BackpackView extends Component {
         const item = node.getComponent(EquipmentItem);
         if (!item) return;
 
+        // 精灵：出战 / 挖矿中显示使用中标记，wear 不参与判断；装备看 wear
+        const isElves = vo.assetType === BagAssetType.Elves;
+        const elvesStatus = isElves ? elvesStatusOf(vo) : null;
+        const isUse = isElves
+            ? elvesStatus?.code === ElvesStatus.Battle || elvesStatus?.code === ElvesStatus.Mining
+            : vo.wear === 0;
+
         // 背包里只是查看，不需要勾选
         item.setData({
             id: vo.assetId,
             level: tierOf(vo),   // 只决定背景图
-            stars: 0,
-            isUse: vo.wear === 0 || vo.miningStatus === 2,
+            stars: isElves ? starOf(vo) : 0,
+            isUse,
             checkable: false,
         });
         item.setClickCallback(() => this.onItemClick(vo));
@@ -297,6 +360,8 @@ export class BackpackView extends Component {
             if (e?.code === 404) {
                 this.toast('该物品已不在背包中');
                 void this.refresh();
+            } else if (e?.code === 503) {
+                this.toast('数据暂不可用，请稍后重试');
             } else {
                 this.toast(`详情加载失败：${this.messageOf(e)}`);
             }
@@ -344,7 +409,9 @@ export class BackpackView extends Component {
             vo.description,
             vo.assetType === BagAssetType.BlindBox ? `持有 ${vo.quantity} 个` : '',
             ...this.attrsOf(vo).map(a => `${a.name}：${a.value}`),
+            ...this.elvesLines(vo),
             this.statusOf(vo),
+            ...this.traitLines(vo),
         ];
         void util.message.confirmData(this.root, {
             title: assetName(vo),
@@ -356,11 +423,15 @@ export class BackpackView extends Component {
     private attrsOf(vo: BagAsset): EquipmentAttr[] {
         const attrs: EquipmentAttr[] = [];
         const isProp = vo.assetType === BagAssetType.Prop;
+        const isElves = vo.assetType === BagAssetType.Elves;
+        // 精灵等级缺失时显示 1
         if (hasValue(vo.lv)) attrs.push({ name: '等级', value: String(vo.lv) });
+        else if (isElves) attrs.push({ name: '等级', value: '1' });
         // 道具的效果值为 0 表示没有该效果
         if (hasValue(vo.hp) && !(isProp && vo.hp === '0')) attrs.push({ name: '生命', value: vo.hp });
         if (hasValue(vo.power) && !(isProp && vo.power === '0')) attrs.push({ name: '战力', value: vo.power });
-        if (hasValue(vo.exp) && vo.exp !== '0') attrs.push({ name: '经验', value: vo.exp });
+        // 精灵经验为整数，道具经验效果值为字符串；精灵经验为 0 也显示
+        if (hasValue(vo.exp) && (isElves || String(vo.exp) !== '0')) attrs.push({ name: '经验', value: String(vo.exp) });
         return attrs;
     }
 
@@ -369,9 +440,30 @@ export class BackpackView extends Component {
             return vo.action === 0 ? '状态：活动中' : vo.action === 1 ? '状态：非活动' : '';
         }
         if (vo.assetType !== BagAssetType.Elves) return '';
-        if (vo.miningStatus === 2) return '状态：挖矿中';
-        if (vo.miningStatus === -1) return '状态：挖矿状态未知，请稍后重试';
-        return vo.wear === 0 ? '状态：已佩戴' : '状态：空闲';
+        const status = elvesStatusOf(vo);
+        if (!status) return '状态：空闲';
+        if (status.code === ElvesStatus.Unknown) return `状态：${status.name}，请稍后重试`;
+        return `状态：${status.name}`;
+    }
+
+    /** 精灵专属信息：五行、星级、性别、代数、闪光 / 初版 */
+    private elvesLines(vo: BagAsset): string[] {
+        if (vo.assetType !== BagAssetType.Elves) return [];
+        const lines: string[] = [];
+        const attrName = vo.attrName || (hasValue(vo.attr) ? ELVES_ATTR_NAME[vo.attr] : '') || '未知';
+        lines.push(`五行：${attrName}`);
+        lines.push(`星级：${starOf(vo)} 星`);
+        if (hasValue(vo.sex)) lines.push(`性别：${SEX_NAME[vo.sex] ?? '未知'}`);
+        if (hasValue(vo.generation)) lines.push(`代数：第 ${vo.generation} 代`);
+        const tags = [vo.isShiny === 1 ? '闪光' : '', vo.isFirstEdition === 1 ? '初版' : ''].filter(Boolean);
+        if (tags.length) lines.push(`标记：${tags.join('、')}`);
+        return lines;
+    }
+
+    /** 精灵特征（当前仅展示，战斗暂不结算被动效果） */
+    private traitLines(vo: BagAsset): string[] {
+        if (vo.assetType !== BagAssetType.Elves || !vo.traits?.length) return [];
+        return ['特征：', ...vo.traits.map(t => `【${t.name}】${t.description ?? ''}`)];
     }
 
     /** 关闭所有弹窗（切换标签时调用） */
@@ -409,8 +501,10 @@ export class BackpackView extends Component {
             sources.push(image.replace(/^\/+/, '').replace(/\.(png|jpe?g|webp)$/i, '').replace(/\/spriteFrame$/, ''));
         }
         if (vo.assetType === BagAssetType.Elves) {
+            // 优先用接口返回的 resourceId，找不到资源再走旧映射
+            if (hasValue(vo.resourceId)) sources.push(`elves-resource/${vo.resourceId}/avatar`);
             const id = this.localResourceId(vo, getConfig()?.userData?.elves, 200000, 3);
-            if (id) sources.push(`elves-resource/${id}/avatar`);
+            if (id && String(id) !== String(vo.resourceId)) sources.push(`elves-resource/${id}/avatar`);
         } else if (vo.assetType === BagAssetType.Hero) {
             const id = this.localResourceId(vo, getConfig()?.userData?.characters, 100000, 6);
             if (id) sources.push(`hero-resource/${id}/avatar`);

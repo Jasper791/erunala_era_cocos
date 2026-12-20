@@ -36,14 +36,51 @@ export interface BagAsset {
   hp?: string | null;
   /** 游戏属性或道具效果值，不是挖矿算力（算力用 10-5） */
   power?: string | null;
-  /** 仅道具 */
-  exp?: string | null;
+  /** 精灵当前经验为整数，道具经验效果值为字符串 */
+  exp?: number | string | null;
   /** 仅英雄：0 活动中，1 非活动 */
   action?: number | null;
   /** 精灵、装备：0 已佩戴，1 未佩戴 */
   wear?: number | null;
   /** 仅精灵：2 挖矿中，0 未挖矿，-1 状态未知 */
   miningStatus?: number | null;
+
+  // ---------- 以下仅精灵（assetType = 1），未同步时可能为 null 或缺失 ----------
+  /** 原始精灵资源编号 */
+  resourceId?: number | null;
+  /** 五行：0 金、1 木、2 水、3 火、4 土 */
+  attr?: number | null;
+  attrName?: string | null;
+  /** 1 至 6 星，缺失时显示 1 */
+  star?: number | null;
+  /** 0 空闲（隐藏标签）、1 出战、2 挖矿中、-1 未知 */
+  status?: number | null;
+  statusName?: string | null;
+  /** 0 未知、1 男、2 女 */
+  sex?: number | null;
+  /** 1 是、0 否 */
+  isShiny?: number | null;
+  isFirstEdition?: number | null;
+  /** 繁殖代数 */
+  generation?: number | null;
+  /** 独立被动特征，按编号排序；当前仅展示，战斗暂不结算 */
+  traits?: ElvesTrait[] | null;
+}
+
+export interface ElvesTrait {
+  id: number;
+  name: string;
+  description: string;
+  /** 客户端资源键，缺图用占位图 */
+  icon: string;
+}
+
+/** 精灵状态（status 字段） */
+export enum ElvesStatus {
+  Unknown = -1,
+  Idle = 0,
+  Battle = 1,
+  Mining = 2,
 }
 
 export interface BagPage {
@@ -68,7 +105,7 @@ export interface BagStats {
   }>;
 }
 
-/** 带服务端 code 的错误：400 参数无效，404 未持有或不存在，503 数据暂不可用 */
+/** 带服务端 code 的错误：400 参数无效，404 未持有或不存在，503 数据暂不可用（稍后重试） */
 export class BagError extends Error {
   public code: number;
   constructor(message: string, code: number) {
@@ -138,6 +175,8 @@ export default class BagServiceNet extends ServiceNetBasic {
 
   /** 15-2 单件详情 */
   public static queryDetail(assetType: BagAssetType, assetId: string): Promise<BagAsset> {
+    // assetId 原样使用卡片返回的十进制字符串，不允许负数、前导零
+    if (!isUint(assetId) || assetId.length > 78) return Promise.reject(new BagError("资产编号无效", 400));
     return BagServiceNet.request(BagCmd.QueryDetail, "背包物品详情", {
       data: JSON.stringify({ assetType, assetId }),
     }).then((detail) => {

@@ -1,0 +1,451 @@
+import {
+    _decorator, Component, Node, Prefab, SpriteFrame, ScrollView, instantiate, isValid, find,
+    Label, Layout, UITransform, assetManager, ImageAsset,
+} from 'cc';
+
+import { FilterTabs } from '../../resources/prefab-resource/filter-tabs/FilterTabs';
+import { EquipmentItem } from '../../resources/prefab-resource/equipment/EquipmentItem';
+import { EquipmentDetail, EquipmentAttr } from '../../resources/prefab-resource/equipment/EquipmentDetail';
+import { PropItem } from '../../resources/prefab-resource/prop/PropItem';
+import { PropUsePop } from '../../resources/prefab-resource/prop/PropUsePop';
+import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
+import BagServiceNet, { BagAssetType, BagAssetTypeName } from '../../serviceNet/BagServiceNet';
+import type { BagAsset, BagPage, BagStats } from '../../serviceNet/BagServiceNet';
+import { getConfig } from '../../common/Config';
+import { util } from '../../common/util/Util';
+
+const { ccclass, property } = _decorator;
+
+/** 标签页配置：顺序即显示顺序，不需要的分类删掉对应一行即可 */
+const TAB_CONFIG: BagAssetType[] = [
+    BagAssetType.Prop,
+    BagAssetType.Equipment,
+    BagAssetType.Elves,
+    BagAssetType.Hero,
+    BagAssetType.BlindBox,
+];
+
+const PAGE_SIZE = 40;
+
+function assetName(vo: BagAsset): string {
+    return vo.name || `${BagAssetTypeName[vo.assetType]} #${vo.assetId}`;
+}
+
+/** 背景品质 1~5，缺失时用 1 */
+function tierOf(vo: BagAsset): number {
+    return Math.min(5, Math.max(1, vo.rarityTier ?? 1));
+}
+
+function hasValue(value: string | number | null | undefined): value is string | number {
+    return value !== null && value !== undefined && value !== '';
+}
+
+@ccclass('BackpackView')
+export class BackpackView extends Component {
+    @property({ type: Prefab, tooltip: '道具 / 盲盒格子预制体（挂 PropItem）' })
+    propItemPrefab: Prefab = null!;
+
+    @property({ type: Prefab, tooltip: '装备 / 精灵 / 英雄格子预制体（挂 EquipmentItem）' })
+    equipmentItemPrefab: Prefab = null!;
+
+    @property({ type: ScrollView, tooltip: '背包列表的 ScrollView' })
+    scrollView: ScrollView | null = null;
+
+    @property({ type: Node, tooltip: '列表容器（ScrollView 的 content，需挂 Layout 做网格）' })
+    contentNode: Node | null = null;
+
+    @property({ type: Node, tooltip: '空数据时的提示节点' })
+    emptyTipNode: Node | null = null;
+
+    @property({ type: Label, tooltip: '可选：当前分类的持有总件数' })
+    countLabel: Label | null = null;
+
+    @property({ type: PropUsePop, tooltip: '道具使用弹窗（场景里的 PropUsePop 节点，默认可隐藏）' })
+    propUsePop: PropUsePop | null = null;
+
+    @property({ type: EquipmentDetail, tooltip: '装备详情弹窗（场景里的 EquipmentDetail 节点，默认可隐藏）' })
+    equipmentDetail: EquipmentDetail | null = null;
+
+    private _currentTab: BagAssetType | null = null;   // 0 是有效分类，判断时要和 null 比较
+    private _renderToken = 0;                          // 防止快速切换标签时旧请求覆盖新结果
+    private _iconCache = new Map<string, SpriteFrame | null>(); // 图标缓存
+    private _stats: BagStats | null = null;
+    private _shown = new Set<string>();                // 已显示的 assetId，翻页期间数据变动时去重
+    private _page = 0;                                 // 已加载到第几页
+    private _hasMore = false;
+    private _loadingMore = false;
+    private _openingDetail = false;
+
+    onLoad() {
+        this.scrollView?.node.on(ScrollView.EventType.SCROLL_TO_BOTTOM, this.loadMore, this);
+    }
+
+    start() {
+        // 弹窗初始隐藏
+        if (this.propUsePop) this.propUsePop.node.active = false;
+        if (this.equipmentDetail) this.equipmentDetail.node.active = false;
+
+        this.initFilterTabs();
+        this.setFilter(TAB_CONFIG[0]);   // 已处理重复调用，不会重复渲染
+        void this.loadStats();
+    }
+
+    onDestroy() {
+        this._renderToken++;   // 让还在等待中的异步结果作废
+    }
+
+    /** 筛选标签 */
+    private initFilterTabs() {
+        const node = this.node.getChildByName('filter-tabs');
+        const tabs = node?.getComponent(FilterTabs);
+        if (!tabs) {
+            console.error('[BackpackView] 找不到 filter-tabs 节点或 FilterTabs 组件');
+            return;
+        }
+        tabs.setTabs(
+            // type 用下标即可，真正的分类在 onClick 里
+            TAB_CONFIG.map((type, index) => ({
+                title: BagAssetTypeName[type],
+                type: index,
+                onClick: () => this.setFilter(type),
+            })),
+            0,
+        );
+    }
+
+    /** 切换分类（同一分类重复点击不会重复刷新） */
+    setFilter(tab: BagAssetType) {
+        if (this._currentTab === tab) return;
+        this._currentTab = tab;
+        this.closePopups();
+        this.refreshCount();
+        void this.loadFirstPage();
+    }
+
+    /** 重新拉取统计和当前分类（购买、开盒、挖矿成功后可调用） */
+    async refresh() {
+        await Promise.all([this.loadStats(), this.loadFirstPage()]);
+    }
+
+    // ================= 数据 =================
+
+    /** 15-0 分类统计 */
+    private async loadStats() {
+        try {
+            const stats = await BagServiceNet.queryStats();
+            if (!isValid(this.node)) return;
+            this._stats = stats;
+            this.refreshCount();
+        } catch (e) {
+            console.error('[BackpackView] 加载背包统计失败', e);   // 统计失败不影响列表
+        }
+    }
+
+    private refreshCount() {
+        if (!this.countLabel) return;
+        const stat = this._stats?.list.find(s => s.assetType === this._currentTab);
+        this.countLabel.string = stat ? `共 ${stat.quantity} 件` : '';
+    }
+
+    /** 15-1 当前分类第一页 */
+    private async loadFirstPage() {
+        const tab = this._currentTab;
+        if (tab === null || !this.contentNode) return;
+
+        const token = ++this._renderToken;
+        this._page = 0;
+        this._hasMore = false;
+        this._loadingMore = false;
+        this._shown.clear();
+        this.clearContent();
+        this.setEmpty(false);
+
+        try {
+            const page = await LoadingManager.run(() => BagServiceNet.queryPage(tab, 1, PAGE_SIZE), '加载中');
+            if (token !== this._renderToken) return;
+            this.setEmpty(page.list.length === 0);
+            this.appendPage(page);
+            this.scrollView?.scrollToTop();
+            if (page.miningSynced === false) this.toast('矿池数据暂未同步，可能缺少挖矿中的精灵');
+            this.fillViewport();
+        } catch (e) {
+            console.error('[BackpackView] 加载背包数据失败', e);
+            if (token !== this._renderToken) return;
+            this.setEmpty(true);
+            this.toast(`背包加载失败：${this.messageOf(e)}`);
+        }
+    }
+
+    /** 滚动到底部时加载下一页 */
+    private async loadMore() {
+        const tab = this._currentTab;
+        if (tab === null || !this._hasMore || this._loadingMore) return;
+        const token = this._renderToken;
+        this._loadingMore = true;
+        try {
+            const page = await BagServiceNet.queryPage(tab, this._page + 1, PAGE_SIZE);
+            if (token !== this._renderToken) return;
+            this.appendPage(page);
+        } catch (e) {
+            console.error('[BackpackView] 加载下一页失败', e);
+            if (token === this._renderToken) this.toast(`加载更多失败：${this.messageOf(e)}`);
+            return;
+        } finally {
+            if (token === this._renderToken) this._loadingMore = false;
+        }
+        this.fillViewport();
+    }
+
+    /** 一页不够撑满列表时无法滚动，自动继续加载 */
+    private fillViewport() {
+        const content = this.contentNode?.getComponent(UITransform);
+        const view = this.contentNode?.parent?.getComponent(UITransform);
+        if (this._hasMore && content && view && content.contentSize.height <= view.contentSize.height) {
+            void this.loadMore();
+        }
+    }
+
+    // ================= 渲染 =================
+
+    private appendPage(page: BagPage) {
+        this._page = page.current;
+        this._hasMore = page.list.length > 0 && page.current * page.size < page.total;
+        for (const vo of page.list) {
+            if (this._shown.has(vo.assetId)) continue;
+            this._shown.add(vo.assetId);
+            if (vo.assetType === BagAssetType.Prop || vo.assetType === BagAssetType.BlindBox) this.renderStackItem(vo);
+            else this.renderUnitItem(vo);
+        }
+        this.contentNode?.getComponent(Layout)?.updateLayout();
+    }
+
+    /** 道具、盲盒：可堆叠，显示数量 */
+    private renderStackItem(vo: BagAsset) {
+        if (!this.propItemPrefab) {
+            console.error('[BackpackView] 未配置 propItemPrefab');
+            return;
+        }
+        const node = instantiate(this.propItemPrefab);
+        node.parent = this.contentNode!;
+        const item = node.getComponent(PropItem);
+        if (!item) return;
+
+        item.setData({ id: vo.assetId as any, quality: tierOf(vo), count: Number(vo.quantity) });
+        item.setClickCallback(() => this.onItemClick(vo));
+        this.loadIcon(vo).then(frame => {
+            if (frame && isValid(node) && item.icon) item.icon.spriteFrame = frame;
+        });
+    }
+
+    /** 装备、精灵、英雄：每件一格 */
+    private renderUnitItem(vo: BagAsset) {
+        if (!this.equipmentItemPrefab) {
+            console.error('[BackpackView] 未配置 equipmentItemPrefab');
+            return;
+        }
+        const node = instantiate(this.equipmentItemPrefab);
+        node.parent = this.contentNode!;
+        const item = node.getComponent(EquipmentItem);
+        if (!item) return;
+
+        // 背包里只是查看，不需要勾选
+        item.setData({
+            id: vo.assetId,
+            level: tierOf(vo),   // 只决定背景图
+            stars: 0,
+            isUse: vo.wear === 0 || vo.miningStatus === 2,
+            checkable: false,
+        });
+        item.setClickCallback(() => this.onItemClick(vo));
+        this.loadIcon(vo).then(frame => {
+            if (frame && isValid(node) && item.equipmentIcon) item.equipmentIcon.spriteFrame = frame;
+        });
+    }
+
+    private clearContent() {
+        const content = this.contentNode;
+        if (!content) return;
+        // 拷贝一份再销毁，避免遍历时修改 children
+        const old = [...content.children];
+        content.removeAllChildren();
+        old.forEach(child => child.destroy());
+    }
+
+    /** 空数据：显示提示、隐藏列表 */
+    private setEmpty(empty: boolean) {
+        if (this.emptyTipNode) this.emptyTipNode.active = empty;
+        if (this.scrollView) this.scrollView.node.active = !empty;
+    }
+
+    // ================= 详情 =================
+
+    /** 点击卡片：查 15-2 详情后打开对应弹窗 */
+    private async onItemClick(vo: BagAsset) {
+        if (this._openingDetail) return;
+        this._openingDetail = true;
+        const token = this._renderToken;
+        try {
+            const [detail, icon] = await LoadingManager.run(() => Promise.all([
+                BagServiceNet.queryDetail(vo.assetType, vo.assetId),
+                this.loadIcon(vo),
+            ]), '加载中');
+            if (token !== this._renderToken) return;   // 已切换分类或离开页面
+            this.showDetail(detail, icon);
+        } catch (e: any) {
+            console.error('[BackpackView] 加载物品详情失败', e);
+            if (token !== this._renderToken) return;
+            if (e?.code === 404) {
+                this.toast('该物品已不在背包中');
+                void this.refresh();
+            } else {
+                this.toast(`详情加载失败：${this.messageOf(e)}`);
+            }
+        } finally {
+            this._openingDetail = false;
+        }
+    }
+
+    private showDetail(vo: BagAsset, icon: SpriteFrame | null) {
+        if (vo.assetType === BagAssetType.Prop && this.propUsePop) {
+            this.propUsePop.openPop(
+                {
+                    id: vo.assetId as any,
+                    name: assetName(vo),
+                    desc: [vo.description, ...this.attrsOf(vo).map(a => `${a.name} ${a.value}`)].filter(Boolean).join('\n'),
+                    count: Number(vo.quantity),
+                    quality: tierOf(vo),
+                    icon,
+                },
+                // 背包接口只读，没有扣除道具的接口，不能在本地假扣数量
+                () => this.toast('道具使用暂未开放'),
+            );
+            return;
+        }
+        if (vo.assetType === BagAssetType.Equipment && this.equipmentDetail) {
+            this.equipmentDetail.setEquipCallback(() => {
+                this.equipmentDetail?.hide();
+                this.toast('装备穿戴暂未开放');   // 同上，没有穿戴接口
+            });
+            this.equipmentDetail.show({
+                id: vo.assetId as any,
+                name: assetName(vo),
+                type: BagAssetTypeName[vo.assetType],
+                desc: vo.description ?? '',
+                icon,
+                level: tierOf(vo),
+                stars: 0,
+                attrs: this.attrsOf(vo),
+                equipped: vo.wear === 0,
+            });
+            return;
+        }
+        // 精灵、英雄、盲盒没有专用详情弹窗，用通用弹窗展示
+        const lines = [
+            vo.description,
+            vo.assetType === BagAssetType.BlindBox ? `持有 ${vo.quantity} 个` : '',
+            ...this.attrsOf(vo).map(a => `${a.name}：${a.value}`),
+            this.statusOf(vo),
+        ];
+        void util.message.confirmData(this.root, {
+            title: assetName(vo),
+            message: lines.filter(Boolean).join('\n') || '暂无介绍',
+        });
+    }
+
+    /** 属性未同步时可能为 null 或缺失，缺失的不显示 */
+    private attrsOf(vo: BagAsset): EquipmentAttr[] {
+        const attrs: EquipmentAttr[] = [];
+        const isProp = vo.assetType === BagAssetType.Prop;
+        if (hasValue(vo.lv)) attrs.push({ name: '等级', value: String(vo.lv) });
+        // 道具的效果值为 0 表示没有该效果
+        if (hasValue(vo.hp) && !(isProp && vo.hp === '0')) attrs.push({ name: '生命', value: vo.hp });
+        if (hasValue(vo.power) && !(isProp && vo.power === '0')) attrs.push({ name: '战力', value: vo.power });
+        if (hasValue(vo.exp) && vo.exp !== '0') attrs.push({ name: '经验', value: vo.exp });
+        return attrs;
+    }
+
+    private statusOf(vo: BagAsset): string {
+        if (vo.assetType === BagAssetType.Hero) {
+            return vo.action === 0 ? '状态：活动中' : vo.action === 1 ? '状态：非活动' : '';
+        }
+        if (vo.assetType !== BagAssetType.Elves) return '';
+        if (vo.miningStatus === 2) return '状态：挖矿中';
+        if (vo.miningStatus === -1) return '状态：挖矿状态未知，请稍后重试';
+        return vo.wear === 0 ? '状态：已佩戴' : '状态：空闲';
+    }
+
+    /** 关闭所有弹窗（切换标签时调用） */
+    private closePopups() {
+        if (this.propUsePop?.node.active) this.propUsePop.closePop();
+        if (this.equipmentDetail?.node.active) this.equipmentDetail.hide();
+    }
+
+    // ================= 图标加载 =================
+
+    /** 带缓存；加载不到返回 null（保留预制体默认图） */
+    private async loadIcon(vo: BagAsset): Promise<SpriteFrame | null> {
+        const key = `${vo.assetType}:${vo.assetId}:${vo.image ?? ''}`;
+        const cached = this._iconCache.get(key);
+        if (cached !== undefined) return cached;
+
+        let frame: SpriteFrame | null = null;
+        for (const source of this.iconSources(vo)) {
+            frame = /^https?:\/\//i.test(source)
+                ? await this.loadRemoteIcon(source)
+                : await util.resource.loadResource<SpriteFrame>(`${source}/spriteFrame`, SpriteFrame);
+            if (frame) break;
+        }
+        this._iconCache.set(key, frame);
+        return frame;
+    }
+
+    /** 图片来源，按顺序尝试：接口返回的图片 → 本地头像 */
+    private iconSources(vo: BagAsset): string[] {
+        const sources: string[] = [];
+        const image = vo.image ?? '';
+        if (/^https?:\/\//i.test(image)) sources.push(image);
+        // 只有文件名（如 1002.png）时不知道目录，跳过；带目录的当作 resources 下的路径
+        else if (image.includes('/')) {
+            sources.push(image.replace(/^\/+/, '').replace(/\.(png|jpe?g|webp)$/i, '').replace(/\/spriteFrame$/, ''));
+        }
+        if (vo.assetType === BagAssetType.Elves) {
+            const id = this.localResourceId(vo, getConfig()?.userData?.elves, 200000, 3);
+            if (id) sources.push(`elves-resource/${id}/avatar`);
+        } else if (vo.assetType === BagAssetType.Hero) {
+            const id = this.localResourceId(vo, getConfig()?.userData?.characters, 100000, 6);
+            if (id) sources.push(`hero-resource/${id}/avatar`);
+        }
+        return sources;
+    }
+
+    /** 服务端编号 → 本地资源编号：优先用已加载的数据，否则用项目现有的临时映射规则（见 Config.ts） */
+    private localResourceId(vo: BagAsset, owned: any[] | undefined, base: number, kinds: number): string {
+        const own = owned?.find(e => String(e.serverId) === vo.assetId);
+        if (own) return String(own.id);
+        const n = Number(vo.assetId);
+        return Number.isSafeInteger(n) && n > base ? String((n - base - 1) % kinds + 1) : '';
+    }
+
+    private loadRemoteIcon(url: string): Promise<SpriteFrame | null> {
+        return new Promise(resolve => {
+            assetManager.loadRemote<ImageAsset>(url, (err, image) => {
+                if (err) console.warn(`[BackpackView] 图标加载失败: ${url}`, err);
+                resolve(err || !image ? null : SpriteFrame.createWithImage(image));
+            });
+        });
+    }
+
+    // ================= 提示 =================
+
+    private get root(): Node {
+        return find('Canvas') ?? this.node;
+    }
+
+    private messageOf(e: unknown): string {
+        return e instanceof Error ? e.message : String(e);
+    }
+
+    private toast(msg: string) {
+        if (isValid(this.node)) util.message.showUpMessage(this.root, msg);
+    }
+}
