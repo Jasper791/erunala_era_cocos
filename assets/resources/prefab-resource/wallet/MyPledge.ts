@@ -51,8 +51,8 @@ export class MyPledge extends Component {
     }
 
     protected onDestroy() {
-        this.redeemBtn?.node?.targetOff(this);
-        this.claimBtn?.node?.targetOff(this);
+        if (this.redeemBtn.isValid) this.redeemBtn?.node?.targetOff(this);
+        if (this.claimBtn.isValid) this.claimBtn?.node?.targetOff(this);
     }
 
     get symbol() {

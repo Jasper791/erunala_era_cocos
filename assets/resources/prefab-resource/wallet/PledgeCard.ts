@@ -34,7 +34,7 @@ export class PledgeCard extends Component {
     }
 
     protected onDestroy() {
-        this.stakeBtn?.node?.targetOff(this);
+        if (this.stakeBtn.isValid) this.stakeBtn?.node?.targetOff(this);
     }
 
     /**
