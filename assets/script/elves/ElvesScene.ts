@@ -7,6 +7,7 @@ import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
 import { SceneNavigator } from '../common/SceneNavigator';
 import { CategoryFilters } from '../../resources/prefab-resource/category-filters/CategoryFilters';
 import { ElveAttr, ElveData, ElveItem, ElveLevel } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
+import { ElvesDetailScene } from './ElvesDetailScene';
 const { ccclass, property } = _decorator;
 
 /**
@@ -64,6 +65,15 @@ export class ElvesScene extends Component {
     @property({ type: Prefab, tooltip: '精灵卡片预制体 ElveItem.prefab（挂 ElveItem）' })
     elfPrefab: Prefab | null = null;
 
+    @property({ type: Prefab, tooltip: '精灵详情预制体 ElvesDetail.prefab（根节点挂 ElvesDetailScene）。不填则沿用跳转 ElvesDetail 场景' })
+    detailPrefab: Prefab | null = null;
+
+    @property({ type: ElvesDetailScene, tooltip: '（二选一）已经摆在场景里的 ElvesDetail 节点，填了就不再实例化 detailPrefab' })
+    detail: ElvesDetailScene | null = null;
+
+    @property({ type: Node, tooltip: '详情挂载的父节点，不填默认为本节点的父节点（Canvas）' })
+    detailParent: Node | null = null;
+
     /** 头像缓存：跨场景复用，避免每次进来都重新加载 */
     private static iconCache = new Map<string, SpriteFrame | null>();
 
@@ -74,6 +84,9 @@ export class ElvesScene extends Component {
     private defaultIcon: SpriteFrame | null = null;
 
     protected onLoad() {
+        // 场景里预放的详情节点，进场时先隐藏
+        // if (this.detail) this.bindDetail(this.detail, false);
+
         // events 在构造时就创建好了，这里订阅不受组件 start 顺序影响
         this.categoryFilters?.events.on(CategoryFilters.EVENT_CHANGE, this.onCategoryChange, this);
     }
@@ -141,6 +154,7 @@ export class ElvesScene extends Component {
         this.lastSignature = signature;
         this.allElves = list;
         if (this.currentTab >= 0) this.refreshList(keepScroll);
+        this.syncDetail();
     }
 
     /** category-filters 选中变化 */
@@ -218,8 +232,77 @@ export class ElvesScene extends Component {
         }
     }
 
+    /** 当前页签下显示的列表（详情左右切换用） */
+    private getCurrentList(): ElvesListEntry[] {
+        return this.currentTab === 0
+            ? this.allElves
+            : this.allElves.filter(e => e.category === this.currentTab);
+    }
+
     private onElfClick(entry: ElvesListEntry) {
         console.log('[ElvesScene] 点击精灵:', entry.raw);
-        SceneNavigator.push('ElvesDetail', { elfData: entry.view, elves: entry.raw });
+        const detail = this.getDetail();
+        const list = this.getCurrentList();
+        const index = Math.max(0, list.indexOf(entry));
+        detail.node.setSiblingIndex(detail.node.parent!.children.length - 1);
+        detail.show(list, index);
+    }
+
+    /** 取详情组件，首次点击时才实例化预制体 */
+    private getDetail(): ElvesDetailScene | null {
+        if (this.detail && this.detail.isValid) return this.detail;
+
+        // 没绑 detail 时，先在场景里找已经摆好的 ElvesDetail（取最外层那个，忽略多挂在子节点上的）
+        const placed = this.findPlacedDetail();
+        if (placed) {
+            this.bindDetail(placed, false);
+            return placed;
+        }
+
+        if (!this.detailPrefab) return null;
+
+        const node = instantiate(this.detailPrefab);
+        const comp = node.getComponent(ElvesDetailScene);
+        if (!comp) {
+            console.error('[ElvesScene] detailPrefab 根节点上没有 ElvesDetailScene 组件');
+            node.destroy();
+            return null;
+        }
+        node.parent = this.detailParent ?? this.node.parent ?? this.node;
+        this.bindDetail(comp, true);
+        return comp;
+    }
+
+    private findPlacedDetail(): ElvesDetailScene | null {
+        const root = this.node.parent ?? this.node;
+        const all = root.getComponentsInChildren(ElvesDetailScene);
+        return all.find(c => {
+            for (let p = c.node.parent; p; p = p.parent) if (p.getComponent(ElvesDetailScene)) return false;
+            return true;
+        }) ?? null;
+    }
+
+    private bindDetail(comp: ElvesDetailScene, visible: boolean) {
+        this.detail = comp;
+        comp.node.active = visible;
+        comp.onClose = () => this.onDetailClose();
+    }
+
+    /** 详情关闭：滚动位置不动，刷新一下卡片状态 */
+    private onDetailClose() {
+        // 预留：比如在详情里改了出战/升级后需要刷新列表，可在这里 this.setElves(this.buildList(), true)
+    }
+
+    /** 列表数据更新时，如果详情开着，把新数据同步过去（按 serverId/uuid 找回当前精灵） */
+    private syncDetail() {
+        const detail = this.detail;
+        if (!detail || !detail.isValid || !detail.node.active) return;
+        const cur = detail.current;
+        if (!cur) return;
+        const list = this.getCurrentList();
+        const key = (e: { raw: ElvesCreateData }) => e.raw.serverId ?? e.raw.uuid ?? e.raw.id;
+        const index = list.findIndex(e => key(e) === key(cur));
+        if (index < 0) return;
+        detail.updateList(list, index);
     }
 }
