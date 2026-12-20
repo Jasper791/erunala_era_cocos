@@ -1,8 +1,16 @@
-import { _decorator, Component, Node } from 'cc';
+import { _decorator, Component, Node, Prefab, instantiate, find } from 'cc';
+import { UserInfoComponent } from '../../resources/prefab-resource/userInfo/UserInfo';
+import { UserInfoDetail, UserInfoMode } from '../../resources/prefab-resource/friends/user-info-detail/UserInfoDetail';
+import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
+import { getConfig } from '../../common/Config';
+import { loadResource } from '../../common/util/resource/LoadResource';
 import { ListPopup } from '../../resources/prefab-resource/popup-summary/list-pupop/ListPopup';                    // 按你项目实际路径修改
 import { EmailDetail } from '../../resources/prefab-resource/email/email-detail/EmailDetail';                // 按你项目实际路径修改
 import { EmailItem, EmailData } from '../../resources/prefab-resource/email/email-item/EmailItem';         // 按你项目实际路径修改
 const { ccclass, property } = _decorator;
+
+/** 用户详情弹窗预制体路径(resources 下) */
+const USER_INFO_DETAIL_PREFAB = 'prefab-resource/friends/user-info-detail/user-info-detail';
 
 @ccclass('Home')
 export class Home extends Component {
@@ -15,21 +23,93 @@ export class Home extends Component {
     @property({ type: EmailDetail, tooltip: 'page/email-detail 节点上的 EmailDetail' })
     emailDetail: EmailDetail = null!;
 
+    @property({ type: UserInfoComponent, tooltip: '左上角用户信息(不拖则自动查找 UserInfoUi/UserInfo)' })
+    userInfo: UserInfoComponent | null = null;
+
+    /** 防止连点重复打开用户详情 */
+    private _openingDetail = false;
+
     /** 邮件数据缓存(已读 / 领取状态改在这里,重新打开列表仍然保留) */
     private _emails: EmailData[] = [];
 
     onLoad() {
         this.btnEmail?.on(Node.EventType.TOUCH_END, this.onClickEmail, this);
+
+        this.userInfo ||= this.node.getChildByPath('UserInfoUi/UserInfo')?.getComponent(UserInfoComponent) ?? null;
+        this.userInfo?.node.on(Node.EventType.TOUCH_END, this.onClickUserInfo, this);
     }
 
     start() {
+        this.refreshUserInfo();
+
         // 两个弹窗是场景里常驻的,默认隐藏
-        this.emailList.node.active = false;
-        this.emailDetail.node.active = false;
+        if (this.emailList) this.emailList.node.active = false;
+        if (this.emailDetail) this.emailDetail.node.active = false;
     }
 
     onDestroy() {
         if (this.btnEmail?.isValid) this.btnEmail.off(Node.EventType.TOUCH_END, this.onClickEmail, this);
+        if (this.userInfo?.node?.isValid) this.userInfo.node.off(Node.EventType.TOUCH_END, this.onClickUserInfo, this);
+    }
+
+    // ------------------------------------------------------------ 用户信息
+
+    /** 左上角用户信息: 名字位置显示钱包地址 */
+    refreshUserInfo() {
+        if (!this.userInfo) return;
+        this.userInfo.updateUserInfo({
+            userIcon: null,
+            userName: Home.shortAddr(UserTokenManager.address) || '未连接钱包',
+            userID: `ID: ${getConfig().userData.lastUuid}`,
+        });
+    }
+
+    /** 点击用户信息: 打开 user-info-detail 弹窗(关闭时弹窗会自行销毁, 所以每次重新实例化) */
+    private async onClickUserInfo() {
+        if (this._openingDetail) return;
+        this._openingDetail = true;
+
+        const prefab = await loadResource(USER_INFO_DETAIL_PREFAB, Prefab, (e: any) => console.error('[Home] 加载用户详情弹窗失败', e));
+        if (!prefab || !this.isValid) {
+            this._openingDetail = false;
+            return;
+        }
+
+        const node = instantiate(prefab);
+        (find('Canvas') ?? this.node).addChild(node);   // 挂在 Canvas 上保证盖住整个页面
+        const comp = node.getComponent(UserInfoDetail);
+        if (!comp) {
+            console.error('[Home] user-info-detail 预制体上缺少 UserInfoDetail 组件');
+            node.destroy();
+            this._openingDetail = false;
+            return;
+        }
+
+        const userData = getConfig().userData;
+        comp.show(UserInfoMode.SELF, {
+            nickname: userData.name,
+            uid: userData.lastUuid,
+            wallet: UserTokenManager.address,
+            power: Home.calcTeamPower(),
+            avatar: this.userInfo?.userIcon?.spriteFrame ?? undefined,
+            equips: [],
+        }, {
+            onClosed: () => { this._openingDetail = false; },
+        });
+    }
+
+    /** 出战英雄 + 精灵的战力之和(有服务端 power 才计入) */
+    private static calcTeamPower(): number {
+        const u = getConfig().userData;
+        const sum = (list: { extra?: any }[]) =>
+            (list || []).reduce((t, c) => t + (Number(c?.extra?.power) || 0), 0);
+        return Math.floor(sum(u.characterQueue) + sum(u.elvesQueue));
+    }
+
+    /** 0x1234567890abcdef7x7x => 0x1234...7x7x */
+    private static shortAddr(addr: string, head = 6, tail = 4) {
+        if (!addr || addr.length <= head + tail + 3) return addr || '';
+        return `${addr.slice(0, head)}...${addr.slice(-tail)}`;
     }
 
     /** 点击邮箱按钮:打开邮件列表 */

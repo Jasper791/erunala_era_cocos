@@ -54,7 +54,7 @@
     },
     "autoReleaseAssets": false,
     "_globals": {
-      "__id__": 607
+      "__id__": 609
     },
     "_id": "bf600dfa-0ca7-4e62-abe9-3b49f383ffbd"
   },
@@ -19195,6 +19195,7 @@
     },
     "emailList": null,
     "emailDetail": null,
+    "userInfo": null,
     "_id": "456unfBCJAtrDKwLeV9OSj"
   },
   {
@@ -19340,6 +19341,9 @@
       },
       {
         "__id__": 605
+      },
+      {
+        "__id__": 607
       }
     ],
     "nestedPrefabInstanceRoots": [
@@ -19659,30 +19663,52 @@
     ]
   },
   {
+    "__type__": "cc.TargetOverrideInfo",
+    "source": {
+      "__id__": 573
+    },
+    "sourceInfo": null,
+    "propertyPath": [
+      "userInfo"
+    ],
+    "target": {
+      "__id__": 303
+    },
+    "targetInfo": {
+      "__id__": 608
+    }
+  },
+  {
+    "__type__": "cc.TargetInfo",
+    "localID": [
+      "a4mKrZFSdDaJWQuthbx2FE"
+    ]
+  },
+  {
     "__type__": "cc.SceneGlobals",
     "ambient": {
-      "__id__": 608
-    },
-    "shadows": {
-      "__id__": 609
-    },
-    "_skybox": {
       "__id__": 610
     },
-    "fog": {
+    "shadows": {
       "__id__": 611
     },
-    "octree": {
+    "_skybox": {
       "__id__": 612
     },
-    "skin": {
+    "fog": {
       "__id__": 613
     },
-    "lightProbeInfo": {
+    "octree": {
       "__id__": 614
     },
-    "postSettings": {
+    "skin": {
       "__id__": 615
+    },
+    "lightProbeInfo": {
+      "__id__": 616
+    },
+    "postSettings": {
+      "__id__": 617
     },
     "bakedWithStationaryMainLight": false,
     "bakedWithHighpLightmap": false

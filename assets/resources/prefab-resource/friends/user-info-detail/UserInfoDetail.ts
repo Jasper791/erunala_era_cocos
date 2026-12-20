@@ -1,6 +1,7 @@
 import { _decorator, Component, Node, Label, Sprite, SpriteFrame } from 'cc';
 import { PopupDialog } from '../../popup-summary/PopupDialog/PopupDialog';
 import { EquipSlotItem, EquipData } from './EquipSlotItem';
+import { CircleAvatar } from '../../circle-avatar/CircleAvatar';
 const { ccclass, property } = _decorator;
 
 export enum UserInfoMode {
@@ -51,6 +52,7 @@ export class UserInfoDetail extends Component {
     @property(Label)   powerLabel: Label | null = null;      // 战力文字(橙色标签里的 Label)
     @property(Node)    btnsRoot: Node | null = null;         // btns
     @property([EquipSlotItem]) equipSlots: EquipSlotItem[] = [];
+    @property(CircleAvatar) circleAvatar: CircleAvatar | null = null; // CircleAvatar 组件(优先使用)
 
     // ---- 需要你在预制体里新增的节点(没有就不显示这个功能) ----
     @property({ type: Node, tooltip: '昵称旁的编辑图标, 仅自己可见' })
@@ -107,7 +109,10 @@ export class UserInfoDetail extends Component {
         if (!d) return;
         const isSelf = this._mode === UserInfoMode.SELF;
 
-        if (this.avatarSprite && d.avatar) this.avatarSprite.spriteFrame = d.avatar;
+        if (d.avatar) {
+            if (this.circleAvatar) this.circleAvatar.spriteFrame = d.avatar;
+            else if (this.avatarSprite) this.avatarSprite.spriteFrame = d.avatar;
+        }
         if (this.nameLabel)    this.nameLabel.string = `玩家昵称: ${d.nickname}`;
         if (this.idLabel)      this.idLabel.string = `玩家ID: ${d.uid}`;
         if (this.addressLabel) this.addressLabel.string = `钱包地址: ${this.shortAddr(d.wallet)}`;
@@ -122,23 +127,31 @@ export class UserInfoDetail extends Component {
         this.equipSlots.forEach((slot, i) => slot.setData(d.equips[i] ?? null));
     }
 
-    /** 按截图里的层级自动绑定 */
+    /** 按节点名递归查找并自动绑定(预制体里没手动拖的才会补上) */
     private autoBind() {
-        const root = this.node.getChildByPath('Panel/ScrollView/view/content');
-        if (!root) return;
-        const info = root.getChildByName('user-info');
-        const label = (n: string) => info?.getChildByName(n)?.getComponent(Label) ?? null;
+        const find = (name: string, root: Node = this.node): Node | null => {
+            if (root.name === name) return root;
+            for (const c of root.children) {
+                const r = find(name, c);
+                if (r) return r;
+            }
+            return null;
+        };
+        const label = (n: string) => find(n)?.getComponent(Label) ?? null;
 
         this.nameLabel    ||= label('nick-name');
         this.idLabel      ||= label('id');
         this.addressLabel ||= label('address');
-        this.btnsRoot     ||= root.getChildByName('btns');
+        this.powerLabel   ||= label('zhandouli-text');
+        this.btnsRoot     ||= find('btns');
+        this.blackBtn     ||= find('lahei-btn');
+        this.chatBtn      ||= find('siliao-btn');
+        this.deleteBtn    ||= find('delete-btn');
+        this.circleAvatar ||= this.node.getComponentInChildren(CircleAvatar);
 
-        const wrap = root.getChildByName('equipment-wrap');
+        const wrap = find('equipment-wrap');
         if (wrap && this.equipSlots.length === 0) {
-            this.equipSlots = wrap.children
-                .map(c => c.getComponent(EquipSlotItem))
-                .filter((c): c is EquipSlotItem => !!c);
+            this.equipSlots = wrap.getComponentsInChildren(EquipSlotItem);
         }
     }
 

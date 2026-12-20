@@ -71,6 +71,7 @@ class UserData extends Resource{
         if (!or) return
         this.lv = or.lv ?? 1
         this.exp = or.exp ?? 0
+        this.name = or.name || this.name
         this.gold = or.gold ?? 1000
         this.diamond = or.diamond ?? 100
         this.soul = or.soul ?? 1000
