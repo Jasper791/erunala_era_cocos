@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Prefab, instantiate, Button, Label, Sprite, SpriteFrame, Widget } from 'cc';
+import { _decorator, Vec3, tween, Component, Node, Prefab, instantiate, Button, Label, Sprite, SpriteFrame, Widget, Tween, UITransform } from 'cc';
 import { DetailTabs } from '../../resources/prefab-resource/elves/elves-detail/ElvesDetailTabs';
 import { ElvesProperty } from '../../resources/prefab-resource/elves/elves-detail/ElvesProperty';
 import { ElvesEquipment } from '../../resources/prefab-resource/elves/elves-detail/ElvesEquipment';
@@ -98,6 +98,16 @@ export class ElvesDetailScene extends Component {
     @property({ type: [ElveAttrStyle], tooltip: '属性映射表（可直接照抄 ElveItem 上的配置）' })
     attrStyles: ElveAttrStyle[] = [];
 
+    // ---------------- 进入动画 ----------------
+
+    @property({ tooltip: '进入动画时长' })
+    enterDuration = 0.35;
+
+    @property({ tooltip: '进入动画右侧偏移量' })
+    enterOffset = 20;
+
+    private _originPosition: Vec3 | null = null;
+
     // ---------------- 回调 ----------------
 
     /** 关闭回调（弹层模式） */
@@ -188,6 +198,87 @@ export class ElvesDetailScene extends Component {
         this.onElfChanged = null;
     }
 
+    /**
+ * 详情面板从右侧滑入
+ */
+    private playEnterAnimation() {
+        // 记录预制体原始位置
+        if (!this._originPosition) {
+            this._originPosition = this.node.position.clone();
+        }
+
+        const targetPos = this._originPosition.clone();
+
+        // 获取父节点和自身宽度
+        const parentUI = this.node.parent?.getComponent(UITransform);
+        const nodeUI = this.node.getComponent(UITransform);
+
+        const parentWidth = parentUI?.contentSize.width ?? 800;
+        const nodeWidth = nodeUI?.contentSize.width ?? 0;
+
+        // 确保面板从屏幕右侧外部进入
+        const offset = parentWidth / 2 + nodeWidth / 2 + this.enterOffset;
+
+        const startPos = new Vec3(
+            targetPos.x + offset,
+            targetPos.y,
+            targetPos.z
+        );
+
+        // 停止之前可能正在执行的动画
+        Tween.stopAllByTarget(this.node);
+
+        // 设置初始位置
+        this.node.setPosition(startPos);
+
+        // 执行滑入动画
+        tween(this.node)
+            .to(
+                this.enterDuration,
+                { position: targetPos },
+                { easing: 'quadOut' }
+            )
+            .start();
+    }
+
+    /**
+ * 详情面板向右滑出
+ */
+    private playExitAnimation(onComplete?: () => void) {
+        if (!this._originPosition) {
+            this._originPosition = this.node.position.clone();
+        }
+
+        const targetPos = this._originPosition.clone();
+
+        const parentUI = this.node.parent?.getComponent(UITransform);
+        const nodeUI = this.node.getComponent(UITransform);
+
+        const parentWidth = parentUI?.contentSize.width ?? 800;
+        const nodeWidth = nodeUI?.contentSize.width ?? 0;
+
+        const offset = parentWidth / 2 + nodeWidth / 2 + this.enterOffset;
+
+        const endPos = new Vec3(
+            targetPos.x + offset,
+            targetPos.y,
+            targetPos.z
+        );
+
+        Tween.stopAllByTarget(this.node);
+
+        tween(this.node)
+            .to(
+                this.enterDuration,
+                { position: endPos },
+                { easing: 'quadIn' }
+            )
+            .call(() => {
+                onComplete?.();
+            })
+            .start();
+    }
+
     // ---------------- 对外接口 ----------------
 
     /**
@@ -200,6 +291,10 @@ export class ElvesDetailScene extends Component {
         this._overlay = overlay;
         this._list = list ?? [];
         this.node.active = true;
+
+        // 播放从右向左进入动画
+        this.playEnterAnimation();
+
 
         // 再次打开时回到默认页签
         if (this.detailTabs && this.detailTabs.currentIndex >= 0) {
@@ -240,11 +335,23 @@ export class ElvesDetailScene extends Component {
     }
 
     /** 关闭：弹层模式隐藏节点，独立场景模式返回上一页 */
+    /** 关闭详情 */
     close() {
         if (this._overlay) {
-            this.node.active = false;
-            const cb = this.onClose;
-            cb?.();
+            // 播放向右退出动画
+            this.playExitAnimation(() => {
+                if (!this.isValid) return;
+
+                this.node.active = false;
+
+                // 恢复预制体初始位置，方便下次打开
+                if (this._originPosition) {
+                    this.node.setPosition(this._originPosition);
+                }
+
+                const cb = this.onClose;
+                cb?.();
+            });
         } else {
             SceneNavigator.back();
         }
