@@ -137,10 +137,16 @@ export class BlindeBoxProgress extends Component {
         this.unscheduleAllCallbacks();
         if (!this.chest) return;
         Tween.stopAllByTarget(this.chest);
-        this.chest.setPosition(this._origin);
-        this.chest.angle = 0;
-        const op = this.glow?.getComponent(UIOpacity);
-        if (op) Tween.stopAllByTarget(op);
+        if (this.chest?.isValid) {
+            this.chest.setPosition(this._origin);
+            this.chest.angle = 0;
+        }
+        
+        if (this.glow && this.glow.isValid) {
+            const op = this.glow?.getComponent(UIOpacity);
+            if (op) Tween.stopAllByTarget(op);
+        }
+
     }
 
     private _setFrame(sprite: Sprite | null | undefined, frame: SpriteFrame | null | undefined) {
