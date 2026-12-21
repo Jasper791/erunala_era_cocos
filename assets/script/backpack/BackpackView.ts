@@ -22,8 +22,7 @@ const TAB_CONFIG: BagAssetType[] = [
     BagAssetType.Prop,
     BagAssetType.Equipment,
     BagAssetType.Elves,
-    BagAssetType.Hero,
-    BagAssetType.BlindBox,
+    // BagAssetType.Hero,
 ];
 
 /** 打开背包时默认选中的分类（文档约定为精灵） */
@@ -51,11 +50,14 @@ function hasValue(value: string | number | null | undefined): value is string | 
 
 @ccclass('BackpackView')
 export class BackpackView extends Component {
-    @property({ type: Prefab, tooltip: '道具 / 盲盒格子预制体（挂 PropItem）' })
+    @property({ type: Prefab, tooltip: '道具格子预制体（挂 PropItem）' })
     propItemPrefab: Prefab = null!;
 
-    @property({ type: Prefab, tooltip: '装备 / 精灵 / 英雄格子预制体（挂 EquipmentItem）' })
+    @property({ type: Prefab, tooltip: '装备 / 英雄格子预制体（挂 EquipmentItem）' })
     equipmentItemPrefab: Prefab = null!;
+
+    @property({ type: Prefab, tooltip: '精灵格子预制体（挂 EquipmentItem）' })
+    elvesItemPrefab: Prefab = null!;
 
     @property({ type: ScrollView, tooltip: '背包列表的 ScrollView' })
     scrollView: ScrollView | null = null;
@@ -136,15 +138,14 @@ export class BackpackView extends Component {
         void this.loadFirstPage();
     }
 
-    /** 重新拉取统计和当前分类（购买、开盒、挖矿成功后可调用） */
+    /** 重新拉取统计和当前分类（开盒、挖矿成功后可调用） */
     async refresh() {
         await Promise.all([this.loadStats(), this.loadFirstPage()]);
     }
 
     /**
      * 按分类刷新：统计总是刷新，当前分类在 types 里才重新拉列表。
-     * - 购买盲盒确认后：refreshTypes([BlindBox])
-     * - 开盒结果同步后：refreshTypes([BlindBox, 奖品 prizeType])
+     * - 开盒结果同步后：refreshTypes([奖品 prizeType])
      * - 挖矿交易经 10-8 核验后：refreshTypes([Elves])
      */
     async refreshTypes(types: BagAssetType[]) {
@@ -240,13 +241,21 @@ export class BackpackView extends Component {
             const key = cardKey(vo);
             if (this._shown.has(key)) continue;
             this._shown.add(key);
-            if (vo.assetType === BagAssetType.Prop || vo.assetType === BagAssetType.BlindBox) this.renderStackItem(vo);
-            else this.renderUnitItem(vo);
+            switch (vo.assetType) {
+                case BagAssetType.Prop:
+                    this.renderStackItem(vo);
+                    break;
+                case BagAssetType.Elves:
+                    this.renderUnitItem(vo, this.elvesItemPrefab, 'elvesItemPrefab');
+                    break;
+                default:   // 装备、英雄
+                    this.renderUnitItem(vo, this.equipmentItemPrefab, 'equipmentItemPrefab');
+            }
         }
         this.contentNode?.getComponent(Layout)?.updateLayout();
     }
 
-    /** 道具、盲盒：可堆叠，显示数量 */
+    /** 道具：可堆叠，显示数量 */
     private renderStackItem(vo: BagAsset) {
         if (!this.propItemPrefab) {
             console.error('[BackpackView] 未配置 propItemPrefab');
@@ -265,15 +274,18 @@ export class BackpackView extends Component {
     }
 
     /** 装备、精灵、英雄：每件一格 */
-    private renderUnitItem(vo: BagAsset) {
-        if (!this.equipmentItemPrefab) {
-            console.error('[BackpackView] 未配置 equipmentItemPrefab');
+    private renderUnitItem(vo: BagAsset, prefab: Prefab, prefabName: string) {
+        if (!prefab) {
+            console.error(`[BackpackView] 未配置 ${prefabName}`);
             return;
         }
-        const node = instantiate(this.equipmentItemPrefab);
+        const node = instantiate(prefab);
         node.parent = this.contentNode!;
         const item = node.getComponent(EquipmentItem);
-        if (!item) return;
+        if (!item) {
+            console.error(`[BackpackView] ${prefabName} 根节点缺少 EquipmentItem 组件`);
+            return;
+        }
 
         // 精灵：出战 / 挖矿中显示使用中标记，wear 不参与判断；装备看 wear
         const isElves = vo.assetType === BagAssetType.Elves;
@@ -375,10 +387,9 @@ export class BackpackView extends Component {
             });
             return;
         }
-        // 精灵、英雄、盲盒没有专用详情弹窗，用通用弹窗展示
+        // 精灵、英雄没有专用详情弹窗，用通用弹窗展示
         const lines = [
             vo.description,
-            vo.assetType === BagAssetType.BlindBox ? `持有 ${vo.quantity} 个` : '',
             ...this.attrsOf(vo).map(a => `${a.name}：${a.value}`),
             ...this.elvesLines(vo),
             this.statusOf(vo),
