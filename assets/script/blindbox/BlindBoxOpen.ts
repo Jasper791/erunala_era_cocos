@@ -38,6 +38,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 interface PendingOpen {
+  type: BlindBoxType;
   transactionHash: string;
   ownedAfter: string;
 }
@@ -63,9 +64,9 @@ export default class BlindBoxOpen {
     return this.pendingByBox.get(boxIdText)?.transactionHash;
   }
 
-  static getPendingTransactions(): Array<{ boxIdText: string; transactionHash: string }> {
+  static getPendingTransactions(): Array<{ boxIdText: string; type: BlindBoxType; transactionHash: string }> {
     return Array.from(this.pendingByBox.entries())
-      .map(([boxIdText, pending]) => ({ boxIdText, transactionHash: pending.transactionHash }));
+      .map(([boxIdText, pending]) => ({ boxIdText, type: pending.type, transactionHash: pending.transactionHash }));
   }
 
   /** 重新查询未完成的开盒交易，只查结果，不重发 */
@@ -110,7 +111,7 @@ export default class BlindBoxOpen {
 
     // 广播后先记录，中途出错或玩家关闭进度弹窗也不会重复开盒
     const ownedAfter = subtractUint(ownedCount, String(count));
-    this.pendingByBox.set(boxIdText, { transactionHash: txHash, ownedAfter });
+    this.pendingByBox.set(boxIdText, { type, transactionHash: txHash, ownedAfter });
     return { boxIdText, transactionHash: txHash, ownedAfter, prizeTypeName };
   }
 

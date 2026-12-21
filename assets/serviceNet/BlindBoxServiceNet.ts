@@ -8,7 +8,8 @@ export interface BlindBoxListItem {
   id: string | number;
   boxId: string | number;
   boxIdText: string;
-  contractInfo: BlindBoxContractInfo;
+  /** 接口文档只约定 9-9 返回，9-4 可能没有 */
+  contractInfo?: BlindBoxContractInfo;
   boxName?: string;
   boxImage?: string;
   description?: string;
@@ -66,6 +67,7 @@ export interface BlindBoxPrizeType {
 }
 
 export interface BlindBoxDetail extends BlindBoxListItem {
+  contractInfo: BlindBoxContractInfo;
   networkVerified: boolean;
   paused: boolean;
   canOpen: boolean;
@@ -277,8 +279,7 @@ export default class BlindBoxServiceNet extends ServiceNetBasic {
           ? Number.isSafeInteger(item.boxId) && item.boxId >= 0
           : typeof item?.boxId === "string" && /^\d+$/.test(item.boxId);
         const contractInfo = item?.contractInfo;
-        const validContractInfo = !!contractInfo
-          && typeof contractInfo.network === "string"
+        const validContractInfo = !contractInfo || typeof contractInfo.network === "string"
           && Number.isSafeInteger(contractInfo.chainId)
           && contractInfo.chainId > 0
           && /^0x[0-9a-fA-F]{40}$/.test(contractInfo.serviceAddress || "")
@@ -359,6 +360,10 @@ export default class BlindBoxServiceNet extends ServiceNetBasic {
     ).then((detail) => {
       const contractInfo = detail.contractInfo;
       const openInfo = detail.openInfo;
+      // 接口文档只约定了 prizeList，没有 prizeTypes 时从奖池里取
+      if (!Array.isArray(detail.prizeTypes) && Array.isArray(detail.prizeList)) {
+        detail.prizeTypes = detail.prizeList;
+      }
       if (detail.boxIdText !== boxIdText
         || detail.networkVerified !== true
         || detail.paused !== false

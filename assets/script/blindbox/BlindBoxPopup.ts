@@ -15,6 +15,7 @@ export enum BlindBoxType {
     EQUIP = 2,  // 装备
     PROP = 3,   // 道具
     SPIRIT = 1, // 精灵
+    HERO = 4,   // 英雄
 }
 
 /** 抽取次数 */
@@ -42,16 +43,17 @@ export interface BlindBoxResult {
     own: number | string;
 }
 
-export interface BlindBoxOptions extends BlindBoxResult {
-    type: BlindBoxType;
-    /** 默认 1 次 */
-    count?: DrawCount;
-    /** 单次消耗数量,默认 1 */
-    costPerDraw?: number;
-    costIcon?: SpriteFrame;
-    /** 点击“再拆”时调用,返回 null 表示抽取失败 */
-    onAgain?: (type: BlindBoxType, count: DrawCount) => Promise<BlindBoxResult | null>;
-    onClose?: () => void;
+export interface BlindBoxOptions {
+    /** 当前持有的盲盒数量 */
+    own: number | string;
+    /** 拆盒前的背景图，不传则用场景里的图；出结果后换回场景里的图 */
+    background?: SpriteFrame | null;
+    /** 消耗图标，不传则保留场景里的图 */
+    costIcon?: SpriteFrame | null;
+    /** 传了就直接显示结果，用于补看上次的开盒结果 */
+    result?: BlindBoxResult;
+    /** 点击“拆1次 / 拆10次”时调用，返回 null 表示没有拿到结果 */
+    onOpen: (count: DrawCount) => Promise<BlindBoxResult | null>;
 }
 
 /** 每行最多卡片数 */
@@ -65,6 +67,7 @@ export function rewardRows(total: number): number[] {
     return rows;
 }
 
+/** 拆盒弹窗：先选择拆1次或拆10次，拿到结果后在同一个弹窗里展示奖励，可以继续拆 */
 @ccclass('BlindBoxPopup')
 export class BlindBoxPopup extends Component {
     @property({ type: Prefab, tooltip: '装备 item（根节点挂 EquipmentItem）' })
@@ -85,40 +88,64 @@ export class BlindBoxPopup extends Component {
     @property({ tooltip: '卡片上下间距（给名称留空）' })
     rowGap = 50;
 
-    @property({ type: Button, tooltip: 'footer/btns/again-btn' })
-    againBtn: Button = null!;
+    @property({ type: Button, displayName: '关闭按钮', tooltip: 'close-btn' })
+    closeBtn: Button | null = null;
 
-    @property({ type: Button, tooltip: 'footer/btns/confirm-btn' })
-    confirmBtn: Button = null!;
+    @property({ type: Button, displayName: '拆1次按钮', tooltip: 'footer/btns/chai-1-btn' })
+    openOneBtn: Button | null = null;
 
-    @property({ type: Label, tooltip: 'again-btn/Label' })
-    againLabel: Label = null!;
+    @property({ type: Button, displayName: '拆10次按钮', tooltip: 'footer/btns/chai-10-btn' })
+    openTenBtn: Button | null = null;
 
-    @property({ type: Sprite, tooltip: 'again-btn/consume/icon' })
-    costIcon: Sprite = null!;
+    @property({ type: RichText, displayName: '拆1次-消耗数量', tooltip: 'chai-1-btn/consume/num' })
+    costOneNum: RichText | null = null;
 
-    @property({ type: RichText, tooltip: 'again-btn/consume/num' })
-    costNum: RichText = null!;
+    @property({ type: RichText, displayName: '拆10次-消耗数量', tooltip: 'chai-10-btn/consume/num' })
+    costTenNum: RichText | null = null;
+
+    @property({ type: Sprite, displayName: '拆1次-消耗图标', tooltip: 'chai-1-btn/consume/icon' })
+    costOneIcon: Sprite | null = null;
+
+    @property({ type: Sprite, displayName: '拆10次-消耗图标', tooltip: 'chai-10-btn/consume/icon' })
+    costTenIcon: Sprite | null = null;
+
+    @property({ type: Sprite, displayName: '背景', tooltip: '不配置则用根节点上的 Sprite' })
+    bgSprite: Sprite | null = null;
 
     private _options: BlindBoxOptions | null = null;
     private _own = '0';
     private _busy = false;
     /** 用于丢弃弹窗重新打开前发出的旧请求 */
     private _session = 0;
+    /** 场景里配置的背景图，展示结果时使用 */
+    private _defaultBg: SpriteFrame | null = null;
+    private _defaultCostIcon: SpriteFrame | null = null;
     /** 卡片区域中心（wrap 本地坐标），首次渲染时计算 */
     private _center: Vec3 | null = null;
 
-    private get count(): DrawCount {
-        return this._options?.count ?? 1;
-    }
-
-    private get totalCost(): number {
-        return (this._options?.costPerDraw ?? 1) * this.count;
-    }
-
     onLoad() {
-        this.againBtn?.node.on(Button.EventType.CLICK, this.onClickAgain, this);
-        this.confirmBtn?.node.on(Button.EventType.CLICK, this.close, this);
+        this._bindNodes();
+        this._defaultBg = this.bgSprite?.spriteFrame ?? null;
+        this._defaultCostIcon = (this.costTenIcon ?? this.costOneIcon)?.spriteFrame ?? null;
+        this.closeBtn?.node.on(Button.EventType.CLICK, this.onClickClose, this);
+        this.openOneBtn?.node.on(Button.EventType.CLICK, () => this.onClickOpen(1), this);
+        this.openTenBtn?.node.on(Button.EventType.CLICK, () => this.onClickOpen(10), this);
+    }
+
+    /** 没拖引用的节点按路径查找 */
+    private _bindNodes() {
+        const btns = 'footer/btns';
+        const get = <T extends Component>(path: string, type: new (...args: any[]) => T): T | null =>
+            this.node.getChildByPath(path)?.getComponent(type) ?? null;
+
+        this.closeBtn = this.closeBtn || get('close-btn', Button);
+        this.openOneBtn = this.openOneBtn || get(`${btns}/chai-1-btn`, Button);
+        this.openTenBtn = this.openTenBtn || get(`${btns}/chai-10-btn`, Button);
+        this.costOneNum = this.costOneNum || get(`${btns}/chai-1-btn/consume/num`, RichText);
+        this.costTenNum = this.costTenNum || get(`${btns}/chai-10-btn/consume/num`, RichText);
+        this.costOneIcon = this.costOneIcon || get(`${btns}/chai-1-btn/consume/icon`, Sprite);
+        this.costTenIcon = this.costTenIcon || get(`${btns}/chai-10-btn/consume/icon`, Sprite);
+        this.bgSprite = this.bgSprite || this.getComponent(Sprite);
     }
 
     /** 打开弹窗。调用前请先把节点添加到场景中 */
@@ -127,37 +154,56 @@ export class BlindBoxPopup extends Component {
         this._session++;
         this._options = options;
         this._busy = false;
-        this.againBtn.interactable = true;
-        this.confirmBtn.interactable = true;
+        const costIcon = options.costIcon ?? this._defaultCostIcon;
+        this._setFrame(this.costOneIcon, costIcon);
+        this._setFrame(this.costTenIcon, costIcon);
 
-        if (options.costIcon) {
-            this.costIcon.sizeMode = Sprite.SizeMode.CUSTOM;
-            this.costIcon.spriteFrame = options.costIcon;
+        if (options.result) {
+            this.render(options.result);
+            return;
         }
-        this.againLabel.string = `再拆${this.count}次`;
-
-        this.render(options);
+        this.clearItems();
+        this._setFrame(this.bgSprite, options.background ?? this._defaultBg);
+        this._own = String(options.own);
+        this.refreshButtons();
     }
 
     close() {
-        const onClose = this._options?.onClose;
         this._session++;
         this._options = null;
         // 弹窗挂在场景里，只隐藏不销毁，下次复用
         this.node.active = false;
-        onClose?.();
+    }
+
+    /** 开盒过程中不允许玩家关闭 */
+    private onClickClose() {
+        if (!this._busy) this.close();
     }
 
     private render(result: BlindBoxResult) {
         this._own = String(result.own);
-        this.refreshCost();
+        this._setFrame(this.bgSprite, this._defaultBg);
+        this.refreshButtons();
         this.renderItems(result.items);
     }
 
-    private refreshCost() {
-        const enough = this.hasEnough(this._own, this.totalCost);
-        this.againBtn.interactable = enough && !this._busy;
-        this.costNum.string = `${this._own}/${this.totalCost}`;
+    /** 刷新消耗数量；数量不足或正在开盒时按钮不可点 */
+    private refreshButtons() {
+        this.refreshButton(this.openOneBtn, this.costOneNum, 1);
+        this.refreshButton(this.openTenBtn, this.costTenNum, 10);
+        if (this.closeBtn) this.closeBtn.interactable = !this._busy;
+    }
+
+    private refreshButton(btn: Button | null, costNum: RichText | null, count: DrawCount) {
+        const enough = this.hasEnough(this._own, count);
+        if (btn) btn.interactable = enough && !this._busy;
+        if (costNum) costNum.string = `<color=${enough ? '#00ff00' : '#ff5050'}>${this._own}</color>/${count}`;
+    }
+
+    private _setFrame(sprite: Sprite | null, frame: SpriteFrame | null | undefined) {
+        if (!sprite || !frame) return;
+        sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        sprite.spriteFrame = frame;
     }
 
     private hasEnough(owned: string, count: number): boolean {
@@ -316,34 +362,27 @@ export class BlindBoxPopup extends Component {
         });
     }
 
-    private async onClickAgain() {
+    private async onClickOpen(count: DrawCount) {
         const options = this._options;
-        if (this._busy || !options?.onAgain) return;
-
-        if (!this.hasEnough(this._own, this.totalCost)) {
-            util.message.showUpMessage(this.node, '盲盒数量不足');
-            return;
-        }
+        if (this._busy || !options || !this.hasEnough(this._own, count)) return;
 
         const session = this._session;
         this._busy = true;
-        this.againBtn.interactable = false;
-        this.confirmBtn.interactable = false;
+        this.refreshButtons();
 
         try {
-            const result = await options.onAgain(options.type, this.count);
+            const result = await options.onOpen(count);
             if (result && session === this._session && isValid(this.node)) {
                 this.render(result);
             }
         } catch (err) {
-            console.error('[BlindBoxPopup] 抽取失败', err);
+            console.error('[BlindBoxPopup] 开盒失败', err);
             const message = err instanceof Error ? err.message : String(err);
             if (isValid(this.node)) util.message.showUpMessage(this.node, `开盒失败：${message}`);
         } finally {
             if (session === this._session && isValid(this.node)) {
                 this._busy = false;
-                this.refreshCost();
-                this.confirmBtn.interactable = true;
+                this.refreshButtons();
             }
         }
     }

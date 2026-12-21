@@ -17,6 +17,8 @@ export interface BlindBoxPrice {
   decimals: number;
   symbol: string;
   isMainCoin: boolean;
+  /** ERC20 支付代币地址，主币支付时忽略 */
+  tokenAddress?: string;
   /** 单次购买上限，未知时缺失 */
   maxCount?: number;
 }
@@ -61,6 +63,7 @@ export async function loadBlindBoxPrice(box: PriceSource): Promise<BlindBoxPrice
     decimals,
     symbol: preview.tokenSymbol ?? "",
     isMainCoin: preview.isMainCoin,
+    tokenAddress: preview.tokenAddress,
     maxCount: Number.isSafeInteger(maxCount) && maxCount > 0 ? maxCount : undefined,
   };
   cache.set(key, price);

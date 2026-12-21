@@ -97,10 +97,10 @@ export class RedeemPopup extends Component {
     }
 
     onDestroy() {
-        if (this.cancelBtn.isValid) this.cancelBtn?.node?.off?.(Button.EventType.CLICK, this.onCancel, this);
-        if (this.confirmBtn.isValid) this.confirmBtn?.node?.off?.(Button.EventType.CLICK, this.onConfirm, this);
-        if (this.allBtn.isValid)  this.allBtn?.node?.off?.(Button.EventType.CLICK, this.onAll, this);
-        if (this.maskNode.isValid) this.maskNode?.off?.(Node.EventType.TOUCH_END, this.onCancel, this);
+        if (this.cancelBtn?.node?.isValid) this.cancelBtn?.node?.off?.(Button.EventType.CLICK, this.onCancel, this);
+        if (this.confirmBtn?.node?.isValid) this.confirmBtn?.node?.off?.(Button.EventType.CLICK, this.onConfirm, this);
+        if (this.allBtn?.node?.isValid)  this.allBtn?.node?.off?.(Button.EventType.CLICK, this.onAll, this);
+        if (this.maskNode?.isValid) this.maskNode?.off?.(Node.EventType.TOUCH_END, this.onCancel, this);
         if (this.amountInput) {
             this.amountInput?.node?.off?.(EditBox.EventType.TEXT_CHANGED, this.onInputChanged, this);
             this.amountInput?.node?.off?.(EditBox.EventType.EDITING_DID_ENDED, this.onInputEnded, this);

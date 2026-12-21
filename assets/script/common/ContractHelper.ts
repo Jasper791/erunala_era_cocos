@@ -148,7 +148,17 @@ export default class ContractHelper {
     return err?.code === REJECTED_CODE;
   }
 
-  // ================= 授权 =================
+  // ================= 余额与授权 =================
+
+  /** 查询余额（最小单位）；不传 token 时查主币 */
+  static async balanceOf(owner: string, token?: string): Promise<string> {
+    if (!this.web3) throw new Error("钱包尚未初始化");
+    const value = String(token
+      ? await this.contract(ERC20_ABI, token, "支付代币").methods.balanceOf(owner).call()
+      : await this.web3.eth.getBalance(owner));
+    if (!isUint(value)) throw new Error("无法读取余额");
+    return value;
+  }
 
   /** ERC20 支付前置：检查余额，额度不足时授权。返回是否发起过授权 */
   static async prepareErc20(options: {

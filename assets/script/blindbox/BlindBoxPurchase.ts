@@ -17,7 +17,8 @@ export interface BlindBoxPurchaseItem {
   price?: string;
   myCount?: number | string;
   remainingStock?: number | string;
-  contractInfo: BlindBoxContractInfo;
+  /** 9-4 不一定返回；有值时用来核对报价里的合约 */
+  contractInfo?: BlindBoxContractInfo;
 }
 
 const BUY_BOX_ABI = [abiMethod("buyBox", ["uint256", "uint256"], [], "payable")];
@@ -112,7 +113,7 @@ export default class BlindBoxPurchase {
     if (!preview.canBuy) throw new Error(preview.reason || "当前盲盒不可购买");
 
     const info = box.contractInfo;
-    if (!info || preview.chainId !== info.chainId || !sameAddress(preview.serviceAddress, info.serviceAddress)) {
+    if (info && (preview.chainId !== info.chainId || !sameAddress(preview.serviceAddress, info.serviceAddress))) {
       throw new Error("盲盒合约信息已变化，请刷新商城列表后重试");
     }
     // 金额只用最小单位计算，display* 字段仅用于展示

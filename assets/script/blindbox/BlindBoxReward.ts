@@ -72,7 +72,7 @@ function loadRemoteFrame(url: string): Promise<SpriteFrame | null> {
 }
 
 /** 依次尝试图片来源：网址走远程加载，其余当作 resources 下的图片目录 */
-async function loadFirstIcon(sources: Array<string | null | undefined>): Promise<SpriteFrame | undefined> {
+export async function loadFirstIcon(sources: Array<string | null | undefined>): Promise<SpriteFrame | undefined> {
     for (const source of sources) {
         if (!source) continue;
         const frame = await withTimeout(/^https?:\/\//i.test(source)

@@ -9,7 +9,7 @@
 | 用户操作 | 调用 | 前端处理 |
 | --- | --- | --- |
 | 首次进入 | 10-10、10-4、10-7 | 校验钱包配置，展示背包和汇总 |
-| 选择精灵 | 10-4 | 仅允许选择 canStake 为 true 的项，其余显示 reason |
+| 选择精灵 | 10-4 | 仅返回服务端判定可质押的精灵，持仓查 10-5 |
 | 放入挖矿 | 钱包授权 → 钱包质押 → 10-8 | 成功后刷新 10-4、10-5、10-7 |
 | 查看挖矿中 | 10-5 | 按开始时间倒序展示精灵和算力 |
 | 页面停留 | 10-6 | 建议每 15 秒刷新一次，页面隐藏后停止，避免重叠请求 |
@@ -147,30 +147,29 @@ const check = { token, Data: JSON.stringify({ txHash }) };
 
 | 字段路径 | 类型 | 返回条件 | 含义、单位与处理 |
 | --- | --- | --- | --- |
-| `total` | 整数 | 必返 | 符合背包查询条件的总条数，包含挖矿中的精灵，不是当前页条数 |
-| `list` | 对象数组 | 必返 | 当前页精灵，按精灵表记录 ID 倒序 |
+| `total` | 整数 | 必返 | 服务端过滤后的可选精灵总数，矿池暂停时为 0 |
+| `list` | 对象数组 | 必返 | 当前页精灵，按精灵 NFT 编号 倒序 |
 | `list[].tokenId` | string | 必返 | 精灵 NFT 链上编号，十进制整数字符串，作为钱包操作参数 |
 | `list[].name` | string | 可空 | 精灵名称，缺失时显示「精灵 #编号」 |
 | `list[].image` | string | 可空 | 精灵图片资源标识或路径，由客户端资源加载器解析，缺失时用占位图 |
 | `list[].rarityTier` | 整数 | 可空 | 稀有度等级原值，按客户端精灵配置映射，缺失时不显示等级 |
 | `list[].wear` | 整数 | 可空 | 0 已佩戴，1 未佩戴。只有 1 通过空闲检查 |
-| `list[].miningStatus` | 整数 | 必返 | 0 未挖矿，2 挖矿中。0 仍可能因佩戴或矿池状态不可质押 |
-| `list[].canStake` | boolean | 必返 | 单只精灵的按钮开关。仅未挖矿、矿池可用且 wear 为 1 时为 true |
-| `list[].reason` | string | 必返 | 可质押时为空字符串，否则按优先级返回「挖矿中」「矿池不可用」「精灵非空闲」之一 |
+| `list[].miningStatus` | 整数 | 必返 | 固定为 0，已挖矿的精灵请查 10-5 |
+| `list[].canStake` | boolean | 必返 | 仅返回 true，签名前仍需确认链上状态 |
+| `list[].reason` | string | 必返 | 保留兼容字段，值为空字符串 |
 
-调用 `mining.inventory(1, 20)`。列表包含已经托管的精灵。
+调用 `mining.inventory(1, 20)`。服务端先排除挖矿、布阵、战斗、繁殖、上架、驻守和其他占用，再分页。
 
 ```json
 {
-  "total": 2,
+  "total": 1,
   "list": [
-    {"tokenId":"1001","name":"火焰精灵","image":"1001.png","rarityTier":5,"wear":1,"miningStatus":0,"canStake":true,"reason":""},
-    {"tokenId":"1002","name":"水晶精灵","image":"1002.png","rarityTier":4,"wear":1,"miningStatus":2,"canStake":false,"reason":"挖矿中"}
+    {"tokenId":"1001","name":"火焰精灵","image":"1001.png","rarityTier":5,"wear":1,"miningStatus":0,"canStake":true,"reason":""}
   ]
 }
 ```
 
-miningStatus 为 0 表示未挖矿，2 表示挖矿中。wear 为 1 表示未佩戴。按钮以行级 canStake 为准，禁用时显示 reason。签名前还要核对链上 ownerOf。编号从接口取字符串，禁止转 Number。
+候选项的 miningStatus 为 0，wear 为 1。签名前还要核对链上 ownerOf。编号从接口取字符串，禁止转 Number。
 
 ### 10-5 挖矿中 · queryMyElvesMining
 

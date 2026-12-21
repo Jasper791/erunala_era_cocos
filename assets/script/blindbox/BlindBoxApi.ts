@@ -19,12 +19,17 @@ export function canOpenPrize(boxIdText: string, prizeType: number): boolean {
     return prizeTypes.get(boxIdText)?.includes(prizeType) ?? true;
 }
 
+/** 盲盒能开出的奖品类型（去重）；还没查到时为空数组 */
+export function getPrizeTypes(boxIdText: string): number[] {
+    return prizeTypes.get(boxIdText) ?? [];
+}
+
 /** 9-7 不返回奖品类型：先用 9-4 商城列表一次查全，停售的盲盒再逐个查 9-9 */
-async function loadPrizeTypes(boxIds: string[]): Promise<void> {
+export async function loadPrizeTypes(boxIds: string[]): Promise<void> {
     const missing = () => boxIds.filter(id => !prizeTypes.has(id));
     const save = (id: string, list: any[] | undefined) => {
         const types = (list ?? []).map(item => Number(item.prizeType)).filter(type => type > 0);
-        if (types.length > 0) prizeTypes.set(id, types);
+        if (types.length > 0) prizeTypes.set(id, Array.from(new Set(types)));
     };
 
     if (missing().length === 0) return;
