@@ -8,7 +8,7 @@ const { ccclass, property } = _decorator;
 // 用法
 // gainPop.open([
 //     { type: GainType.PROP, data: { id: 1, icon: propFrame, quality: 2, count: 10 } },
-//     { type: GainType.SPIRIT, data: { id: 1, name: '妙蛙草', level: ElveLevel.A, attr: ElveAttr.GRASS, num: 60, icon: elveFrame } },
+//     { type: GainType.SPIRIT, data: { id: 1, name: '妙蛙草', level: ElveLevel.A, attr: ElveAttr.WOOD, num: 60, icon: elveFrame } },
 // ], () => console.log('弹窗已关闭'));
 
 /** 奖励类型（值与后端 prizeType / BagAssetType 一致） */

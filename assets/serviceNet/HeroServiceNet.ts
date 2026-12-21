@@ -146,13 +146,12 @@ export default class HeroServiceNet extends ServiceNetBasic {
       serverIdToNewHero[serverId] = cc
     })
     const rebuiltQueue: CharacterCreateData[] = []
+    const restoredIds = new Set<string>()
     if (oldQueue.length > 0) {
       for (const oldItem of oldQueue) {
         if (!oldItem.serverId) continue
         const newHero = serverIdToNewHero[oldItem.serverId]
         if (!newHero) continue
-        const action = (newHero.extra as any)?.action ?? 0
-        if (action !== 0) continue
         rebuiltQueue.push({
           ...newHero,
           uuid: config.userData.nextUuid(),
@@ -160,23 +159,21 @@ export default class HeroServiceNet extends ServiceNetBasic {
           row: oldItem.row ?? 1,
           clo: oldItem.clo ?? 1,
         })
+        restoredIds.add(oldItem.serverId)
       }
     }
-    if (rebuiltQueue.length > 0) {
-      config.userData.characterQueue.push(...rebuiltQueue)
-    } else {
-      let slot = 0
-      for (const c of config.userData.characters) {
-        if (slot >= 3) break
-        const action = (c.extra as any)?.action ?? 0
-        if (action !== 0) continue
-        config.userData.characterQueue.push({
-          ...c, uuid: config.userData.nextUuid(),
-          direction: "left", row: 1, clo: slot + 1,
-        })
-        slot++
-      }
+    let slot = rebuiltQueue.length
+    for (const c of config.userData.characters) {
+      if (slot >= 3) break
+      if (restoredIds.has(c.serverId)) continue
+      rebuiltQueue.push({
+        ...c, uuid: config.userData.nextUuid(),
+        direction: "left", row: 1, clo: slot + 1,
+      })
+      slot++
     }
+    config.userData.characterQueue.push(...rebuiltQueue)
+    console.log(`[HeroServiceNet] applyHeroesPage: total=${config.userData.characters.length} heroes, queue=${config.userData.characterQueue.length} (restored=${restoredIds.size}, added=${rebuiltQueue.length - restoredIds.size})`)
     stockConfig()
   }
 

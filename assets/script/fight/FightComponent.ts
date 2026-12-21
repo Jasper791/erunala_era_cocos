@@ -17,17 +17,48 @@ import { resolveReplaySteps } from '../../common/game/battle/BattleEngine';
 export { LeftPosition, LeftAttackPosition } from './FightPosition';
 const { ccclass, property } = _decorator;
 
+export type FightPhase = 'idle' | 'loading' | 'round-begin' | 'unit-acting' | 'round-end' | 'finished'
+export type Camp = 'left' | 'right' | null
+
+export interface FightState {
+    phase: FightPhase
+    currentRound: number
+    activeUnitName: string | null
+    activeUnitCamp: Camp
+    activeUnitType: 'character' | 'elves' | null
+    leftAlive: number
+    rightAlive: number
+    animationEnabled: boolean
+    isFinished: boolean
+    winner: Camp
+}
+
 @ccclass('FightMapComponent')
 export class FightMapComponent extends Component {
     public playAnimation: boolean = true
 
+    private $phase: FightPhase = 'idle'
+    public get phase(): FightPhase { return this.$phase }
+
     private $currentRound = 0
     public get currentRound() { return this.$currentRound }
 
-    private $currentActiveCharacter: { awaitQueue: Promise<any>[] }|null = null
-    public get currentActiveCharacter(): { awaitQueue: Promise<any>[] }|null {
+    private $currentActiveUnit: BaseUnitComponent | null = null
+    public get currentActiveUnit(): BaseUnitComponent | null { return this.$currentActiveUnit }
+
+    private $currentActiveCamp: Camp = null
+    public get currentActiveCamp(): Camp { return this.$currentActiveCamp }
+
+    private $currentActiveCharacter: BaseUnitComponent | null = null
+    public get currentActiveCharacter(): BaseUnitComponent | null {
         return this.$currentActiveCharacter
     }
+
+    private $winner: Camp = null
+    public get winner(): Camp { return this.$winner }
+
+    public readonly leftQueue: Set<BaseUnitComponent> = new Set()
+    public readonly rightQueue: Set<BaseUnitComponent> = new Set()
 
     public leftQueuePopulation = 0
     public rightQueuePopulation = 0
@@ -49,15 +80,49 @@ export class FightMapComponent extends Component {
     private $allDeadElvesQueue: Set<ElvesComponent> = new Set
     public get allDeadElvesQueue() { return this.$allDeadElvesQueue }
 
-    /** 攻方有序组件数组 (对应 CombatStep attackerIdx/targetIdx 按布阵排序) */
     private atkUnits: BaseUnitComponent[] = []
-    /** 守方有序组件数组 */
     private defUnits: BaseUnitComponent[] = []
+
+    public getState(): FightState {
+        const u = this.$currentActiveUnit
+        return {
+            phase: this.$phase,
+            currentRound: this.$currentRound,
+            activeUnitName: u ? (u as any).$mateData?.name ?? null : null,
+            activeUnitCamp: this.$currentActiveCamp,
+            activeUnitType: u instanceof CharacterComponent ? 'character' : u instanceof ElvesComponent ? 'elves' : null,
+            leftAlive: this.leftQueuePopulation,
+            rightAlive: this.rightQueuePopulation,
+            animationEnabled: this.playAnimation,
+            isFinished: this.$phase === 'finished',
+            winner: this.$winner,
+        }
+    }
+
+    private setPhase(p: FightPhase) {
+        this.$phase = p
+    }
+
+    private beginUnitAction(unit: BaseUnitComponent) {
+        this.$currentActiveUnit = unit
+        this.$currentActiveCharacter = unit
+        this.$currentActiveCamp = (unit as any).direction ?? null
+        this.$phase = 'unit-acting'
+    }
+
+    private endUnitAction() {
+        this.$currentActiveUnit = null
+        this.$currentActiveCharacter = null
+        this.$currentActiveCamp = null
+        this.$phase = 'round-begin'
+    }
 
     @property(Node)
     private progressNode: Node
 
     protected async onLoad() {
+        this.playAnimation = false
+        this.setPhase('loading')
         const w = window as any;
         if (w.__AUTO_REPLAY && w.__AUTO_REPLAY.battleType) {
             common.replay.battleType = w.__AUTO_REPLAY.battleType;
@@ -88,6 +153,8 @@ export class FightMapComponent extends Component {
             const onElfStep = () => { elfProgress = Math.min(0.7, elfProgress + 0.2 / Math.max(common.leftElvesQueue.length + common.rightElvesQueue.length, 1)); loading.setProgress(elfProgress) }
             const heroQueue = [ ...common.leftCharacterQueue , ...common.rightCharacterQueue ]
             const elfQueue = [ ...common.leftElvesQueue , ...common.rightElvesQueue ]
+            log(`[Fight] heroQueue directions: ${heroQueue.map((q: any) => `${q.id}(dir=${q.direction})`).join(', ')}`)
+            log(`[Fight] elfQueue directions: ${elfQueue.map((q: any) => `${q.id}(dir=${q.direction})`).join(', ')}`)
             await Promise.all([
                 this.createCharacterToMap(heroQueue, onHeroStep, false),
                 this.createElvesToMap(elfQueue, onElfStep, false),
@@ -100,12 +167,19 @@ export class FightMapComponent extends Component {
         loading.setProgress(0.95)
         loading.setMessage('准备战斗...');
         await new Promise(res => setTimeout(res, 300));
-        loading.setProgress(1)
-        await new Promise(res => setTimeout(res, 500));
-        await loading.hide();
-        await new Promise(res => setTimeout(res, 200));
 
         if (isReplayMode) {
+            this.$fistRoundHideDone = true
+            loading.setProgress(1)
+            await loading.hide()
+            await new Promise(res => setTimeout(res, 100))
+            this.playAnimation = true
+            for (const unit of this.getAllLiveUnits()) {
+                await unit.playCharacterAnimation(
+                    (unit as any).restAnimation || "rest",
+                    null, false
+                )
+            }
             await this.replayBattle();
         } else {
             if (await this.nextRound()) this.fightSuccess()
@@ -495,76 +569,106 @@ export class FightMapComponent extends Component {
         });
     }
 
+    private $firstRoundHideDone = false
+
     public async nextRound(): Promise<boolean> {
         const allLive = this.getAllLiveUnits()
         for (let i = 0; i < allLive.length; i++) {
             if (this.isUnitAlive(allLive[i]))
-                await allLive[i].state.onFightBegin(allLive[i] , this)
+                await allLive[i].state.onFightBegin(allLive[i], this)
         }
+        this.setPhase('round-begin')
+
+        if (!this.$firstRoundHideDone) {
+            this.$firstRoundHideDone = true
+            const loading = PreLoadingManager.instance
+            loading.setProgress(1)
+            await loading.hide()
+            await new Promise(res => setTimeout(res, 100))
+            this.playAnimation = true
+            for (const unit of this.getAllLiveUnits()) {
+                await unit.playCharacterAnimation(
+                    (unit as any).restAnimation || "rest",
+                    null, false
+                )
+            }
+        }
+
         while(1) {
             if (this.$skipped) {
                 log('[Fight] ⏭️ 跳过触发, 提前终止 nextRound');
-                return this.leftQueuePopulation > 0 && this.rightQueuePopulation <= 0;
+                this.setPhase('finished')
+                this.$winner = this.leftQueuePopulation > 0 && this.rightQueuePopulation <= 0 ? 'left' : 'right'
+                return this.$winner === 'left';
             }
             this.$currentRound++
-            const allLive = this.getAllLiveUnits().sort((a , b) => b.state.speed - a.state.speed)
+            const sorted = this.getAllLiveUnits().sort((a , b) => b.state.speed - a.state.speed)
             find("Canvas/RoundNode").getComponent(Label).string = "回合: " + this.$currentRound
-            if (this.leftQueuePopulation <= 0) return false
-            else if (this.rightQueuePopulation <= 0) return true
-            else if (this.$currentRound >= 150) return false
+            log(`[Fight] === Round ${this.$currentRound} begin | L=${this.leftQueuePopulation} R=${this.rightQueuePopulation} | speed order: ${sorted.map(u => (u as any).$mateData?.name ?? '?').join(' > ')}`)
+            if (this.leftQueuePopulation <= 0) { this.$winner = 'right'; this.setPhase('finished'); return false }
+            else if (this.rightQueuePopulation <= 0) { this.$winner = 'left'; this.setPhase('finished'); return true }
+            else if (this.$currentRound >= 150) { this.$winner = 'right'; this.setPhase('finished'); return false }
             if (this.playAnimation) await new Promise(res => setTimeout(res, 600))
             const roundEventQueue = this.$roundEventMap.get(this.$currentRound)
             if (roundEventQueue) {
                 for (let i = 0; i < roundEventQueue.length; i++)
                     await roundEventQueue[i](this)
             }
-            for (let i = 0; i < allLive.length; i++) {
-                await allLive[i].state.onRoundBegin(allLive[i] , this)
-                if (this.isUnitAlive(allLive[i])) {
-                    if (allLive[i].state.otherState && allLive[i].state.otherState.isBurn > 0) {
-                        allLive[i].state.hp -= allLive[i].state.hp * (Math.random() * 0.03 + 0.05)
+            for (let i = 0; i < sorted.length; i++) {
+                await sorted[i].state.onRoundBegin(sorted[i] , this)
+                if (this.isUnitAlive(sorted[i])) {
+                    if (sorted[i].state.otherState && sorted[i].state.otherState.isBurn > 0) {
+                        sorted[i].state.hp -= sorted[i].state.hp * (Math.random() * 0.03 + 0.05)
                         if (this.playAnimation) {
                             setTimeout(() => {
-                                allLive[i].showString(
-                                    "烧伤-" + Math.ceil(allLive[i].state.hp * 0.05) ,
+                                sorted[i].showString(
+                                    "烧伤-" + Math.ceil(sorted[i].state.hp * 0.05) ,
                                     {scaleX: 0.6, scaleY: 0.6, r: 240 , g: 10, b: 10}
                                 )
                             } , 100)
                         }
                     }
-                    allLive[i].updateUi()
+                    sorted[i].updateUi()
                 }
-                if (this.isUnitAlive(allLive[i])) {
-                    if (allLive[i].state.otherState && allLive[i].state.otherState.isPoison > 0) {
-                        allLive[i].state.hp -= allLive[i].state.hp * (Math.random() * 0.05 + 0.03)
+                if (this.isUnitAlive(sorted[i])) {
+                    if (sorted[i].state.otherState && sorted[i].state.otherState.isPoison > 0) {
+                        sorted[i].state.hp -= sorted[i].state.hp * (Math.random() * 0.05 + 0.03)
                         if (this.playAnimation) {
                             setTimeout(() => {
-                                allLive[i].showString(
-                                    "中毒-" + Math.ceil(allLive[i].state.hp * 0.05) ,
+                                sorted[i].showString(
+                                    "中毒-" + Math.ceil(sorted[i].state.hp * 0.05) ,
                                     {scaleX: 0.6, scaleY: 0.6, r: 240 , g: 10, b: 10}
                                 )
                             } , 150)
                         }
                     }
-                    allLive[i].updateUi()
+                    sorted[i].updateUi()
                 }
             }
-            for (let i = 0; i < allLive.length; i++) {
-                if (this.isUnitAlive(allLive[i])) {
-                    this.$currentActiveCharacter = allLive[i] as any
-                    await allLive[i].beginAction()
-                    await Promise.all(allLive[i].awaitQueue)
-                    allLive[i].awaitQueue = []
-                    this.$currentActiveCharacter = null
+            for (let i = 0; i < sorted.length; i++) {
+                if (this.isUnitAlive(sorted[i])) {
+                    const unit = sorted[i]
+                    const name = (unit as any).$mateData?.name ?? '?'
+                    const camp = (unit as any).direction === 'left' ? '我方' : '敌方'
+                    log(`[Fight] ⚔️ [Round ${this.$currentRound}] ${camp} ${name} 开始行动...`)
+                    this.beginUnitAction(unit)
+                    await unit.beginAction()
+                    if (unit.awaitQueue.length > 0) {
+                        log(`[Fight]   ⏳ ${name} 等待 ${unit.awaitQueue.length} 个尾端动画完成...`)
+                        try { await Promise.all(unit.awaitQueue) } catch (e) { console.warn('[Fight]   ⚠️ awaitQueue exception, skip:', e) }
+                    }
+                    unit.awaitQueue = []
+                    this.endUnitAction()
+                    log(`[Fight] ✅ [Round ${this.$currentRound}] ${camp} ${name} 行动完毕 | L=${this.leftQueuePopulation} R=${this.rightQueuePopulation}`)
                 }
-                if (this.leftQueuePopulation <= 0) return false
-                else if (this.rightQueuePopulation <= 0) return true
-                else if (this.$currentRound >= 150) return false
+                if (this.leftQueuePopulation <= 0) { this.$winner = 'right'; this.setPhase('finished'); return false }
+                else if (this.rightQueuePopulation <= 0) { this.$winner = 'left'; this.setPhase('finished'); return true }
+                else if (this.$currentRound >= 150) { this.$winner = 'right'; this.setPhase('finished'); return false }
                 if (this.playAnimation) await new Promise(res => setTimeout(res, 350))
             }
-            for (let i = 0; i < allLive.length; i++) {
-                if (this.isUnitAlive(allLive[i]))
-                    await allLive[i].state.onRoundEnd(allLive[i] , this)
+            for (let i = 0; i < sorted.length; i++) {
+                if (this.isUnitAlive(sorted[i]))
+                    await sorted[i].state.onRoundEnd(sorted[i] , this)
             }
         }
     }
@@ -583,6 +687,7 @@ export class FightMapComponent extends Component {
 
     public async createCharacterToMap(queue: CharacterCreateData[] , ever?: any, skipSort?: boolean): Promise<boolean> {
         if (!skipSort) queue = queue.sort((a , b) => a.row - b.row)
+        log(`[Fight] createCharacterToMap queue: ${queue.map((q: any) => `id=${q.id}(dir=${q.direction},row=${q.row})`).join(', ')}`)
         const prefab =
             await util.resource.loadResource<Prefab>("prefab-resource/Character" , Prefab)
         for (const ccd of queue) {

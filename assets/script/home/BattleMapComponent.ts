@@ -121,12 +121,26 @@ export class BattleMapComponent extends Component {
                 attack: 12 * bossLv / (bossLv + 20) * bossLv ,
             } as any
         }))
-        // 我方英雄：前排 row=1，从 clo=1 开始排布，最多 3 个
-        common.leftCharacterQueue = [...config.userData.characterQueue].slice(0, 3)
+        const shuffle = <T,>(arr: T[]): T[] => {
+            const a = arr.slice()
+            for (let i = a.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1))
+                ;[a[i], a[j]] = [a[j], a[i]]
+            }
+            return a
+        }
+        const isAvailable = (e: any) => !e.extra || e.extra.action == null || e.extra.action === 0
+        const heroSource = shuffle(config.userData.characters.filter(isAvailable)).slice(0, 3)
+        common.leftCharacterQueue = heroSource
             .map((e, i) => ({ ...e, direction: "left" as const, row: 1, clo: i + 1 }))
-        // 我方精灵：前 3 个中排 row=2，后 3 个后排 row=3
-        common.leftElvesQueue = [...config.userData.elvesQueue].slice(0, 6)
+        const elvesSource = shuffle(config.userData.elves.filter(isAvailable)).slice(0, 6)
+        common.leftElvesQueue = elvesSource
             .map((e, i) => ({ ...e, direction: "left" as const, row: i < 3 ? 2 : 3, clo: (i % 3) + 1 }))
+        if (common.leftElvesQueue.length === 0 && common.leftCharacterQueue.length === 0) {
+            util.message.showUpMessage(find("Canvas"), "请先出战至少一只精灵或英雄")
+            return
+        }
+        console.log(`[BattleMap] 我方英雄=${common.leftCharacterQueue.length} 只, 精灵=${common.leftElvesQueue.length} 只, 敌方英雄=${common.rightCharacterQueue.length} 只, 精灵=${common.rightElvesQueue.length} 只`)
         await util.scene.go("Fight")
         return
     }

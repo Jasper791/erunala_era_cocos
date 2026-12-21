@@ -32,7 +32,8 @@ export class ChallengeItem extends Component {
     );
     // 精灵节点
     const elvesNode = await util.resource.createNodeByPrefab(elvesPrefab);
-    // 设置精灵
+    elvesNode.setPosition(0, 0, 0);
+    this.node.getChildByName("ElvesNode").addChild(elvesNode);
     await elvesNode.getComponent(ElvesComponent).initCharacter(
       {
         ...character,
@@ -41,9 +42,6 @@ export class ChallengeItem extends Component {
       },
       null
     );
-    // 设置位置
-    elvesNode.setPosition(0, 0, 0);
-    this.node.getChildByName("ElvesNode").addChild(elvesNode);
     this.currentCharacterComponent = elvesNode.getComponent(ElvesComponent);
     // 再次播放动画
     elvesNode

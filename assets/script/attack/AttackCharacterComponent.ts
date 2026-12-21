@@ -39,10 +39,10 @@ export class AttackCharacterComponent extends Component {
         node.getChildByName("State").active = false
         node.getChildByName("EnergeMaxEffect").active = false
         const comp = node.getComponent(ElvesComponent)
-        await comp.initCharacter({ ...data, isBoss: true, direction: "left", characterScale: 1.3 }, null)
         node.setPosition(0, 0, 0)
         const elvesNode = this.node.getChildByName("ElvesNode")
         elvesNode.addChild(node)
+        await comp.initCharacter({ ...data, isBoss: true, direction: "left", characterScale: 1.3 }, null)
         this.currentElvesComponent = comp
         // 名字与星级
         elvesNode.getChildByName("Name").getComponent(Label).string = comp.state.name.toString()

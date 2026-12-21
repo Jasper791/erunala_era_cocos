@@ -24,6 +24,10 @@ export class ElvesDetailCharacterComponent extends Component {
         const elvesNode = await util.resource.createNodeByPrefab(elvesPrefab)
         elvesNode.getChildByName("State").active = false
         elvesNode.getChildByName("EnergeMaxEffect").active = false
+        const parentNode = this.node.getChildByName("ElvesNode")
+        parentNode.addChild(elvesNode)
+        elvesNode.setPosition(0,0,0)
+        elvesNode.setSiblingIndex(parentNode.children.length - 1)
         const initResult = await elvesNode.getComponent(ElvesComponent)
             .initCharacter({
                 ...character ,
@@ -32,31 +36,30 @@ export class ElvesDetailCharacterComponent extends Component {
             } , null)
         if (!initResult) {
             console.error("[ElvesDetailCharacterComponent] initCharacter failed, aborting")
+            elvesNode.destroy()
             return
         }
-        // 先 addChild 再 setPosition，确保 local position 正确
-        const parentNode = this.node.getChildByName("CharacterNode")
-        parentNode.addChild(elvesNode)
-        elvesNode.setPosition(0,0,0)
-        elvesNode.setSiblingIndex(parentNode.children.length - 1)
         this.currentCharacterComponent = elvesNode.getComponent(ElvesComponent)
+        elvesNode.on(Node.EventType.TOUCH_END, () => {
+            this.currentCharacterComponent?.playRandomAttackAnimation().then()
+        }, this)
     }
 
     private async initProperty() {
         const characterState = this.currentCharacterComponent.state
-        const characterNode = this.node.getChildByName("CharacterNode")
+        const elvesNode = this.node.getChildByName("ElvesNode")
         const propertyNode = this.node.getChildByName("Property")
 
-        // === CharacterNode 头部基础信息（激活预设的静态 UI 节点） ===
-        const nodeName = characterNode.getChildByName("Name")
+        // === ElvesNode 头部基础信息（激活预设的静态 UI 节点） ===
+        const nodeName = elvesNode.getChildByName("Name")
         nodeName.active = true
         nodeName.getComponent(Label).string = characterState.name.toString()
 
-        const lvImg = characterNode.getChildByName("LvImg")
+        const lvImg = elvesNode.getChildByName("LvImg")
         lvImg.active = true
         lvImg.getChildByName("Lv").getComponent(Label).string = characterState.lv.toString()
 
-        const sexNode = characterNode.getChildByName("Sex")
+        const sexNode = elvesNode.getChildByName("Sex")
         if (sexNode) {
             sexNode.active = true
             // 精灵 Sex 节点可能只挂 SpriteFrame，不强制填 Label

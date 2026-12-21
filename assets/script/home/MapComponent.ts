@@ -2,6 +2,9 @@ import { _decorator, Asset, AssetManager, AudioClip, AudioSource, Component, dir
 import { util } from '../../common/util/Util';
 import { getConfig } from '../../common/Config';
 import { SceneNavigator } from '../common/SceneNavigator';
+import { CharacterEnum } from '../../common/game/character/CharacterEnum';
+import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
+import { common } from '../../common/Common';
 const { ccclass, property } = _decorator;
 
 @ccclass('MapComponent')
@@ -70,25 +73,67 @@ export class MapComponent extends Component {
        SceneNavigator.push('BlindBox')
     }
 
-    // 打开竞技场（弹出 BattleMap 对话框，而不是直接跳场景）
-    public OpenBattleMap() {
-        const battleMap = this.node.parent?.getChildByName("BattleMap");
-        if (!battleMap) {
-            const fallback = find("Canvas/BattleMap");
-            if (fallback) {
-                this._showBattleMap(fallback);
-            } else {
-                util.message.showUpMessage(find("Canvas"), "竞技场组件未找到");
-            }
-            return;
-        }
-        this._showBattleMap(battleMap);
-    }
+    // 打开竞技场 → 直接进入 Fight.scene
+    public async OpenBattleMap() {
+        const config = getConfig()
+        const bossLv = 10
 
-    private _showBattleMap(battleMap: Node) {
-        battleMap.setScale(0, 0, 1);
-        battleMap.active = true;
-        tween(battleMap).to(0.25, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+        common.fightReward.getDiamond = (fightMap) => {
+            const allLive = [...fightMap.allLiveCharacterQueue]
+            let boss = allLive.find((c: any) => c.direction !== "right")
+            const diamond = Math.random() * 5 * bossLv
+            if (!boss) return Math.floor(diamond)
+            return Math.ceil(diamond * boss.state.hp / boss.state.maxHp)
+        }
+        common.fightReward.getExp = common.fightReward.getSoul = common.fightReward.getGold = () => {
+            const maxGold = 1000 * bossLv
+            config.userData.challengeTime.goldMap = Date.now()
+            return maxGold
+        }
+
+        const heroKeys = Object.keys(CharacterEnum)
+        const elvesKeys = Object.keys(ElvesEnum)
+        const randOf = (keys: string[]) => keys[Math.floor(Math.random() * keys.length)] as any
+        common.rightCharacterQueue = [1, 2, 3].map(clo => ({
+            id: randOf(heroKeys), clo, row: 1, lv: bossLv,
+            direction: "right" as const, isBoss: clo === 2, star: 5,
+            extra: {
+                maxHp: 200 * bossLv / (bossLv + 20) * bossLv,
+                defence: 15 * bossLv / (bossLv + 20) * bossLv,
+                attack: 15 * bossLv / (bossLv + 20) * bossLv,
+                curePercent: -0.4,
+            } as any,
+        }))
+        common.rightElvesQueue = [1, 2, 3].map(clo => ({
+            id: randOf(elvesKeys), clo, row: 2, lv: bossLv,
+            direction: "right" as const, star: 5,
+            extra: {
+                maxHp: 120 * bossLv / (bossLv + 20) * bossLv,
+                defence: 10 * bossLv / (bossLv + 20) * bossLv,
+                attack: 12 * bossLv / (bossLv + 20) * bossLv,
+            } as any,
+        }))
+        const shuffle = <T,>(arr: T[]): T[] => {
+            const a = arr.slice()
+            for (let i = a.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1))
+                ;[a[i], a[j]] = [a[j], a[i]]
+            }
+            return a
+        }
+        const isAvailable = (e: any) => !e.extra || e.extra.action == null || e.extra.action === 0
+        const heroSource = shuffle(config.userData.characters.filter(isAvailable)).slice(0, 3)
+        common.leftCharacterQueue = heroSource
+            .map((e, i) => ({ ...e, direction: "left" as const, row: 1, clo: i + 1 }))
+        const elvesSource = shuffle(config.userData.elves.filter(isAvailable)).slice(0, 6)
+        common.leftElvesQueue = elvesSource
+            .map((e, i) => ({ ...e, direction: "left" as const, row: i < 3 ? 2 : 3, clo: (i % 3) + 1 }))
+        if (common.leftElvesQueue.length === 0 && common.leftCharacterQueue.length === 0) {
+            util.message.showUpMessage(find("Canvas"), "请先出战至少一只精灵或英雄")
+            return
+        }
+        console.log(`[MapComponent] 我方英雄=${common.leftCharacterQueue.length} 只, 精灵=${common.leftElvesQueue.length} 只, 敌方英雄=${common.rightCharacterQueue.length} 只, 精灵=${common.rightElvesQueue.length} 只`)
+        await util.scene.go("Fight")
     }
     
     // 打开融合

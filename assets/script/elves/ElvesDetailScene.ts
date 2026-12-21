@@ -1,50 +1,39 @@
-import { _decorator, Vec3, tween, Component, Node, Prefab, instantiate, Button, Label, Sprite, SpriteFrame, Widget, Tween, UITransform } from 'cc';
+import { _decorator, find, Vec3, tween, Component, Node, Prefab, instantiate, Button, Label, Sprite, SpriteFrame, Widget, Tween, UITransform } from 'cc';
 import { DetailTabs } from '../../resources/prefab-resource/elves/elves-detail/ElvesDetailTabs';
 import { ElvesProperty } from '../../resources/prefab-resource/elves/elves-detail/ElvesProperty';
 import { ElvesEquipment } from '../../resources/prefab-resource/elves/elves-detail/ElvesEquipment';
 import { ElvesMerge } from '../../resources/prefab-resource/elves/elves-detail/ElvesMerge';
-import { ElveAttrStyle, ElveData, ElveLevelStyle } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
+import { elveAttrImage, ElveAttrStyle, ElveData, ElveLevelStyle, elveRarityImage, elveStarImage, showSpriteImage } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
 import type { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
+import type { BagAsset } from '../../serviceNet/BagServiceNet';
 import { util } from '../../common/util/Util';
 import { SceneNavigator } from '../common/SceneNavigator';
 import { SceneNavigatorManager } from '../common/sceneNavigator/SceneNavigatorManager';
+import { loadElvesIcon } from './ElvesView';
 const { ccclass, property } = _decorator;
 
-/** 页签下标，与 DetailTabs.tabs 的顺序一致 */
 export enum DetailTab {
     Property = 0,
     Equipment = 1,
     Merge = 2,
 }
 
-/** 详情需要的一条精灵数据（ElvesScene 的 ElvesListEntry 结构兼容） */
 export interface ElvesDetailEntry {
     view: ElveData;
     raw: ElvesCreateData;
+    asset?: BagAsset;
 }
 
-/** 面板脚本可选实现：切换精灵时会被调用 */
 interface ElfReceiver {
     setElf?(data: any): void;
 }
 
-/**
- * 精灵详情（ElvesDetail.prefab 根节点挂载）
- *
- * 两种用法：
- * 1. 预制体弹层（推荐）：ElvesScene 实例化 ElvesDetail.prefab 后调用 show(list, index)，close() 时隐藏节点。
- * 2. 独立场景：仍可放在 ElvesDetail.scene 中，start 时从 SceneNavigator.takeParams() 读 { elfData, elves }。
- *
- * 显示节点的 @property 都是可选的：没在编辑器里绑定时，按预制体里的默认路径自动查找。
- */
 @ccclass('ElvesDetailScene')
 export class ElvesDetailScene extends Component {
-    // ---------------- 页签 / 面板 ----------------
-
-    @property({ type: DetailTabs, tooltip: '页签组件 DetailTabs（不绑会在子节点里自动查找）' })
+    @property({ type: DetailTabs, tooltip: '页签组件 DetailTabs' })
     detailTabs: DetailTabs | null = null;
 
-    @property({ type: Node, tooltip: '面板容器：content' })
+    @property({ type: Node, tooltip: '面板容器：page/content' })
     contentRoot: Node | null = null;
 
     @property({ type: Prefab, tooltip: 'ElvesProperty.prefab' })
@@ -55,24 +44,21 @@ export class ElvesDetailScene extends Component {
 
     @property({ type: Prefab, tooltip: 'ElvesMerge.prefab' })
     elfMergePrefab: Prefab = null!;
-    // ---------------- 按钮 ----------------
 
-    @property({ type: Button, tooltip: '挑战按钮 BattleBtn' })
+    @property({ type: Button, tooltip: '挑战按钮' })
     challengeButton: Button | null = null;
 
-    @property({ type: Button, tooltip: '挖矿按钮 MineBtn' })
+    @property({ type: Button, tooltip: '挖矿按钮' })
     mineButton: Button | null = null;
 
-    @property({ type: Button, tooltip: '上一个精灵 TheLast（不绑按 top/DisplayArea/TheLast 查找）' })
+    @property({ type: Button, tooltip: '上一个精灵 TheLast' })
     prevButton: Button | null = null;
 
-    @property({ type: Button, tooltip: '下一个精灵 TheNext（不绑按 top/DisplayArea/TheNext 查找）' })
+    @property({ type: Button, tooltip: '下一个精灵 TheNext' })
     nextButton: Button | null = null;
 
-    @property({ type: Button, tooltip: '关闭/返回按钮（弹层模式下关闭详情；节点名不要用 back-btn，避免被 BackBtnBinder 抢走）' })
+    @property({ type: Button, tooltip: '关闭/返回按钮' })
     closeButton: Button | null = null;
-
-    // ---------------- 显示 ----------------
 
     @property({ type: Label, tooltip: '名字 shuxing-name' })
     nameLabel: Label | null = null;
@@ -80,25 +66,23 @@ export class ElvesDetailScene extends Component {
     @property({ type: Label, tooltip: '战力 BattleNum/Label' })
     battleLabel: Label | null = null;
 
-    @property({ type: Sprite, tooltip: '品质图标 quality/Sprite（用等级映射表的 rarityFrame）' })
+    @property({ type: Sprite, tooltip: '品质图标 quality/Sprite' })
     qualitySprite: Sprite | null = null;
 
-    @property({ type: Sprite, tooltip: '星星 start（用等级映射表的 starFrame）' })
+    @property({ type: Sprite, tooltip: '星星 start' })
     starSprite: Sprite | null = null;
 
     @property({ type: Sprite, tooltip: '属性图标 shuxing-icon' })
     attrSprite: Sprite | null = null;
 
-    @property({ type: Sprite, tooltip: '精灵头像/立绘 Sprite（可选，加载 elves-resource/{id}/avatar）' })
+    @property({ type: Sprite, tooltip: '精灵头像/立绘 Sprite' })
     avatarSprite: Sprite | null = null;
 
-    @property({ type: [ElveLevelStyle], tooltip: '等级映射表（可直接照抄 ElveItem 上的配置）' })
+    @property({ type: [ElveLevelStyle], tooltip: '等级映射表' })
     levelStyles: ElveLevelStyle[] = [];
 
-    @property({ type: [ElveAttrStyle], tooltip: '属性映射表（可直接照抄 ElveItem 上的配置）' })
+    @property({ type: [ElveAttrStyle], tooltip: '属性映射表' })
     attrStyles: ElveAttrStyle[] = [];
-
-    // ---------------- 进入动画 ----------------
 
     @property({ tooltip: '进入动画时长' })
     enterDuration = 0.35;
@@ -106,30 +90,17 @@ export class ElvesDetailScene extends Component {
     @property({ tooltip: '进入动画右侧偏移量' })
     enterOffset = 20;
 
-    private _originPosition: Vec3 | null = null;
-
-    // ---------------- 回调 ----------------
-
-    /** 关闭回调（弹层模式） */
     onClose: (() => void) | null = null;
-    /** 当前精灵切换回调 */
     onElfChanged: ((entry: ElvesDetailEntry, index: number) => void) | null = null;
 
-    /** 面板节点（下标对应 DetailTab），首次切到才创建 */
     private _nodes: (Node | null)[] = [null, null, null];
     private _list: ElvesDetailEntry[] = [];
     private _index = -1;
-    /** true = 作为预制体弹层使用；false = 独立场景 */
-    private _overlay = false;
-
-    // ---------------- 对外取值 ----------------
+    private _overlay = true;
+    private _originPosition: Vec3 | null = null;
 
     get current(): ElvesDetailEntry | null {
-        return this._list[this._index] ?? null;
-    }
-
-    get currentIndex(): number {
-        return this._index;
+        return this._index >= 0 && this._index < this._list.length ? this._list[this._index] : null;
     }
 
     get property(): ElvesProperty | null {
@@ -142,183 +113,97 @@ export class ElvesDetailScene extends Component {
         return this._nodes[DetailTab.Merge]?.getComponent(ElvesMerge) ?? null;
     }
 
-    // ---------------- 生命周期 ----------------
-
-    /** 本组件是不是"多挂的"：祖先节点上已经有 ElvesDetailScene，则以祖先那个为准 */
-    private _duplicate = false;
-
     protected onLoad() {
-        for (let p = this.node.parent; p; p = p.parent) {
-            if (p.getComponent(ElvesDetailScene)) {
-                this._duplicate = true;
-                console.warn(`[ElvesDetail] 节点 ${this.node.name} 上多挂了一个 ElvesDetailScene，已忽略。请在编辑器里删掉它，只保留 ElvesDetail 根节点上的那个`);
-                this.enabled = false;
-                return;
-            }
+        if (this.detailTabs) {
+            this.detailTabs.onTabChanged = (index) => this.showPanel(index);
         }
 
         this.autoBind();
 
-        // 必须在 DetailTabs.start() 之前挂回调，否则会错过首次选中
-        if (this.detailTabs) {
-            this.detailTabs.onTabChanged = (index) => this.showPanel(index);
-        } else {
-            console.warn('[ElvesDetail] 没找到 DetailTabs');
+        if (this.challengeButton) {
+            this.challengeButton.node.on(Button.EventType.CLICK, () => this.onChallenge(), this);
         }
-
-        this.challengeButton?.node.on(Button.EventType.CLICK, this.onChallenge, this);
-        this.mineButton?.node.on(Button.EventType.CLICK, this.onMine, this);
-        this.prevButton?.node.on(Button.EventType.CLICK, this.showPrev, this);
-        this.nextButton?.node.on(Button.EventType.CLICK, this.showNext, this);
-        this.closeButton?.node.on(Button.EventType.CLICK, this.close, this);
-    }
-
-    protected start() {
-        if (this._duplicate) return;
-        // 独立场景模式：没人调用 show() 时，从导航参数里取
-        if (this._overlay || this._list.length > 0) return;
-        const params = SceneNavigator.takeParams<{ elfData?: ElveData; elves?: ElvesCreateData; list?: ElvesDetailEntry[]; index?: number }>();
-        if (params?.list?.length) {
-            this.show(params.list, params.index ?? 0, false);
-        } else if (params?.elves && params.elfData) {
-            this.show([{ view: params.elfData, raw: params.elves }], 0, false);
+        if (this.mineButton) {
+            this.mineButton.node.on(Button.EventType.CLICK, () => this.onMine(), this);
+        }
+        if (this.prevButton) {
+            this.prevButton.node.on(Button.EventType.CLICK, () => this.showPrev(), this);
+        }
+        if (this.nextButton) {
+            this.nextButton.node.on(Button.EventType.CLICK, () => this.showNext(), this);
+        }
+        if (this.closeButton) {
+            this.closeButton.node.on(Button.EventType.CLICK, () => this.close(), this);
         }
     }
 
     protected onDestroy() {
-        if (this._duplicate) return;
         if (this.detailTabs) this.detailTabs.onTabChanged = null;
-        this.challengeButton?.node?.off(Button.EventType.CLICK, this.onChallenge, this);
-        this.mineButton?.node?.off(Button.EventType.CLICK, this.onMine, this);
-        this.prevButton?.node?.off(Button.EventType.CLICK, this.showPrev, this);
-        this.nextButton?.node?.off(Button.EventType.CLICK, this.showNext, this);
-        this.closeButton?.node?.off(Button.EventType.CLICK, this.close, this);
         this._nodes = [null, null, null];
-        this.onClose = null;
-        this.onElfChanged = null;
     }
 
-    /**
- * 详情面板从右侧滑入
- */
     private playEnterAnimation() {
-        // 记录预制体原始位置
         if (!this._originPosition) {
             this._originPosition = this.node.position.clone();
         }
-
         const targetPos = this._originPosition.clone();
-
-        // 获取父节点和自身宽度
         const parentUI = this.node.parent?.getComponent(UITransform);
         const nodeUI = this.node.getComponent(UITransform);
-
         const parentWidth = parentUI?.contentSize.width ?? 800;
         const nodeWidth = nodeUI?.contentSize.width ?? 0;
-
-        // 确保面板从屏幕右侧外部进入
         const offset = parentWidth / 2 + nodeWidth / 2 + this.enterOffset;
-
-        const startPos = new Vec3(
-            targetPos.x + offset,
-            targetPos.y,
-            targetPos.z
-        );
-
-        // 停止之前可能正在执行的动画
+        const startPos = new Vec3(targetPos.x + offset, targetPos.y, targetPos.z);
         Tween.stopAllByTarget(this.node);
-
-        // 设置初始位置
         this.node.setPosition(startPos);
-
-        // 执行滑入动画
         tween(this.node)
-            .to(
-                this.enterDuration,
-                { position: targetPos },
-                { easing: 'quadOut' }
-            )
+            .to(this.enterDuration, { position: targetPos }, { easing: 'quadOut' })
             .start();
     }
 
-    /**
- * 详情面板向右滑出
- */
     private playExitAnimation(onComplete?: () => void) {
         if (!this._originPosition) {
             this._originPosition = this.node.position.clone();
         }
-
         const targetPos = this._originPosition.clone();
-
         const parentUI = this.node.parent?.getComponent(UITransform);
         const nodeUI = this.node.getComponent(UITransform);
-
         const parentWidth = parentUI?.contentSize.width ?? 800;
         const nodeWidth = nodeUI?.contentSize.width ?? 0;
-
         const offset = parentWidth / 2 + nodeWidth / 2 + this.enterOffset;
-
-        const endPos = new Vec3(
-            targetPos.x + offset,
-            targetPos.y,
-            targetPos.z
-        );
-
+        const endPos = new Vec3(targetPos.x + offset, targetPos.y, targetPos.z);
         Tween.stopAllByTarget(this.node);
-
         tween(this.node)
-            .to(
-                this.enterDuration,
-                { position: endPos },
-                { easing: 'quadIn' }
-            )
-            .call(() => {
-                onComplete?.();
-            })
+            .to(this.enterDuration, { position: endPos }, { easing: 'quadIn' })
+            .call(() => { onComplete?.(); })
             .start();
     }
 
-    // ---------------- 对外接口 ----------------
-
-    /**
-     * 打开详情
-     * @param list    可左右切换的精灵列表（一般传 ElvesScene 当前页签下的列表）
-     * @param index   当前显示第几个
-     * @param overlay 是否弹层模式（关闭时隐藏节点而不是返回场景），ElvesScene 调用时默认 true
-     */
     show(list: ElvesDetailEntry[], index = 0, overlay = true) {
         this._overlay = overlay;
         this._list = list ?? [];
         this.node.active = true;
-
-        // 播放从右向左进入动画
         this.playEnterAnimation();
-
-
-        // 再次打开时回到默认页签
         if (this.detailTabs && this.detailTabs.currentIndex >= 0) {
             this.detailTabs.select(this.detailTabs.defaultIndex);
         }
-
         this.setIndex(index);
     }
 
-    /** 列表数据更新（不重置页签），一般由 ElvesScene 在后台数据回来时调用 */
     updateList(list: ElvesDetailEntry[], index: number) {
         this._list = list ?? [];
         this.setIndex(index);
     }
 
-    /** 只换当前精灵（不改列表） */
+    refreshCurrent() {
+        if (!this.current) return;
+        this.refreshHeader(this.current);
+        this.notifyPanels();
+    }
+
     setElf(entry: ElvesDetailEntry) {
         const i = this._list.indexOf(entry);
-        if (i >= 0) {
-            this.setIndex(i);
-        } else {
-            this._list = [entry];
-            this.setIndex(0);
-        }
+        if (i >= 0) { this.setIndex(i); }
+        else { this._list = [entry]; this.setIndex(0); }
     }
 
     showPrev() {
@@ -329,26 +214,18 @@ export class ElvesDetailScene extends Component {
         if (this._index < this._list.length - 1) this.setIndex(this._index + 1);
     }
 
-    /** 代码切页签：this.switchTab(DetailTab.Merge) */
     switchTab(tab: DetailTab) {
         this.detailTabs?.select(tab);
     }
 
-    /** 关闭：弹层模式隐藏节点，独立场景模式返回上一页 */
-    /** 关闭详情 */
     close() {
         if (this._overlay) {
-            // 播放向右退出动画
             this.playExitAnimation(() => {
                 if (!this.isValid) return;
-
                 this.node.active = false;
-
-                // 恢复预制体初始位置，方便下次打开
                 if (this._originPosition) {
                     this.node.setPosition(this._originPosition);
                 }
-
                 const cb = this.onClose;
                 cb?.();
             });
@@ -356,8 +233,6 @@ export class ElvesDetailScene extends Component {
             SceneNavigator.back();
         }
     }
-
-    // ---------------- 内部 ----------------
 
     private setIndex(index: number) {
         if (this._list.length === 0) {
@@ -373,21 +248,24 @@ export class ElvesDetailScene extends Component {
         this.onElfChanged?.(entry, this._index);
     }
 
-    /** 头部：名字 / 战力 / 品质 / 星星 / 属性 / 头像 */
     private refreshHeader(entry: ElvesDetailEntry) {
         const { view, raw } = entry;
-
         if (this.nameLabel) this.nameLabel.string = view.name;
         if (this.battleLabel) this.battleLabel.string = `战力：${this.calcPower(raw)}`;
 
         const levelStyle = this.levelStyles.find(s => s.level === view.level);
-        if (levelStyle) {
-            if (this.qualitySprite && levelStyle.rarityFrame) this.qualitySprite.spriteFrame = levelStyle.rarityFrame;
-            if (this.starSprite && levelStyle.starFrame) this.starSprite.spriteFrame = levelStyle.starFrame;
-        }
+        if (this.qualitySprite && levelStyle?.rarityFrame) this.qualitySprite.spriteFrame = levelStyle.rarityFrame;
+        else showSpriteImage(this.qualitySprite, elveRarityImage(view.level));
+        if (view.star !== undefined) showSpriteImage(this.starSprite, elveStarImage(view.star), true);
+        else if (this.starSprite && levelStyle?.starFrame) this.starSprite.spriteFrame = levelStyle.starFrame;
 
         const attrStyle = this.attrStyles.find(s => s.attr === view.attr);
-        if (attrStyle && this.attrSprite && attrStyle.iconFrame) this.attrSprite.spriteFrame = attrStyle.iconFrame;
+        if (this.attrSprite && attrStyle?.iconFrame) {
+            this.attrSprite.node.active = true;
+            this.attrSprite.spriteFrame = attrStyle.iconFrame;
+        } else {
+            showSpriteImage(this.attrSprite, elveAttrImage(view.attr));
+        }
 
         if (this.avatarSprite) {
             if (view.icon) this.avatarSprite.spriteFrame = view.icon;
@@ -398,17 +276,19 @@ export class ElvesDetailScene extends Component {
     private async loadAvatar(entry: ElvesDetailEntry) {
         let frame: SpriteFrame | null = null;
         try {
-            frame = await util.resource.loadResource<SpriteFrame>(`elves-resource/${entry.raw.id}/avatar/spriteFrame`, SpriteFrame);
+            frame = entry.asset
+                ? await loadElvesIcon(entry.asset)
+                : await util.resource.loadResource<SpriteFrame>(
+                    `elves-resource/${entry.raw.id}/avatar/spriteFrame`, SpriteFrame);
         } catch (e) { }
-        // 加载期间切换了精灵就丢弃
         if (!frame || !this.isValid || this.current !== entry || !this.avatarSprite) return;
         entry.view.icon = frame;
         this.avatarSprite.spriteFrame = frame;
     }
 
-    /** 战力：优先用服务端 power，没有就按属性估算（与 ElvesDetailCharacterComponent 的公式一致） */
     private calcPower(raw: ElvesCreateData): string {
         const s: any = raw.extra || {};
+        if (typeof s.power === 'string' && s.power) return s.power;
         if (s.power > 0) return String(Math.floor(s.power));
         const n = (v: any) => Number(v) || 0;
         const power = Math.floor(
@@ -430,7 +310,6 @@ export class ElvesDetailScene extends Component {
         }
     }
 
-    /** 把当前精灵同步给已创建的面板（面板脚本实现 setElf 即可接收） */
     private notifyPanels() {
         this._nodes.forEach(n => n && n.isValid && this.notifyPanel(n));
     }
@@ -448,6 +327,7 @@ export class ElvesDetailScene extends Component {
                         star: entry.raw.star ?? 1,
                         view: entry.view,
                         raw: entry.raw,
+                        asset: entry.asset,
                     });
                 } catch (e) {
                     console.warn('[ElvesDetail] 面板 setElf 出错', comp.constructor?.name, e);
@@ -458,32 +338,25 @@ export class ElvesDetailScene extends Component {
 
     private getPrefab(index: number): Prefab | null {
         switch (index) {
-            case DetailTab.Property: return this.elfPropertyPrefab;
+            case DetailTab.Property:  return this.elfPropertyPrefab;
             case DetailTab.Equipment: return this.elfEquipmentPrefab;
-            case DetailTab.Merge: return this.elfMergePrefab;
+            case DetailTab.Merge:     return this.elfMergePrefab;
         }
         return null;
     }
 
-    /** 显示指定面板（首次才实例化），隐藏其余面板 */
     private showPanel(index: number) {
         if (!this.contentRoot) {
-            console.warn('[ElvesDetail] contentRoot 未绑定（content）');
+            console.warn('[ElvesDetail] contentRoot 未绑定（page/content）');
             return;
         }
-
         if (!this._nodes[index]) {
             const prefab = this.getPrefab(index);
-            if (!prefab) {
-                console.warn(`[ElvesDetail] 第 ${index} 个页签的面板预制体没配置（elfPropertyPrefab / elfEquipmentPrefab / elfMergePrefab）`);
-                return;
-            }
+            if (!prefab) return;
             const node = instantiate(prefab);
             node.parent = this.contentRoot;
             this._nodes[index] = node;
-            this.notifyPanel(node);
         }
-
         this._nodes.forEach((n, i) => {
             if (n && n.isValid) n.active = i === index;
         });
@@ -494,10 +367,13 @@ export class ElvesDetailScene extends Component {
     }
 
     private onMine() {
+        if (this.current?.asset?.miningStatus === -1) {
+            util.message.showUpMessage(find('Canvas') ?? this.node, '挖矿状态未知，请稍后重试');
+            return;
+        }
         SceneNavigatorManager.push('Mining', this.current ? { elves: this.current.raw } : undefined);
     }
 
-    /** 编辑器没绑的节点，按节点名在 ElvesDetail 下递归查找（预制体层级调整了也不影响） */
     private autoBind() {
         const byName = (name: string, root: Node = this.node): Node | null => {
             for (const child of root.children) {

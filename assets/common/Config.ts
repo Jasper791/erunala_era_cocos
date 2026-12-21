@@ -20,12 +20,10 @@ export class Resource {
 // TODO(临时方案): 服务端英雄编号(100001+)/精灵编号(200001+)与客户端资源编号不一致，
 // 长期方案是服务端扫链(NFT)决定类型后两端对齐；此处与 HeroServiceNet/ElvesServiceNet 保持同款运行时映射
 function mapCharacterServerId(id: string): string {
-    const n = Number(id)
-    return isFinite(n) && n > 100000 ? String((n - 100001) % 6 + 1) : id
+    return id
 }
 function mapElvesServerId(id: string): string {
-    const n = Number(id)
-    return isFinite(n) && n > 200000 ? String((n - 200001) % 3 + 1) : id
+    return id
 }
 
 class VolumeDetail {
@@ -71,7 +69,6 @@ class UserData extends Resource{
         if (!or) return
         this.lv = or.lv ?? 1
         this.exp = or.exp ?? 0
-        this.name = or.name || this.name
         this.gold = or.gold ?? 1000
         this.diamond = or.diamond ?? 100
         this.soul = or.soul ?? 1000

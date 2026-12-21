@@ -24,6 +24,16 @@ class SkillRuntimeData {
     private static configCache: any[] | null = null
     private static configPromise: Promise<any[]> | null = null
 
+    /** 服务端技能接口是否可用。一旦检测到 404/空响应即标记为 false，后续跳过所有 HTTP 调用。 */
+    private static apiAvailable: boolean | null = null
+
+    private static markApiUnavailable(): void {
+        if (SkillRuntimeData.apiAvailable !== false) {
+            console.warn('[SkillRuntimeData] 服务端技能接口不可用，后续请求将跳过 HTTP 调用')
+            SkillRuntimeData.apiAvailable = false
+        }
+    }
+
     static async preloadConfigs(): Promise<any[]> {
         if (this.configCache) return this.configCache
         if (this.configPromise) return this.configPromise
@@ -62,7 +72,23 @@ class SkillRuntimeData {
         const hid = String(heroId)
         const cached = this.heroCache.get(hid)
         if (cached) return cached
-        const raw = await HttpApi.getHeroSkills(hid)
+        if (this.apiAvailable === false) {
+            this.heroCache.set(hid, [])
+            return []
+        }
+        let raw: any = null
+        try {
+            raw = await HttpApi.getHeroSkills(hid)
+        } catch (e) {
+            this.markApiUnavailable()
+            this.heroCache.set(hid, [])
+            return []
+        }
+        if (raw == null) {
+            this.markApiUnavailable()
+            this.heroCache.set(hid, [])
+            return []
+        }
         const list = Array.isArray(raw) ? raw : (raw?.skills ?? [])
         const nftLv = raw?.nftLv != null ? Number(raw.nftLv) : undefined
         if (nftLv != null) this.heroNftLvCache.set(hid, nftLv)
@@ -87,7 +113,23 @@ class SkillRuntimeData {
         const eid = String(elvesId)
         const cached = this.elvesCache.get(eid)
         if (cached) return cached
-        const raw = await HttpApi.getElvesSkills(eid)
+        if (this.apiAvailable === false) {
+            this.elvesCache.set(eid, [])
+            return []
+        }
+        let raw: any = null
+        try {
+            raw = await HttpApi.getElvesSkills(eid)
+        } catch (e) {
+            this.markApiUnavailable()
+            this.elvesCache.set(eid, [])
+            return []
+        }
+        if (raw == null) {
+            this.markApiUnavailable()
+            this.elvesCache.set(eid, [])
+            return []
+        }
         const list = Array.isArray(raw) ? raw : (raw?.skills ?? [])
         const nftLv = raw?.nftLv != null ? Number(raw.nftLv) : undefined
         if (nftLv != null) this.elvesNftLvCache.set(eid, nftLv)
@@ -135,6 +177,7 @@ class SkillRuntimeData {
         this.heroNftLvCache.clear()
         this.elvesNftLvCache.clear()
         this.configCache = null
+        this.apiAvailable = null
     }
 }
 

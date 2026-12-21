@@ -1,4 +1,4 @@
-import { _decorator, Node, Sprite, SpriteFrame, Label, Button, UIOpacity, Color, UITransform } from 'cc';
+import { _decorator, Enum, Node, Sprite, SpriteFrame, Label, Button, UIOpacity, Color, UITransform, LabelOutline, resources } from 'cc';
 import { BaseListItem, ItemClickHandler } from '../../popup-summary/list-pupop/BaseListItem';
 const { ccclass, property } = _decorator;
 
@@ -22,24 +22,85 @@ export enum ElveLevel {
     SS = 'SS',
 }
 
-/** 精灵属性（按你的游戏自行增减，值用于映射表里填写） */
+/** 精灵五行属性，数值与接口 attr 一致。GOLD 为 0，判断有没有值时要和 null 比较 */
 export enum ElveAttr {
-    FIRE = 'fire',
-    WATER = 'water',
-    GRASS = 'grass',
-    ELECTRIC = 'electric',
-    ICE = 'ice',
+    /** 金 */
+    GOLD = 0,
+    /** 木 */
+    WOOD = 1,
+    /** 水 */
+    WATER = 2,
+    /** 火 */
+    FIRE = 3,
+    /** 土 */
+    EARTH = 4,
 }
 
 /** 精灵数据结构 */
 export interface ElveData {
-    id: number;
+    id: number | string;       // NFT 编号用字符串，避免丢精度
     name: string;
-    level: ElveLevel;          // 等级：决定 背景图 / 星星图 / 稀有度图标(xiyou-icon)
-    attr: ElveAttr;            // 属性：决定 属性图标(shuxing-icon)
+    level: ElveLevel | null;   // 等级：决定 背景图 / 稀有度图标(xiyou-icon)，null 表示未同步
+    attr: ElveAttr | null;     // 属性：决定 属性图标(shuxing-icon)，null 表示未同步
     num: number;               // 数值（卡片右上角的 60）
     icon?: SpriteFrame;        // 精灵头像(pet-icon)
     isFight?: boolean;         // 是否出战（控制 tag 显示）
+
+    // ---------- 以下为统一背包接口的精灵字段，不传则保持原有显示 ----------
+    star?: number;             // 星级 1~6，传了就按星级显示星星，不再跟随等级
+    statusText?: string;       // 状态标签文字（出战 / 挖矿中 / 未知），空串隐藏；传了就不看 isFight
+    sex?: number;              // 0 未知、1 男、2 女
+    isShiny?: boolean;         // 闪光
+    isFirstEdition?: boolean;  // 初版
+    generation?: number | null; // 繁殖代数
+}
+
+const COMMON_UI = 'ui-resource/common';
+const ATTR_IMAGE: Record<ElveAttr, string> = {
+    [ElveAttr.GOLD]: 'Property_jing',
+    [ElveAttr.WOOD]: 'Property-mu',
+    [ElveAttr.WATER]: 'Property_shui',
+    [ElveAttr.FIRE]: 'Property_huo',
+    [ElveAttr.EARTH]: 'Property_tu',
+};
+const RARITY_IMAGE: Record<ElveLevel, string> = {
+    [ElveLevel.B]: 'rarity_b',
+    [ElveLevel.A]: 'rarity_a',
+    [ElveLevel.S]: 'rarity_s',
+    [ElveLevel.S_PLUS]: 'rarity_s_plus',
+    [ElveLevel.SS]: 'rarity_ss',
+};
+
+export function elveAttrImage(attr: ElveAttr | null): string {
+    const name = attr === null ? '' : ATTR_IMAGE[attr];
+    return name ? `${COMMON_UI}/property-types/${name}` : '';
+}
+
+export function elveRarityImage(level: ElveLevel | null): string {
+    return level ? `${COMMON_UI}/rarity/${RARITY_IMAGE[level]}` : '';
+}
+
+/** 1~5 星用金星图，6 星没有金星图，用一颗彩星 */
+export function elveStarImage(star: number): string {
+    return `${COMMON_UI}/starts/${star >= 6 ? 'star_colorful_1' : `star_gold_${Math.max(1, star)}`}`;
+}
+
+/** 每个 Sprite 最后一次要显示的图片，节点复用时丢弃过期的加载结果 */
+const wantedImage = new WeakMap<Sprite, string>();
+
+/** 显示 resources 下的图片，路径为空则隐藏节点。keepHeight 时高度不变、宽度按图片比例（星星图越多越宽） */
+export function showSpriteImage(sprite: Sprite | null, path: string, keepHeight = false) {
+    if (!sprite) return;
+    wantedImage.set(sprite, path);
+    sprite.node.active = !!path;
+    if (!path) return;
+    resources.load(`${path}/spriteFrame`, SpriteFrame, (err, frame) => {
+        if (err || !sprite.isValid || wantedImage.get(sprite) !== path) return;
+        sprite.spriteFrame = frame;
+        const ui = keepHeight ? sprite.getComponent(UITransform) : null;
+        const size = frame.originalSize;
+        if (ui && size.height > 0) ui.width = ui.height * size.width / size.height;
+    });
 }
 
 /** 等级 -> 资源映射项 */
@@ -61,8 +122,8 @@ export class ElveLevelStyle {
 /** 属性 -> 图标映射项 */
 @ccclass('ElveAttrStyle')
 export class ElveAttrStyle {
-    @property({ tooltip: '属性名称：fire / water / grass ...' })
-    attr: string = '';
+    @property({ type: Enum(ElveAttr), tooltip: '属性：GOLD 金 / WOOD 木 / WATER 水 / FIRE 火 / EARTH 土' })
+    attr: ElveAttr = ElveAttr.GOLD;
 
     @property({ type: SpriteFrame, tooltip: '属性图标 (shuxing-icon)' })
     iconFrame: SpriteFrame | null = null;
@@ -107,6 +168,7 @@ export class ElveItem extends BaseListItem<ElveData> {
 
     private _clickCallback: ((data: ElveData) => void) | null = null;
     private _disabled = false;
+    private _marks: Label | null = null;
 
     onLoad() {
         this.node.on(Button.EventType.CLICK, this.onClickItem, this);
@@ -150,27 +212,82 @@ export class ElveItem extends BaseListItem<ElveData> {
 
         // 等级：背景 / 星星 / 稀有度图标
         // 直接查数组，节点还没执行 onLoad 时调用 init 也能生效
-        const levelStyle = this.levelStyles.find(s => s.level === data.level);
+        const levelStyle = this.levelStyles.find(s => s.level === (data.level ?? ElveLevel.B));
         if (levelStyle) {
             if (this.bg) this.bg.spriteFrame = levelStyle.bgFrame;
             if (this.stars) this.stars.spriteFrame = levelStyle.starFrame;
-            if (this.xiyouIcon) this.xiyouIcon.spriteFrame = levelStyle.rarityFrame;
+        }
+        const rarityFrame = data.level ? levelStyle?.rarityFrame : null;
+        if (rarityFrame && this.xiyouIcon) {
+            this.xiyouIcon.node.active = true;
+            this.xiyouIcon.spriteFrame = rarityFrame;
+        } else {
+            showSpriteImage(this.xiyouIcon, elveRarityImage(data.level));
+        }
+
+        // 星级独立于等级
+        if (data.star !== undefined) {
+            if (!this.stars) this.stars = this.node.getChildByPath('bg/start')?.getComponent(Sprite) ?? null;
+            showSpriteImage(this.stars, elveStarImage(data.star), true);
         }
 
         // 属性图标
         const attrStyle = this.attrStyles.find(s => s.attr === data.attr);
         if (attrStyle && this.shuxingIcon) {
+            this.shuxingIcon.node.active = true;
             this.shuxingIcon.spriteFrame = attrStyle.iconFrame;
+        } else {
+            showSpriteImage(this.shuxingIcon, elveAttrImage(data.attr));
         }
 
-        // 出战标签
-        this.setFight(!!data.isFight);
+        this.updateMarks(data);
+
+        // 状态标签
+        if (data.statusText !== undefined) this.setTag(data.statusText);
+        else this.setFight(!!data.isFight);
+    }
+
+    /** 性别、代数、闪光、初版，显示在头像左下角 */
+    private updateMarks(data: ElveData) {
+        const lines = [
+            data.attr === null ? '属性未知' : '',
+            [data.sex === 1 ? '♂' : data.sex === 2 ? '♀' : '',
+                data.generation === null || data.generation === undefined ? '' : `${data.generation}代`].filter(Boolean).join(' '),
+            [data.isShiny ? '闪光' : '', data.isFirstEdition ? '初版' : ''].filter(Boolean).join(' '),
+        ].filter(Boolean);
+        if (!this._marks) {
+            const parent = this.tag?.parent;
+            if (!lines.length || !parent) return;
+            const node = new Node('Marks');
+            node.layer = parent.layer;
+            const ui = node.addComponent(UITransform);
+            ui.setAnchorPoint(0, 0);
+            node.setPosition(-64, -52, 0);
+            this._marks = node.addComponent(Label);
+            this._marks.fontSize = 14;
+            this._marks.lineHeight = 16;
+            const outline = node.addComponent(LabelOutline);
+            outline.color = new Color(65, 76, 96, 255);
+            outline.width = 2;
+            node.parent = parent;
+        }
+        this._marks.string = lines.join('\n');
+    }
+
+    /** 状态标签文字，空串隐藏 */
+    private setTag(text: string) {
+        if (!this.tag) return;
+        this.tag.active = !!text;
+        const label = this.tag.getComponentInChildren(Label);
+        if (!text || !label) return;
+        label.string = text;
+        label.fontSize = text.length > 2 ? 16 : 20;   // 标签底图只够放两个大字
     }
 
     /** 设置是否出战（显示/隐藏 tag） */
     setFight(isFight: boolean) {
         if (this._data) this._data.isFight = isFight;
-        if (this.tag) this.tag.active = isFight;
+        this.setTag(isFight ? '出战' : '');
     }
 
     /** 灰化/禁用（不可点击 + 透明度降低） */

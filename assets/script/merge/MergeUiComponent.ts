@@ -1,5 +1,6 @@
 ﻿import { _decorator, Component, Node, Prefab, Layout, Button, Label, NodeEventType, find, UITransform, Color, UIOpacity, Sprite, Widget, director, Size, SpriteFrame, instantiate } from 'cc';
-import { ElveItem, ElveLevel, ElveAttr, ElveData } from "../../resources/prefab-resource/elves/elves-item/ElveItem";
+import { ElveItem, ElveLevel, ElveData } from "../../resources/prefab-resource/elves/elves-item/ElveItem";
+import { elvesAttrOf } from '../elves/ElvesView';
 import { PreLoadingManager } from "../../resources/prefab-resource/pre-loading/PreLoadingManager";
 import { util } from '../../common/util/Util';
 import { getConfig } from '../../common/Config';
@@ -278,15 +279,7 @@ export class MergeUiComponent extends Component {
         else if (star >= 3) level = ElveLevel.A;
         else level = ElveLevel.B;
 
-        const attrRaw = elves.extra?.attr ?? elves.attr ?? '1';
-        const s = String(attrRaw).toLowerCase();
-        let attr: ElveAttr;
-        if (s.includes('fire') || s.includes('火') || s.includes('1')) attr = ElveAttr.FIRE;
-        else if (s.includes('water') || s.includes('水') || s.includes('2')) attr = ElveAttr.WATER;
-        else if (s.includes('grass') || s.includes('草') || s.includes('plant') || s.includes('3')) attr = ElveAttr.GRASS;
-        else if (s.includes('electric') || s.includes('电') || s.includes('thunder') || s.includes('4')) attr = ElveAttr.ELECTRIC;
-        else if (s.includes('ice') || s.includes('冰') || s.includes('5')) attr = ElveAttr.ICE;
-        else attr = ElveAttr.FIRE;
+        const attr = elvesAttrOf(elves.extra?.attr ?? elves.attr);
 
         let icon: SpriteFrame | undefined;
         try {

@@ -34,14 +34,14 @@
         "__id__": 82
       },
       {
-        "__id__": 89
+        "__id__": 94
       },
       {
-        "__id__": 91
+        "__id__": 96
       }
     ],
     "_prefab": {
-      "__id__": 93
+      "__id__": 98
     },
     "_lpos": {
       "__type__": "cc.Vec3",
@@ -1935,7 +1935,23 @@
         "__id__": 88
       }
     ],
-    "attrStyles": [],
+    "attrStyles": [
+      {
+        "__id__": 89
+      },
+      {
+        "__id__": 90
+      },
+      {
+        "__id__": 91
+      },
+      {
+        "__id__": 92
+      },
+      {
+        "__id__": 93
+      }
+    ],
     "_id": ""
   },
   {
@@ -2008,6 +2024,46 @@
     "rarityFrame": null
   },
   {
+    "__type__": "ElveAttrStyle",
+    "attr": 0,
+    "iconFrame": {
+      "__uuid__": "033b1803-8776-41ae-a0ea-37c09622bda3@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    }
+  },
+  {
+    "__type__": "ElveAttrStyle",
+    "attr": 1,
+    "iconFrame": {
+      "__uuid__": "4523d177-6abf-472d-856e-ccb53a4b624a@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    }
+  },
+  {
+    "__type__": "ElveAttrStyle",
+    "attr": 2,
+    "iconFrame": {
+      "__uuid__": "f3063110-6d29-48f0-ab13-513edb4104be@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    }
+  },
+  {
+    "__type__": "ElveAttrStyle",
+    "attr": 3,
+    "iconFrame": {
+      "__uuid__": "1159523f-df93-474e-8b8a-6cdcb3c510e9@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    }
+  },
+  {
+    "__type__": "ElveAttrStyle",
+    "attr": 4,
+    "iconFrame": {
+      "__uuid__": "330cbcca-fad7-4b97-bc8a-75052fbbb8e8@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    }
+  },
+  {
     "__type__": "cc.Sprite",
     "_name": "",
     "_objFlags": 0,
@@ -2017,7 +2073,7 @@
     },
     "_enabled": true,
     "__prefab": {
-      "__id__": 90
+      "__id__": 95
     },
     "_customMaterial": null,
     "_srcBlendFactor": 2,
@@ -2059,7 +2115,7 @@
     },
     "_enabled": true,
     "__prefab": {
-      "__id__": 92
+      "__id__": 97
     },
     "_resizeMode": 0,
     "_layoutType": 2,

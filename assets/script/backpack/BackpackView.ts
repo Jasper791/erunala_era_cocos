@@ -13,6 +13,7 @@ import BagServiceNet, { BagAssetType, BagAssetTypeName, ElvesStatus } from '../.
 import type { BagAsset, BagPage, BagStats } from '../../serviceNet/BagServiceNet';
 import { getConfig } from '../../common/Config';
 import { util } from '../../common/util/Util';
+import { ELVES_SEX_NAME, elvesAttrNameOf, elvesStarOf, elvesStatusOf } from '../elves/ElvesView';
 
 const { ccclass, property } = _decorator;
 
@@ -30,39 +31,9 @@ const DEFAULT_TAB: BagAssetType = BagAssetType.Elves;
 
 const PAGE_SIZE = 40;
 
-const ELVES_STATUS_NAME: Record<number, string> = {
-    [ElvesStatus.Unknown]: '未知',
-    [ElvesStatus.Idle]: '空闲',
-    [ElvesStatus.Battle]: '出战',
-    [ElvesStatus.Mining]: '挖矿中',
-};
-const ELVES_ATTR_NAME = ['金', '木', '水', '火', '土'];
-const SEX_NAME = ['未知', '男', '女'];
-
 /** 卡片键：同编号可跨分类出现，不能只用 assetId */
 function cardKey(vo: BagAsset): string {
     return `${vo.assetType}:${vo.assetId}`;
-}
-
-/** 精灵星级 1~6，缺失时显示 1 */
-function starOf(vo: BagAsset): number {
-    return Math.min(6, Math.max(1, vo.star ?? 1));
-}
-
-/**
- * 精灵状态：优先用 status；老数据没有 status 时按 miningStatus 兜底。
- * 返回 null 表示空闲（卡片上隐藏标签）
- */
-function elvesStatusOf(vo: BagAsset): { code: ElvesStatus; name: string } | null {
-    let code: number | null | undefined = vo.status;
-    if (code === null || code === undefined) {
-        if (vo.miningStatus === 2) code = ElvesStatus.Mining;
-        else if (vo.miningStatus === -1) code = ElvesStatus.Unknown;
-        else code = ElvesStatus.Idle;
-    }
-    if (code === ElvesStatus.Idle) return null;
-    const name = vo.statusName || ELVES_STATUS_NAME[code] || ELVES_STATUS_NAME[ElvesStatus.Unknown];
-    return { code: code as ElvesStatus, name };
 }
 
 function assetName(vo: BagAsset): string {
@@ -315,7 +286,7 @@ export class BackpackView extends Component {
         item.setData({
             id: vo.assetId,
             level: tierOf(vo),   // 只决定背景图
-            stars: isElves ? starOf(vo) : 0,
+            stars: isElves ? elvesStarOf(vo.star) : 0,
             isUse,
             checkable: false,
         });
@@ -450,10 +421,9 @@ export class BackpackView extends Component {
     private elvesLines(vo: BagAsset): string[] {
         if (vo.assetType !== BagAssetType.Elves) return [];
         const lines: string[] = [];
-        const attrName = vo.attrName || (hasValue(vo.attr) ? ELVES_ATTR_NAME[vo.attr] : '') || '未知';
-        lines.push(`五行：${attrName}`);
-        lines.push(`星级：${starOf(vo)} 星`);
-        if (hasValue(vo.sex)) lines.push(`性别：${SEX_NAME[vo.sex] ?? '未知'}`);
+        lines.push(`五行：${elvesAttrNameOf(vo)}`);
+        lines.push(`星级：${elvesStarOf(vo.star)} 星`);
+        if (hasValue(vo.sex)) lines.push(`性别：${ELVES_SEX_NAME[vo.sex] ?? '未知'}`);
         if (hasValue(vo.generation)) lines.push(`代数：第 ${vo.generation} 代`);
         const tags = [vo.isShiny === 1 ? '闪光' : '', vo.isFirstEdition === 1 ? '初版' : ''].filter(Boolean);
         if (tags.length) lines.push(`标记：${tags.join('、')}`);

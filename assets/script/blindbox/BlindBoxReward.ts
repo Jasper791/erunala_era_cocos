@@ -2,10 +2,11 @@ import { assetManager, ImageAsset, SpriteFrame } from 'cc';
 import { getConfig } from '../../common/Config';
 import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
 import { util } from '../../common/util/Util';
-import { ElveAttr, ElveData, ElveLevel } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
+import { ElveData } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
 import BlindBoxServiceNet from '../../serviceNet/BlindBoxServiceNet';
 import type { BlindBoxOpenReward } from '../../serviceNet/BlindBoxServiceNet';
 import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
+import { elvesAttrOf, elvesLevelOf, elvesStarOf } from '../elves/ElvesView';
 import { BlindBoxType } from './BlindBoxPopup';
 import type { BlindBoxRewardView } from './BlindBoxPopup';
 
@@ -53,25 +54,6 @@ function findOwnElves(reward: RewardDetail): any {
     const tokenId = tokenIdOf(reward);
     if (!tokenId) return undefined;
     return getConfig()?.userData?.elves?.find((e: any) => String(e.serverId) === tokenId);
-}
-
-// 星级、属性的换算与精灵列表页保持一致
-function starToElveLevel(star: number): ElveLevel {
-    if (star >= 10) return ElveLevel.SS;
-    if (star >= 8) return ElveLevel.S_PLUS;
-    if (star >= 5) return ElveLevel.S;
-    if (star >= 3) return ElveLevel.A;
-    return ElveLevel.B;
-}
-
-function mapElveAttr(raw: any): ElveAttr {
-    const s = String(raw ?? '').toLowerCase();
-    if (s.includes('fire') || s.includes('火') || s.includes('1')) return ElveAttr.FIRE;
-    if (s.includes('water') || s.includes('水') || s.includes('2')) return ElveAttr.WATER;
-    if (s.includes('grass') || s.includes('草') || s.includes('plant') || s.includes('3')) return ElveAttr.GRASS;
-    if (s.includes('electric') || s.includes('电') || s.includes('thunder') || s.includes('4')) return ElveAttr.ELECTRIC;
-    if (s.includes('ice') || s.includes('冰') || s.includes('5')) return ElveAttr.ICE;
-    return ElveAttr.FIRE;
 }
 
 /** tokenId → 本地精灵资源编号（项目现有的临时映射规则） */
@@ -145,10 +127,11 @@ async function toSpiritView(reward: RewardDetail): Promise<BlindBoxRewardView> {
         reward.prizeImage,
     ]);
     const data: ElveData = {
-        id: Number(tokenId) || 0,
+        id: tokenId,
         name: String(name),
-        level: starToElveLevel(Number(own?.star ?? 1)),
-        attr: mapElveAttr(own?.extra?.attr),
+        level: elvesLevelOf(own?.extra?.rarityTier ?? asset?.rarityTier),
+        attr: elvesAttrOf(own?.extra?.attr),
+        star: elvesStarOf(own?.star),
         num: Number(own?.lv ?? asset?.level ?? 1),
         icon,
         isFight: false,

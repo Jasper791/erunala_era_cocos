@@ -1,6 +1,7 @@
 import LogUtils from "../common/util/LogUtils";
 import { getConfig, stockConfig } from "../common/Config";
 import type { ElvesCreateData } from "../common/game/elves/ElvesCreateData";
+import { ElvesEnum } from "../common/game/elves/ElvesEnum";
 import { CmdDataModel, ElvesCmd } from "./mgr/CmdData";
 import HandleMgr from "./mgr/HandleMgr";
 import ResponseHelper from "./mgr/ResponseHelper";
@@ -31,8 +32,15 @@ export default class ElvesServiceNet extends ServiceNetBasic {
       (data: Uint8Array) => {
         try {
           const res = decodeResponseProto(data)
+          console.log('[ElvesServiceNet] raw ResponseProto:', JSON.stringify(res).substring(0, 500))
           if (res.success) {
             const page = typeof res.data === "string" ? JSON.parse(res.data) : res.data
+            const arr: any[] = Array.isArray(page) ? page : (page?.elvesProtoList || page?.list || [])
+            console.log(`[ElvesServiceNet] parsed page type=${typeof page} isArray=${Array.isArray(page)} listLen=${arr.length}`)
+            if (arr.length > 0) {
+              console.log('[ElvesServiceNet] FIRST ELF RAW KEYS:', Object.keys(arr[0]).join(','))
+              console.log('[ElvesServiceNet] FIRST ELF RAW:', JSON.stringify(arr[0]).substring(0, 600))
+            }
             ElvesServiceNet.applyElvesPage(page)
           }
           const pending = ElvesServiceNet.pendingQueryElvesAll.slice()
@@ -71,12 +79,34 @@ export default class ElvesServiceNet extends ServiceNetBasic {
     config.userData.elves.length = 0
     config.userData.elvesQueue.length = 0
     const serverIdToNewElves: Record<string, ElvesCreateData> = {}
-    list.forEach((e) => {
-      const serverId = String(e.elvesId ?? e.id)
-      const elvesType = e.elvesType
-      const id = elvesType != null && elvesType > 0
-        ? String(elvesType)
-        : String((Number(serverId) - 200001) % 3 + 1)
+    console.log('======== 所有精灵关键字段 ========')
+    list.forEach((e, idx) => {
+      const rawKeys = Object.keys(e)
+      const serverIdRaw = e.elvesId ?? e.elves_id
+      const serverId = serverIdRaw != null ? String(serverIdRaw) : `NULL_${idx}`
+      const elvesType = e.elvesType ?? e.elves_type
+      const name = e.name
+      const image = e.image
+      console.log(`  #${idx} serverId=${serverId} elvesType=${elvesType} name="${name}" image="${image}"`)
+    })
+    console.log('==================================')
+    list.forEach((e, idx) => {
+      const rawKeys = Object.keys(e)
+      const serverIdRaw = e.elvesId ?? e.elves_id
+      if (serverIdRaw == null) {
+        throw new Error(`[ElvesServiceNet] 第${idx}只精灵缺少 elvesId！keys=[${rawKeys.join(',')}]`)
+      }
+      const serverId = String(serverIdRaw)
+      const elvesTypeRaw = e.elvesType ?? e.elves_type
+      if (elvesTypeRaw == null || Number(elvesTypeRaw) <= 0) {
+        throw new Error(`[ElvesServiceNet] 精灵 ${serverId} 缺少 elvesType！keys=[${rawKeys.join(',')}] raw=${JSON.stringify(e).substring(0, 300)}`)
+      }
+      const id = String(elvesTypeRaw)
+      const meta = ElvesEnum[id]
+      if (!meta) {
+        throw new Error(`[ElvesServiceNet] 精灵 ${serverId} elvesType=${id} 在 ElvesEnum 中不存在！有效 keys=[${Object.keys(ElvesEnum).join(',')}]`)
+      }
+      const correctName = meta.name || e.name
       const ec: ElvesCreateData = {
         id,
         serverId,
@@ -84,7 +114,7 @@ export default class ElvesServiceNet extends ServiceNetBasic {
         star: e.star ?? 1,
         extra: {
           action: e.action ?? 0,
-          name: e.name ?? undefined,
+          name: correctName,
           attr: e.attr ?? undefined,
           sex: e.sex ?? undefined,
           exp: e.exp ?? undefined,
@@ -114,13 +144,12 @@ export default class ElvesServiceNet extends ServiceNetBasic {
       serverIdToNewElves[serverId] = ec
     })
     const rebuiltQueue: ElvesCreateData[] = []
+    const restoredIds = new Set<string>()
     if (oldQueue.length > 0) {
       for (const oldItem of oldQueue) {
         if (!oldItem.serverId) continue
         const newElves = serverIdToNewElves[oldItem.serverId]
         if (!newElves) continue
-        const action = (newElves.extra as any)?.action ?? 0
-        if (action !== 0) continue
         rebuiltQueue.push({
           ...newElves,
           uuid: config.userData.nextUuid(),
@@ -128,25 +157,23 @@ export default class ElvesServiceNet extends ServiceNetBasic {
           row: oldItem.row ?? 2,
           clo: oldItem.clo ?? 1,
         })
+        restoredIds.add(oldItem.serverId)
       }
     }
-    if (rebuiltQueue.length > 0) {
-      config.userData.elvesQueue.push(...rebuiltQueue)
-    } else {
-      let slot = 0
-      for (const e of config.userData.elves) {
-        if (slot >= 6) break
-        const action = (e.extra as any)?.action ?? 0
-        if (action !== 0) continue
-        config.userData.elvesQueue.push({
-          ...e, uuid: config.userData.nextUuid(),
-          direction: "left",
-          row: Math.floor(slot / 3) + 2,
-          clo: (slot % 3) + 1,
-        })
-        slot++
-      }
+    let slot = rebuiltQueue.length
+    for (const e of config.userData.elves) {
+      if (slot >= 6) break
+      if (restoredIds.has(e.serverId)) continue
+      rebuiltQueue.push({
+        ...e, uuid: config.userData.nextUuid(),
+        direction: "left",
+        row: Math.floor(slot / 3) + 2,
+        clo: (slot % 3) + 1,
+      })
+      slot++
     }
+    config.userData.elvesQueue.push(...rebuiltQueue)
+    console.log(`[ElvesServiceNet] applyElvesPage: total=${config.userData.elves.length} elves, queue=${config.userData.elvesQueue.length} (restored=${restoredIds.size}, added=${rebuiltQueue.length - restoredIds.size})`)
     stockConfig()
   }
 

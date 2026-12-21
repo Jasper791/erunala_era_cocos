@@ -29,6 +29,10 @@ export class HeroDetailCharacterComponent extends Component {
         const characterNode = await util.resource.createNodeByPrefab(characterPrefab)
         characterNode.getChildByName("State").active = false
         characterNode.getChildByName("EnergeMaxEffect").active = false
+        const characterNodeParent = this.node.getChildByName("CharacterNode")
+        characterNodeParent.addChild(characterNode)
+        characterNode.setPosition(0,0,0)
+        characterNode.setSiblingIndex(characterNodeParent.children.length - 1)
         const initResult = await characterNode.getComponent(CharacterComponent)
             .initCharacter({
                 ...character ,
@@ -37,12 +41,9 @@ export class HeroDetailCharacterComponent extends Component {
             } , null)
         if (!initResult) {
             console.error("[HeroDetailCharacterComponent] initCharacter failed, aborting")
+            characterNode.destroy()
             return
         }
-        const characterNodeParent = this.node.getChildByName("CharacterNode")
-        characterNodeParent.addChild(characterNode)
-        characterNode.setPosition(0,0,0)
-        characterNode.setSiblingIndex(characterNodeParent.children.length - 1)
         this.currentCharacterComponent = characterNode.getComponent(CharacterComponent)
     }
 

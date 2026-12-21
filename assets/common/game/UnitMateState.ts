@@ -57,19 +57,14 @@ export class UnitMateState<T extends BaseUnitComponent = BaseUnitComponent> exte
     // 攻击行为逻辑
     getAttackBehavior(): UnitBehavior<T> {
         return async function(self: T , fightMap: FightMapComponent){
-            // 默认获取一个敌人最外侧的敌人
-            let enemyQueue = [...self.getEnemyQueue(self.getOwnLiveQueue(fightMap))]
+            let enemyQueue = [...self.getEnemyQueue(new Set(fightMap.getAllLiveUnits()))]
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
             if (!enemy) return
-            // 移动到敌人位置
             const returnFunction =
                 await self.moveCharacterToEnemyCoordinate(enemy.coordinate.row , enemy.coordinate.clo)
-            // 播放音乐
             self.playAttackMusic()
-            // 播放攻击动画（随机：资源里有 skill2/skill1/skill 时随机出现）
             await self.playRandomAttackAnimation()
-            // 回到原位
             await returnFunction()
         }
     }
@@ -77,11 +72,9 @@ export class UnitMateState<T extends BaseUnitComponent = BaseUnitComponent> exte
     // 攻击结算函数 用于在动画播放完成后进行属性结算
     getAttackSettleAccount(): UnitBehavior<T> {
         return async function(self: T , fightMap: FightMapComponent){
-            // 默认获取一个敌人最外侧的敌人
-            let enemyQueue = [...self.getEnemyQueue(self.getOwnLiveQueue(fightMap))]
+            let enemyQueue = [...self.getEnemyQueue(new Set(fightMap.getAllLiveUnits()))]
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
-            // 造成100%攻击力的伤害 并且敌方获得10能量
             await enemy.beHurt(self , self.state.attack , {energy: 10})
         }
     }
@@ -89,18 +82,13 @@ export class UnitMateState<T extends BaseUnitComponent = BaseUnitComponent> exte
     // 技能行为逻辑
     getSkillBehavior(): UnitBehavior<T> {
         return async function(self: T , fightMap: FightMapComponent){
-            // 默认获取一个敌人最外侧的敌人
-            let enemyQueue = [...self.getEnemyQueue(self.getOwnLiveQueue(fightMap))]
+            let enemyQueue = [...self.getEnemyQueue(new Set(fightMap.getAllLiveUnits()))]
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
-            // 移动到敌人位置
             const returnFunction =
                 await self.moveCharacterToEnemyCoordinate(enemy.coordinate.row , enemy.coordinate.clo)
-            // 播放音乐
             self.playSkillMusic()
-            // 播放攻击动画
             await self.playCharacterAnimation("skill" , 1)
-            // 回到原位
             await returnFunction()
         }
     }
@@ -110,14 +98,11 @@ export class UnitMateState<T extends BaseUnitComponent = BaseUnitComponent> exte
         const kind = this.kind
         const fallbackPct = 130
         return async function(self: T , fightMap: FightMapComponent){
-            // 默认获取一个敌人最外侧的敌人
-            let enemyQueue = [...self.getEnemyQueue(self.getOwnLiveQueue(fightMap))]
+            let enemyQueue = [...self.getEnemyQueue(new Set(fightMap.getAllLiveUnits()))]
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
-            // 从链上技能 effectiveValue 取伤害系数（effectiveValue 是百分比*100，除以100变成小数系数）
             const skillPct = await SkillRuntimeData
                 .resolveFirstSkillEffectiveValue(self.state.mateData.serverId, kind, fallbackPct)
-            // 造成 skillPct*100% 攻击力的伤害 并且敌方获得10能量
             await enemy.beHurt(self , self.state.attack * skillPct , {energy: 10})
         }
     }

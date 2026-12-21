@@ -7,7 +7,8 @@ import { ElvesCreateData } from "../../common/game/elves/ElvesCreateData";
 import { getLevelFromRare } from "../../common/game/character/CharacterMateState";
 import { ElvesDetailCharacterComponent } from './ElvesDetailCharacterComponent';
 import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
-import { ElveItem, ElveData, ElveLevel, ElveAttr } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
+import { ElveItem, ElveData, ElveLevel } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
+import { elvesAttrOf } from './ElvesView';
 
 const { ccclass, property } = _decorator;
 
@@ -17,17 +18,6 @@ function starToElveLevel(star: number): ElveLevel {
     if (star >= 5) return ElveLevel.S;
     if (star >= 3) return ElveLevel.A;
     return ElveLevel.B;
-}
-
-function mapElveAttr(raw: any): ElveAttr {
-    if (!raw) return ElveAttr.FIRE;
-    const s = String(raw).toLowerCase();
-    if (s.includes('fire') || s.includes('火') || s.includes('1')) return ElveAttr.FIRE;
-    if (s.includes('water') || s.includes('水') || s.includes('2')) return ElveAttr.WATER;
-    if (s.includes('grass') || s.includes('草') || s.includes('plant') || s.includes('3')) return ElveAttr.GRASS;
-    if (s.includes('electric') || s.includes('电') || s.includes('thunder') || s.includes('4')) return ElveAttr.ELECTRIC;
-    if (s.includes('ice') || s.includes('冰') || s.includes('5')) return ElveAttr.ICE;
-    return ElveAttr.FIRE;
 }
 
 @ccclass('ElvesAllCharacterComponent')
@@ -149,7 +139,7 @@ export class ElvesAllCharacterComponent extends Component {
                     id: Number(elves.id),
                     name: elves.extra?.name || mateData?.name || "精灵",
                     level: starToElveLevel(elves.star || 1),
-                    attr: mapElveAttr(elves.extra?.attr),
+                    attr: elvesAttrOf((elves.extra as any)?.attr),
                     num: elves.lv,
                     isFight: !!fightUuids.has(elves.uuid),
                 }
