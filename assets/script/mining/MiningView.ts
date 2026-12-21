@@ -199,7 +199,7 @@ export class MiningView extends Component {
             startTime: 0,
             canStake: e.canStake,
             reason: e.reason,
-            isUse: isMining || e.wear === 0,
+            isUse: isMining,   // wear 不参与判断，能否质押看 canStake
             profit: this.hourlyReward(e.expectedHourlyReward),
         };
     }

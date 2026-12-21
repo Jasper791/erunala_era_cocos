@@ -13,7 +13,8 @@ import BagServiceNet, { BagAssetType, BagAssetTypeName, ElvesStatus } from '../.
 import type { BagAsset, BagPage, BagStats } from '../../serviceNet/BagServiceNet';
 import { getConfig } from '../../common/Config';
 import { util } from '../../common/util/Util';
-import { ELVES_SEX_NAME, elvesAttrNameOf, elvesStarOf, elvesStatusOf } from '../elves/ElvesView';
+import { ElveItem } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
+import { ELVES_SEX_NAME, elvesAttrNameOf, elvesStarOf, elvesStatusOf, loadElvesIcon, toElvesView } from '../elves/ElvesView';
 
 const { ccclass, property } = _decorator;
 
@@ -29,6 +30,8 @@ const TAB_CONFIG: BagAssetType[] = [
 const DEFAULT_TAB: BagAssetType = BagAssetType.Elves;
 
 const PAGE_SIZE = 40;
+/** 精灵卡片比道具格子宽，间距收窄到 20 才能一行放 4 张（与精灵列表页一致） */
+const ELVES_SPACING_X = 20;
 
 /** 卡片键：同编号可跨分类出现，不能只用 assetId */
 function cardKey(vo: BagAsset): string {
@@ -56,7 +59,7 @@ export class BackpackView extends Component {
     @property({ type: Prefab, tooltip: '装备 / 英雄格子预制体（挂 EquipmentItem）' })
     equipmentItemPrefab: Prefab = null!;
 
-    @property({ type: Prefab, tooltip: '精灵格子预制体（挂 EquipmentItem）' })
+    @property({ type: Prefab, tooltip: '精灵卡片预制体 ElveItem.prefab（挂 ElveItem）' })
     elvesItemPrefab: Prefab = null!;
 
     @property({ type: ScrollView, tooltip: '背包列表的 ScrollView' })
@@ -86,6 +89,7 @@ export class BackpackView extends Component {
     private _hasMore = false;
     private _loadingMore = false;
     private _openingDetail = false;
+    private _spacingX: number | null = null;           // 场景里配置的列间距
 
     onLoad() {
         this.scrollView?.node.on(ScrollView.EventType.SCROLL_TO_BOTTOM, this.loadMore, this);
@@ -185,6 +189,7 @@ export class BackpackView extends Component {
         this._loadingMore = false;
         this._shown.clear();
         this.clearContent();
+        this.applySpacing(tab);
         this.setEmpty(false);
 
         try {
@@ -246,10 +251,10 @@ export class BackpackView extends Component {
                     this.renderStackItem(vo);
                     break;
                 case BagAssetType.Elves:
-                    this.renderUnitItem(vo, this.elvesItemPrefab, 'elvesItemPrefab');
+                    this.renderElvesItem(vo);
                     break;
                 default:   // 装备、英雄
-                    this.renderUnitItem(vo, this.equipmentItemPrefab, 'equipmentItemPrefab');
+                    this.renderUnitItem(vo);
             }
         }
         this.contentNode?.getComponent(Layout)?.updateLayout();
@@ -273,39 +278,60 @@ export class BackpackView extends Component {
         });
     }
 
-    /** 装备、精灵、英雄：每件一格 */
-    private renderUnitItem(vo: BagAsset, prefab: Prefab, prefabName: string) {
-        if (!prefab) {
-            console.error(`[BackpackView] 未配置 ${prefabName}`);
+    /** 精灵：与精灵列表页共用卡片和展示规则 */
+    private renderElvesItem(vo: BagAsset) {
+        if (!this.elvesItemPrefab) {
+            console.error('[BackpackView] 未配置 elvesItemPrefab');
             return;
         }
-        const node = instantiate(prefab);
+        const node = instantiate(this.elvesItemPrefab);
+        const item = node.getComponent(ElveItem);
+        if (!item) {
+            console.error('[BackpackView] elvesItemPrefab 根节点缺少 ElveItem 组件');
+            node.destroy();
+            return;
+        }
         node.parent = this.contentNode!;
+        item.init(toElvesView(vo), () => this.onItemClick(vo));
+        this.loadIcon(vo).then(frame => {
+            if (frame && isValid(node) && item.petIcon) item.petIcon.spriteFrame = frame;
+        });
+    }
+
+    /** 装备、英雄：每件一格 */
+    private renderUnitItem(vo: BagAsset) {
+        if (!this.equipmentItemPrefab) {
+            console.error('[BackpackView] 未配置 equipmentItemPrefab');
+            return;
+        }
+        const node = instantiate(this.equipmentItemPrefab);
         const item = node.getComponent(EquipmentItem);
         if (!item) {
-            console.error(`[BackpackView] ${prefabName} 根节点缺少 EquipmentItem 组件`);
+            console.error('[BackpackView] equipmentItemPrefab 根节点缺少 EquipmentItem 组件');
+            node.destroy();
             return;
         }
-
-        // 精灵：出战 / 挖矿中显示使用中标记，wear 不参与判断；装备看 wear
-        const isElves = vo.assetType === BagAssetType.Elves;
-        const elvesStatus = isElves ? elvesStatusOf(vo) : null;
-        const isUse = isElves
-            ? elvesStatus?.code === ElvesStatus.Battle || elvesStatus?.code === ElvesStatus.Mining
-            : vo.wear === 0;
+        node.parent = this.contentNode!;
 
         // 背包里只是查看，不需要勾选
         item.setData({
             id: vo.assetId,
             level: tierOf(vo),   // 只决定背景图
-            stars: isElves ? elvesStarOf(vo.star) : 0,
-            isUse,
+            stars: 0,
+            isUse: vo.wear === 0,
             checkable: false,
         });
         item.setClickCallback(() => this.onItemClick(vo));
         this.loadIcon(vo).then(frame => {
             if (frame && isValid(node) && item.equipmentIcon) item.equipmentIcon.spriteFrame = frame;
         });
+    }
+
+    private applySpacing(tab: BagAssetType) {
+        const layout = this.contentNode?.getComponent(Layout);
+        if (!layout) return;
+        if (this._spacingX === null) this._spacingX = layout.spacingX;
+        layout.spacingX = tab === BagAssetType.Elves ? ELVES_SPACING_X : this._spacingX;
     }
 
     private clearContent() {
@@ -457,6 +483,9 @@ export class BackpackView extends Component {
 
     /** 带缓存；加载不到返回 null（保留预制体默认图） */
     private async loadIcon(vo: BagAsset): Promise<SpriteFrame | null> {
+        // 精灵用本地 elves-resource/{resourceId}/avatar，规则和缓存都在 ElvesView
+        if (vo.assetType === BagAssetType.Elves) return loadElvesIcon(vo);
+
         const key = `${vo.assetType}:${vo.assetId}:${vo.image ?? ''}`;
         const cached = this._iconCache.get(key);
         if (cached !== undefined) return cached;
@@ -481,12 +510,7 @@ export class BackpackView extends Component {
         else if (image.includes('/')) {
             sources.push(image.replace(/^\/+/, '').replace(/\.(png|jpe?g|webp)$/i, '').replace(/\/spriteFrame$/, ''));
         }
-        if (vo.assetType === BagAssetType.Elves) {
-            // 优先用接口返回的 resourceId，找不到资源再走旧映射
-            if (hasValue(vo.resourceId)) sources.push(`elves-resource/${vo.resourceId}/avatar`);
-            const id = this.localResourceId(vo, getConfig()?.userData?.elves, 200000, 3);
-            if (id && String(id) !== String(vo.resourceId)) sources.push(`elves-resource/${id}/avatar`);
-        } else if (vo.assetType === BagAssetType.Hero) {
+        if (vo.assetType === BagAssetType.Hero) {
             const id = this.localResourceId(vo, getConfig()?.userData?.characters, 100000, 6);
             if (id) sources.push(`hero-resource/${id}/avatar`);
         }

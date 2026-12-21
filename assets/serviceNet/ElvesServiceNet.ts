@@ -94,17 +94,21 @@ export default class ElvesServiceNet extends ServiceNetBasic {
       const rawKeys = Object.keys(e)
       const serverIdRaw = e.elvesId ?? e.elves_id
       if (serverIdRaw == null) {
-        throw new Error(`[ElvesServiceNet] 第${idx}只精灵缺少 elvesId！keys=[${rawKeys.join(',')}]`)
+        // 单只数据异常只跳过这一只，不能中断整个列表
+        LogUtils.warn(`[ElvesServiceNet] 跳过第${idx}只精灵：缺少 elvesId，keys=[${rawKeys.join(',')}]`)
+        return
       }
       const serverId = String(serverIdRaw)
       const elvesTypeRaw = e.elvesType ?? e.elves_type
       if (elvesTypeRaw == null || Number(elvesTypeRaw) <= 0) {
-        throw new Error(`[ElvesServiceNet] 精灵 ${serverId} 缺少 elvesType！keys=[${rawKeys.join(',')}] raw=${JSON.stringify(e).substring(0, 300)}`)
+        LogUtils.warn(`[ElvesServiceNet] 跳过精灵 ${serverId}：elvesType 未同步，raw=${JSON.stringify(e).substring(0, 300)}`)
+        return
       }
       const id = String(elvesTypeRaw)
       const meta = ElvesEnum[id]
       if (!meta) {
-        throw new Error(`[ElvesServiceNet] 精灵 ${serverId} elvesType=${id} 在 ElvesEnum 中不存在！有效 keys=[${Object.keys(ElvesEnum).join(',')}]`)
+        LogUtils.warn(`[ElvesServiceNet] 跳过精灵 ${serverId}：elvesType=${id} 没有本地资源，有效 keys=[${Object.keys(ElvesEnum).join(',')}]`)
+        return
       }
       const correctName = meta.name || e.name
       const ec: ElvesCreateData = {

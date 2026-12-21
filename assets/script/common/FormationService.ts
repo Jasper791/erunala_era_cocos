@@ -1,10 +1,13 @@
 ﻿import { CmdDataModel, FormationCmd } from "../../serviceNet/mgr/CmdData";
 import HandleMgr from "../../serviceNet/mgr/HandleMgr";
-import ResponseHelper from "../../serviceNet/mgr/ResponseHelper";
+import { decodeResponseProto } from "../../serviceNet/protocol/ResponseProto";
+import ServiceNetBasic from "../../serviceNet/ServiceNetBasic";
 import { getConfig, stockConfig } from "../../common/Config";
 
 const MAX_HERO = 3
 const MAX_ELVES = 6
+/** 服务端没有回包时不能一直等，否则布阵页会卡在加载中 */
+const REQUEST_TIMEOUT = 8000
 
 function validateHeroQueue(queue: any[]): string | null {
     if (!queue || queue.length === 0) return null
@@ -42,7 +45,28 @@ function validateElvesQueue(queue: any[]): string | null {
     return null
 }
 
-export default class FormationService {
+/** 解码回包。成功与否看 ResponseProto.success；data 是 JSON 字符串，可能再包一层 { success, msg, data } */
+function parseResponse(d: Uint8Array): { success: boolean; msg?: string; data?: any } {
+    try {
+        const res = decodeResponseProto(d)
+        if (!res.success) return { success: false, msg: res.msg }
+        let body: any = null
+        try {
+            body = res.data ? JSON.parse(res.data) : null
+        } catch (e) {
+            body = res.data   // 保存成功时可能只返回普通文本
+        }
+        if (body && typeof body === "object" && typeof body.success === "boolean") {
+            return { success: body.success, msg: body.msg ?? res.msg, data: body.data }
+        }
+        return { success: true, msg: res.msg, data: body }
+    } catch (e) {
+        console.warn("[FormationService] 响应解析失败", e)
+        return { success: false, msg: "响应解析失败" }
+    }
+}
+
+export default class FormationService extends ServiceNetBasic {
     private static registered: boolean = false;
     private static pendingSave: Array<(success: boolean, msg?: string) => void> = [];
     private static pendingQuery: Array<(success: boolean) => void> = [];
@@ -51,19 +75,19 @@ export default class FormationService {
         if (FormationService.registered) return;
         FormationService.registered = true;
         HandleMgr.addHandler(CmdDataModel.FormationCmd, FormationCmd.SaveFormation, (d: Uint8Array) => {
-            const v = ResponseHelper.parse(d, "Formation.saveFormation");
+            const v = parseResponse(d);
             const pending = FormationService.pendingSave.slice();
             FormationService.pendingSave.length = 0;
-            pending.forEach(r => r(!!v?.success, v?.msg));
+            pending.forEach(r => r(v.success, v.msg));
         });
         HandleMgr.addHandler(CmdDataModel.FormationCmd, FormationCmd.QueryFormation, (d: Uint8Array) => {
-            const v = ResponseHelper.parse(d, "Formation.queryFormation");
-            if (v?.success) {
+            const v = parseResponse(d);
+            if (v.success) {
                 FormationService.applyFromServer(v.data);
             }
             const pending = FormationService.pendingQuery.slice();
             FormationService.pendingQuery.length = 0;
-            pending.forEach(r => r(!!v?.success));
+            pending.forEach(r => r(v.success));
         });
     }
 
@@ -119,30 +143,36 @@ export default class FormationService {
             return false
         }
 
-        return new Promise<boolean>((resolve) => {
-            FormationService.pendingSave.push((success, msg) => {
-                if (!success) console.warn("[FormationService] saveFormation fail:", msg)
-                resolve(success)
-            });
-            const sent = window["sendWsCmd"]?.(CmdDataModel.FormationCmd, FormationCmd.SaveFormation, "saveFormation", {
-                data: JSON.stringify(payload)
-            });
-            if (!sent) {
-                FormationService.pendingSave.pop();
-                resolve(false);
-            }
-        });
+        return FormationService.request(FormationService.pendingSave, (success, msg) => {
+            if (!success) console.warn("[FormationService] saveFormation fail:", msg)
+        }, () => this.query(CmdDataModel.FormationCmd, FormationCmd.SaveFormation, "保存布阵", {
+            data: JSON.stringify(payload)
+        }));
     }
 
     public static async queryFormation(): Promise<boolean> {
         FormationService.registerHandlers();
+        return FormationService.request(FormationService.pendingQuery, null,
+            () => this.query(CmdDataModel.FormationCmd, FormationCmd.QueryFormation, "查询布阵"));
+    }
+
+    /** 发送并等待回包；发送失败或超时按失败处理 */
+    private static request(
+        pending: Array<(success: boolean, msg?: string) => void>,
+        onDone: ((success: boolean, msg?: string) => void) | null,
+        send: () => boolean,
+    ): Promise<boolean> {
         return new Promise<boolean>((resolve) => {
-            FormationService.pendingQuery.push((success) => resolve(success));
-            const sent = window["sendWsCmd"]?.(CmdDataModel.FormationCmd, FormationCmd.QueryFormation, "queryFormation");
-            if (!sent) {
-                FormationService.pendingQuery.pop();
-                resolve(false);
+            const finish = (success: boolean, msg?: string) => {
+                clearTimeout(timer)
+                const i = pending.indexOf(finish)
+                if (i >= 0) pending.splice(i, 1)
+                onDone?.(success, msg)
+                resolve(success)
             }
+            const timer = setTimeout(() => finish(false, "请求超时"), REQUEST_TIMEOUT)
+            pending.push(finish)
+            if (!send()) finish(false, "发送失败，请检查网络连接")
         });
     }
 
@@ -154,11 +184,14 @@ export default class FormationService {
             const ud = config.userData;
 
             const heroIds: string[] = (data.heroIds || []).map(String)
+            const elvesIds: string[] = (data.elvesIds || []).map(String)
+            // 服务端还没有保存过阵容：保留本地阵容，不清空
+            if (heroIds.length === 0 && elvesIds.length === 0) return;
             const heroRows: number[] = data.heroRows || []
             const heroClos: number[] = data.heroClos || []
 
             const serverIdToHero: Record<string, any> = {}
-            ud.characters.forEach((c: any) => {
+            ;[...ud.characterQueue, ...ud.characters].forEach((c: any) => {
                 if (c.serverId) serverIdToHero[String(c.serverId)] = c
             })
 
@@ -176,14 +209,14 @@ export default class FormationService {
                     })
                 }
             }
-            ud.characterQueue = heroQueue
+            // 有阵容但本地一个都对不上，说明英雄数据还没加载，不能覆盖成空阵容
+            if (heroQueue.length > 0 || heroIds.length === 0) ud.characterQueue = heroQueue
 
-            const elvesIds: string[] = (data.elvesIds || []).map(String)
             const elvesRows: number[] = data.elvesRows || []
             const elvesClos: number[] = data.elvesClos || []
 
             const serverIdToElves: Record<string, any> = {}
-            ud.elves.forEach((e: any) => {
+            ;[...ud.elvesQueue, ...ud.elves].forEach((e: any) => {
                 if (e.serverId) serverIdToElves[String(e.serverId)] = e
             })
 
@@ -201,7 +234,7 @@ export default class FormationService {
                     })
                 }
             }
-            ud.elvesQueue = elvesQueue
+            if (elvesQueue.length > 0 || elvesIds.length === 0) ud.elvesQueue = elvesQueue
 
             stockConfig();
         } catch (e) {
