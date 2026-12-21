@@ -27,3 +27,26 @@ export function abbreviateString(
 
   return `${str.slice(0, start)}${separator}${str.slice(-end || undefined)}`;
 }
+
+
+/**
+ * 文字截取
+ * @param text 原始文本
+ * @param maxLength 最大显示长度
+ * @param suffix 超出后的后缀，默认 ...
+ * @returns 截取后的文本
+ */
+export const esliceText = (
+  text: string | null | undefined,
+  maxLength: number,
+  suffix = '...'
+): string => {
+  if (!text) return '';
+
+  if (maxLength <= 0) return '';
+
+  if (text.length <= maxLength) return text;
+
+  return text.slice(0, maxLength) + suffix;
+};
+

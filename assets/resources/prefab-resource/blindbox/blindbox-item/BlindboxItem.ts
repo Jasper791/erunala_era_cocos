@@ -1,6 +1,7 @@
 import { _decorator, Color, Component, Label, Node, Sprite, SpriteFrame } from 'cc';
 import { loadFirstIcon } from '../../../../script/blindbox/BlindBoxReward';
 import { RoundRectBg } from '../../../../script/common/RoundRectBg';
+import {esliceText} from '../../../../script/common/utils/text'
 const { ccclass, property } = _decorator;
 
 /** 卡片需要的字段，商城列表（9-4）和我的盲盒（9-7）的数据都可以直接传 */
@@ -91,7 +92,7 @@ export class BlindboxItem extends Component {
     private _render() {
         const data = this._data;
         if (!data || !this._loaded) return;
-        if (this.nameLabel) this.nameLabel.string = data.boxName || `盲盒${data.boxIdText}`;
+        if (this.nameLabel) this.nameLabel.string = esliceText(data.boxName || `盲盒${data.boxIdText}`, 6);
         if (this.icon) void this._loadIcon(data.boxImage || '');
     }
 

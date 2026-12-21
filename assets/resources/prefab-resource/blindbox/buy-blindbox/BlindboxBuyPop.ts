@@ -5,12 +5,13 @@ import {
 import { BlindboxItem } from '../blindbox-item/BlindboxItem';
 import { LoadingManager } from '../../loading/LoadingManager';
 import { util } from '../../../../common/util/Util';
-import { formatBlindBoxAmount, formatUnits, loadBlindBoxPrice } from '../../../../script/blindbox/BlindBoxPrice';
+import { formatBlindBoxAmount, loadBlindBoxPrice } from '../../../../script/blindbox/BlindBoxPrice';
 import type { BlindBoxPrice } from '../../../../script/blindbox/BlindBoxPrice';
 import BlindBoxPurchase from '../../../../script/blindbox/BlindBoxPurchase';
 import { loadFirstIcon } from '../../../../script/blindbox/BlindBoxReward';
 import ContractHelper from '../../../../script/common/ContractHelper';
 import { shortAmount } from '../../../../script/common/TokenBalance';
+import { formatUnits } from '../../../../script/common/utils/number';
 import BlindBoxServiceNet from '../../../../serviceNet/BlindBoxServiceNet';
 import type { BlindBoxListItem } from '../../../../serviceNet/BlindBoxServiceNet';
 import UserTokenManager from '../../../../serviceNet/mgr/UserTokenManager';

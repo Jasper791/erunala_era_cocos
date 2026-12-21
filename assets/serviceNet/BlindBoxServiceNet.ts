@@ -1,4 +1,5 @@
 import LogUtils from "../common/util/LogUtils";
+import { parseLosslessJson } from "../common/util/LosslessJson";
 import { CmdDataModel, BlindBoxCmd } from "./mgr/CmdData";
 import HandleMgr from "./mgr/HandleMgr";
 import { decodeResponseProto } from "./protocol/ResponseProto";
@@ -194,7 +195,7 @@ export default class BlindBoxServiceNet extends ServiceNetBasic {
         return;
       }
       const body = typeof response.data === "string"
-        ? BlindBoxServiceNet.parseJsonPreservingLongs(response.data)
+        ? parseLosslessJson(response.data)
         : response.data;
       if (!body || typeof body !== "object") throw new Error(`${tag} 响应数据格式错误`);
       if (subCmd === BlindBoxCmd.QueryBoxList && !Array.isArray(body)) {
@@ -255,7 +256,7 @@ export default class BlindBoxServiceNet extends ServiceNetBasic {
         return null;
       }
       return typeof res.data === "string"
-        ? BlindBoxServiceNet.parseJsonPreservingLongs(res.data)
+        ? parseLosslessJson(res.data)
         : res.data;
     } catch (e) {
       LogUtils.error(`[BlindBox] ${tag} 解析失败:`, e);
@@ -463,43 +464,6 @@ export default class BlindBoxServiceNet extends ServiceNetBasic {
       { data: txHash },
       { transactionHash: txHash.toLowerCase() },
     );
-  }
-
-  private static parseJsonPreservingLongs(json: string): any {
-    let output = "";
-    let inString = false;
-    let escaped = false;
-
-    for (let i = 0; i < json.length;) {
-      const char = json.charAt(i);
-      if (inString) {
-        output += char;
-        if (escaped) escaped = false;
-        else if (char === "\\") escaped = true;
-        else if (char === "\"") inString = false;
-        i++;
-        continue;
-      }
-      if (char === "\"") {
-        inString = true;
-        output += char;
-        i++;
-        continue;
-      }
-      if (char === "-" || (char >= "0" && char <= "9")) {
-        const start = i;
-        while (i < json.length && /[0-9eE+.-]/.test(json.charAt(i))) i++;
-        const token = json.slice(start, i);
-        output += /^-?(0|[1-9]\d*)$/.test(token) && !Number.isSafeInteger(Number(token))
-          ? JSON.stringify(token)
-          : token;
-        continue;
-      }
-      output += char;
-      i++;
-    }
-
-    return JSON.parse(output);
   }
 
   private static compareUnsignedDecimal(left: string, right: string): number {

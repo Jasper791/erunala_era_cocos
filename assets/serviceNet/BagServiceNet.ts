@@ -40,7 +40,7 @@ export interface BagAsset {
   exp?: number | string | null;
   /** 仅英雄：0 活动中，1 非活动 */
   action?: number | null;
-  /** 精灵、装备：0 已佩戴，1 未佩戴 */
+  /** 精灵、装备：0 已佩戴（精灵表示驻守），1 未佩戴；不要用来推断出战 */
   wear?: number | null;
   /** 仅精灵：2 挖矿中，0 未挖矿，-1 状态未知 */
   miningStatus?: number | null;
@@ -53,7 +53,7 @@ export interface BagAsset {
   attrName?: string | null;
   /** 1 至 6 星，缺失时显示 1 */
   star?: number | null;
-  /** 0 空闲（隐藏标签）、1 出战、2 挖矿中、-1 未知 */
+  /** 见 ElvesStatus；大于 0 时显示标签 */
   status?: number | null;
   statusName?: string | null;
   /** 0 未知、1 男、2 女 */
@@ -81,6 +81,14 @@ export enum ElvesStatus {
   Idle = 0,
   Battle = 1,
   Mining = 2,
+  PveBattle = 3,
+  PvpBattle = 4,
+  Hatching = 5,
+  Breeding = 6,
+  Selling = 7,
+  Garrison = 8,
+  Merging = 9,
+  Trading = 10,
 }
 
 export interface BagPage {

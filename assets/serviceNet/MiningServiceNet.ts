@@ -27,7 +27,7 @@ export interface MiningContractInfo extends MiningCommon {
   canStake: boolean;
 }
 
-/** 10-4 精灵背包 */
+/** 10-4 可质押的精灵：服务端已排除挖矿、布阵、战斗、上架等占用，矿池暂停时为空 */
 export interface MiningBagElves {
   tokenId: string;
   name?: string | null;
@@ -35,9 +35,11 @@ export interface MiningBagElves {
   rarityTier?: number | null;
   /** 0 已佩戴，1 未佩戴 */
   wear?: number | null;
-  /** 0 未挖矿，2 挖矿中 */
+  /** 固定为 0，挖矿中的查 10-5 */
   miningStatus: number;
+  /** 固定为 true，签名前仍要核对链上状态 */
   canStake: boolean;
+  /** 兼容字段，固定为空字符串 */
   reason: string;
   /** 预期每小时收益 (ERA/时), 选择挖矿列表显示用 */
   expectedHourlyReward?: string | number | null;

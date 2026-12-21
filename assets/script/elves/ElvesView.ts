@@ -20,6 +20,14 @@ const ELVES_STATUS_NAME: Record<number, string> = {
     [ElvesStatus.Idle]: '空闲',
     [ElvesStatus.Battle]: '出战',
     [ElvesStatus.Mining]: '挖矿中',
+    [ElvesStatus.PveBattle]: 'PVE 战斗中',
+    [ElvesStatus.PvpBattle]: 'PVP 战斗中',
+    [ElvesStatus.Hatching]: '孵化中',
+    [ElvesStatus.Breeding]: '繁殖中',
+    [ElvesStatus.Selling]: '出售中',
+    [ElvesStatus.Garrison]: '驻守中',
+    [ElvesStatus.Merging]: '合成中',
+    [ElvesStatus.Trading]: '交易处理中',
 };
 
 const LEVELS = [ElveLevel.B, ElveLevel.A, ElveLevel.S, ElveLevel.S_PLUS, ElveLevel.SS];
@@ -46,7 +54,7 @@ export function elvesLevelOf(rarityTier: number | null | undefined): ElveLevel |
 
 /**
  * 精灵状态：优先用 status；老数据没有 status 时按 miningStatus 兜底。wear 不参与判断。
- * 返回 null 表示空闲（卡片上隐藏标签）
+ * 返回 null 表示空闲
  */
 export function elvesStatusOf(vo: BagAsset): { code: ElvesStatus; name: string } | null {
     let code: number | null | undefined = vo.status;
@@ -73,6 +81,7 @@ function legacyResourceId(assetId: string): string {
 
 /** 15-1 / 15-2 的精灵 → 卡片数据 */
 export function toElvesView(vo: BagAsset): ElveData {
+    const status = elvesStatusOf(vo);
     return {
         id: vo.assetId,
         name: vo.name || `精灵 #${vo.assetId}`,
@@ -80,7 +89,7 @@ export function toElvesView(vo: BagAsset): ElveData {
         attr: elvesAttrOf(vo.attr),
         num: vo.lv ?? 1,
         star: elvesStarOf(vo.star),
-        statusText: elvesStatusOf(vo)?.name ?? '',
+        statusText: status && status.code > 0 ? status.name : '',   // 空闲和未知都不显示标签
         sex: vo.sex ?? 0,
         isShiny: vo.isShiny === 1,
         isFirstEdition: vo.isFirstEdition === 1,

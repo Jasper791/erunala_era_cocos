@@ -100,13 +100,13 @@ export class MarketUiComponent extends Component {
             for (const g of MarketServiceNet.goodsList) {
                 out.push({
                     source: 'goods',
-                    id: g.goods_id ?? g.goodsId ?? g.id,
-                    tokenSymbol: g.token_symbol ?? g.tokenSymbol,
+                    id: g.goodsId ?? g.id,
+                    tokenSymbol: g.tokenSymbol,
                     tokenTypeName: g.tokenTypeName,
-                    tokenId: g.token_id ?? g.tokenId,
-                    tokenType: g.token_type_id ?? g.tokenTypeId,
+                    tokenId: g.tokenId,
+                    tokenType: g.tokenTypeId,
                     tradeSymbol: g.tradeSymbol,
-                    tradeTypeId: g.trade_type_id ?? g.tradeTypeId,
+                    tradeTypeId: g.tradeTypeId,
                     amount: g.amount,
                 });
             }
@@ -114,11 +114,11 @@ export class MarketUiComponent extends Component {
             for (const s of MarketServiceNet.shopList) {
                 out.push({
                     source: 'shop',
-                    id: s.item_id ?? s.itemId ?? s.id,
+                    id: s.itemId ?? s.id,
                     itemName: s.name,
-                    priceErg: s.price_erg ?? s.priceErg,
-                    priceEra: s.price_era ?? s.priceEra,
-                    itemType: s.item_type ?? s.itemType,
+                    priceErg: s.priceErg,
+                    priceEra: s.priceEra,
+                    itemType: s.itemType,
                 });
             }
         }

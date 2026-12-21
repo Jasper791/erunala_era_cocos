@@ -74,6 +74,11 @@ export enum MarketCmd {
   QueryGoodsOne = 1,
   QueryShopGoodsAll = 2,
   QueryShopGoodsOne = 3,
+  /** 购买玩家挂单预检 */
+  PrepareBuyGoods = 7,
+  /** 购买官方商品预检 */
+  PrepareShopPurchase = 9,
+  QueryMarketResult = 11,
 }
 
 export enum TradeTypeCmd {

@@ -2,8 +2,6 @@ import BlindBoxServiceNet from "../../serviceNet/BlindBoxServiceNet";
 import type { BlindBoxPurchasePreview } from "../../serviceNet/BlindBoxServiceNet";
 import { formatUnits, isUint, multiplyUint } from "../common/utils/number";
 
-export { formatUnits };   // Market.ts 从这里引用
-
 /** 9-11 返回但 BlindBoxPurchasePreview 里还没声明的字段 */
 export type BlindBoxPreview = BlindBoxPurchasePreview & {
   /** 每盒最小单位价格 */
@@ -29,7 +27,7 @@ interface PriceSource {
 }
 
 const cache = new Map<string, BlindBoxPrice>();
-/** 9-11 同一时间只能有一个请求，商城查价和购买共用这个队列 */
+/** 9-11 同一时间只能有一个请求，查价和购买共用这个队列 */
 let queue: Promise<unknown> = Promise.resolve();
 
 function cacheKey(box: PriceSource): string {

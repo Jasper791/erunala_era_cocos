@@ -30,6 +30,7 @@ const ERC20_ABI = [
   abiMethod("balanceOf", ["address"], ["uint256"]),
   abiMethod("allowance", ["address", "address"], ["uint256"]),
   abiMethod("approve", ["address", "uint256"]),
+  abiMethod("decimals", [], ["uint8"]),
 ];
 
 const ERC721_ABI = [
@@ -44,7 +45,8 @@ const REJECTED_CODE = 4001;
 export interface SendOptions {
   contract: any;
   method: string;
-  args?: string[];
+  /** bool 参数必须传 boolean，字符串 "false" 会被当成 true */
+  args?: Array<string | boolean>;
   from: string;
   /** 附带的主币（最小单位），默认 0 */
   value?: string;
@@ -157,6 +159,22 @@ export default class ContractHelper {
       ? await this.contract(ERC20_ABI, token, "支付代币").methods.balanceOf(owner).call()
       : await this.web3.eth.getBalance(owner));
     if (!isUint(value)) throw new Error("无法读取余额");
+    return value;
+  }
+
+  private static decimals = new Map<string, number>();
+
+  /** 查询代币精度；不传 token 时是主币，固定 18 位 */
+  static async decimalsOf(token?: string): Promise<number> {
+    if (!token) return 18;
+    const key = token.toLowerCase();
+    let value = this.decimals.get(key);
+    if (value === undefined) {
+      if (!this.web3) throw new Error("钱包尚未初始化");
+      value = Number(await this.contract(ERC20_ABI, token, "支付代币").methods.decimals().call());
+      if (!Number.isInteger(value) || value < 0 || value > 255) throw new Error("无法读取代币精度");
+      this.decimals.set(key, value);
+    }
     return value;
   }
 

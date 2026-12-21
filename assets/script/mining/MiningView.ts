@@ -22,6 +22,7 @@ import { getConfig } from '../../common/Config';
 import { util } from '../../common/util/Util';
 import { ImageLoader } from '../../common/util/resource/ImageLoader';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
+import { EmptyTip } from '../../resources/prefab-resource/empty-tip/EmptyTip';
 import { GainPop, GainType } from '../../resources/prefab-resource/gain-pop/GainPop';
 
 
@@ -84,7 +85,7 @@ export class MiningView extends Component {
 
     private _tab: Tab = 'mining';
     private _miningPets: MiningPet[] = [];          // 10-5 挖矿中
-    private _bagPets: SelectMinePet[] = [];             // 10-4 背包 (含挖矿中的, 不可选)
+    private _bagPets: SelectMinePet[] = [];             // 10-4 可质押的精灵
     private _pending: MiningPendingReward | null = null;   // 最近一次成功的待领取
     private _pendingLoading = false;
     private _selectedIds = new Set<string>();
@@ -173,12 +174,7 @@ export class MiningView extends Component {
         if (!this.alive) return;
 
         if (bag) this._bagPets = bag.map(e => this.fromBag(e));
-        console.log('minglist',positions )
-        if (positions) {
-            // 10-5 的名称 / 图片 / 稀有度可能尚未同步, 用 10-4 里同一只精灵的数据补上
-            const bagById = new Map((bag ?? []).map(e => [e.tokenId, e] as [string, MiningBagElves]));
-            this._miningPets = positions.map(e => this.fromPosition(e, bagById.get(e.tokenId)));
-        }
+        if (positions) this._miningPets = positions.map(e => this.fromPosition(e));
         if (summary) {
             this.applyPending(summary);
             this.renderSummary(summary);
@@ -187,7 +183,6 @@ export class MiningView extends Component {
     }
 
     private fromBag(e: MiningBagElves): SelectMinePet {
-        const isMining = e.miningStatus === 2;
         return {
             id: e.tokenId,
             name: e.name || `精灵 #${e.tokenId}`,
@@ -195,11 +190,11 @@ export class MiningView extends Component {
             type: 'pet',
             imageUrl: e.image || undefined,
             resourceId: this.elvesResourceId(e.tokenId),
-            isMining,
+            isMining: false,
             startTime: 0,
             canStake: e.canStake,
             reason: e.reason,
-            isUse: isMining,   // wear 不参与判断，能否质押看 canStake
+            isUse: false,
             profit: this.hourlyReward(e.expectedHourlyReward),
         };
     }
@@ -210,13 +205,13 @@ export class MiningView extends Component {
         return String(v);   // 接口值直接显示, 不做换算 / 截断
     }
 
-    private fromPosition(e: MiningPosition, bag?: MiningBagElves): MiningPet {
+    private fromPosition(e: MiningPosition): MiningPet {
         return {
             id: e.tokenId,
-            name: e.name || bag?.name || `精灵 #${e.tokenId}`,
-            level: e.rarityTier ?? bag?.rarityTier ?? undefined,
+            name: e.name || `精灵 #${e.tokenId}`,
+            level: e.rarityTier ?? undefined,
             type: 'pet',
-            imageUrl: e.image || bag?.image || undefined,
+            imageUrl: e.image || undefined,
             resourceId: this.elvesResourceId(e.tokenId),
             isMining: true,
             startTime: Number(e.startTime) * 1000,   // 接口是 Unix 秒
@@ -301,7 +296,9 @@ export class MiningView extends Component {
         }
         this.updateStartBtn();
 
-        this.emptyNode.active = this._tab === 'mining' && list.length === 0;
+        this.emptyNode.active = list.length === 0;
+        // 10-4 只返回可质押的精灵, 没有可选的也要提示, 否则页面是空白的
+        this.emptyNode.getComponent(EmptyTip)?.setMessage(this._tab === 'mining' ? '暂无挖矿' : '暂无可挖矿的精灵');
 
         const prefab = this._tab === 'mining' ? this.miningItemPrefab : this.selectItemPrefab;
 
@@ -325,7 +322,6 @@ export class MiningView extends Component {
                 }
                 item.setData(pet as SelectMinePet, this._selectedIds.has(pet.id), {
                     onCheckedChange: (it, checked) => this.onCheckedChange(it, checked),
-                    // 不可质押: 点击时提示原因 (挖矿中 / 矿池不可用 / 精灵非空闲)
                     onDisabledClick: () => this.toast(pet.reason || '暂不可质押'),
                 });
                 this._items.push(item);

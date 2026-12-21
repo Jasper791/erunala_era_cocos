@@ -1,23 +1,29 @@
-import { _decorator, Component, Node, Label, Sprite, SpriteFrame, Button, BlockInputEvents, resources, assetManager, ImageAsset, Texture2D, RichText } from 'cc';
-import type { MarketData } from '../market-item/MarketData';
-import { NumberInput } from '../../number-input/NumberInput'; // 按 NumberInput.ts 的实际位置修改
-import BlindBoxPurchase from '../../../../script/blindbox/BlindBoxPurchase';
-import type { BlindBoxPurchaseItem } from '../../../../script/blindbox/BlindBoxPurchase';
-import { formatBlindBoxAmount, loadBlindBoxPrice } from '../../../../script/blindbox/BlindBoxPrice';
-import type { BlindBoxPrice } from '../../../../script/blindbox/BlindBoxPrice';
-import { util } from '../../../../common/util/Util';
+import {
+    _decorator, Component, Node, Label, Sprite, SpriteFrame, Button, BlockInputEvents, Layout, instantiate,
+    resources, assetManager, ImageAsset, Texture2D, RichText, Widget,
+} from 'cc';
 const { ccclass, property } = _decorator;
 
-/** 弹窗用到的展示字段。字段名如与 MarketData 不一致，请改这里和 show() */
-type BuyGoods = MarketData & {
-    name?: string;
-    owned?: number | string;
+/** 一种支付方式 */
+export interface BuyOption {
+    /** 币种符号 */
+    symbol: string;
+    /** 已按精度换算的价格 */
+    price: string;
+}
+
+export interface BuyGoods {
+    name: string;
+    desc?: string;
     icon?: SpriteFrame | string | null; // SpriteFrame、远程图片 URL 或 resources 下的图片路径
-};
+    /** 可选的支付方式，每种显示一个购买按钮 */
+    options: BuyOption[];
+}
 
-/** 购买回调，返回 true 表示购买成功 */
-export type BuyConfirm = (count: number) => Promise<boolean>;
+/** 购买回调，参数为所选支付方式的下标；返回 true 表示购买成功或交易已提交，弹窗关闭 */
+export type BuyConfirm = (optionIndex: number) => Promise<boolean>;
 
+/** 商店购买弹窗：接口每次只能买一件，没有数量选择 */
 @ccclass('BuyPop')
 export class BuyPop extends Component {
     @property({ type: Node, tooltip: 'mask 节点，点击关闭' })
@@ -32,29 +38,17 @@ export class BuyPop extends Component {
     @property({ type: Label, tooltip: 'marketName/Name' })
     nameLabel: Label = null!;
 
-    @property({ type: Label, tooltip: 'marketName/Num，普通商品显示「拥有」，盲盒显示「单价」' })
+    @property({ type: Label, tooltip: 'marketName/Num，显示价格' })
     ownedLabel: Label = null!;
 
     @property({ type: RichText, tooltip: 'Desc（RichText 组件）' })
     descLabel: RichText = null!;
 
-    @property({ type: Label, tooltip: '【需新增节点】总价，放在 buy-button 上方，仅盲盒显示' })
+    @property({ type: Label, tooltip: 'cast，显示可用余额' })
     totalLabel: Label | null = null;
 
-    @property({ type: NumberInput, tooltip: 'InputWrap' })
-    numberInput: NumberInput = null!;
-
-    @property({ type: Node, tooltip: 'minButton' })
-    minButton: Node = null!;
-
-    @property({ type: Node, tooltip: 'maxButton' })
-    maxButton: Node = null!;
-
-    @property({ type: Node, tooltip: 'buy-button' })
+    @property({ type: Node, tooltip: 'buy-button；有两种支付方式时会自动复制一个' })
     buyButton: Node = null!;
-
-    @property({ tooltip: '不限购商品单次最多购买数量' })
-    unlimitedMax = 99;
 
     @property({ tooltip: '描述最多显示字数，超出显示省略号' })
     descMaxLength = 60;
@@ -62,84 +56,138 @@ export class BuyPop extends Component {
     private _onConfirm: BuyConfirm | null = null;
     private _buying = false;
     private _iconToken = 0; // 防止异步加载的旧图标覆盖新图标
-    private _blindBox: BlindBoxPurchaseItem | null = null; // 当前展示的盲盒，普通商品为 null
-    private _price: BlindBoxPrice | null = null;           // 当前盲盒单价，加载完成前不能购买
+    private _defaultIcon: SpriteFrame | null = null;
+    private _buttons: Node[] = [];
+
+    get isShowing(): boolean {
+        return this.node.active && !!this._onConfirm;
+    }
 
     onLoad() {
+        this._defaultIcon = this.avatar?.spriteFrame ?? null;
         this.mask?.on(Node.EventType.TOUCH_END, this.close, this);
-        this.minButton?.on(Node.EventType.TOUCH_END, this.onMin, this);
-        this.maxButton?.on(Node.EventType.TOUCH_END, this.onMax, this);
-        this.buyButton?.on(Node.EventType.TOUCH_END, this.onBuy, this);
-        this.numberInput?.node.on('value-changed', this.refreshTotal, this);
-
         // 避免点击卡片空白处时穿透到 mask 导致弹窗关闭
         if (this.content && !this.content.getComponent(BlockInputEvents)) {
             this.content.addComponent(BlockInputEvents);
         }
+        // 商店没有数量参数，隐藏预制体里的数量行
+        const input = this.content?.getChildByName('input');
+        if (input) input.active = false;
+        if (this.buyButton) this.addButton(this.buyButton);
     }
 
     /** 打开弹窗 */
-    show(goods: MarketData, onConfirm: BuyConfirm) {
-        const data = goods as BuyGoods;
-        this._onConfirm = onConfirm;
-        this._blindBox = null;
-        this._price = null;
+    show(goods: BuyGoods, onConfirm: BuyConfirm) {
         this.node.active = true;
-        this.setBuying(false);
+        this._onConfirm = onConfirm;
 
-        if (this.nameLabel) this.nameLabel.string = data.name ?? '';
-        if (this.ownedLabel) this.ownedLabel.string = `拥有：${data.owned ?? 0}`;
-        if (this.descLabel) {
-            const desc = String(data.desc ?? '');
-            this.descLabel.string =  this.truncateRichText(String(desc ?? ''), this.descMaxLength);
+        if (this.nameLabel) this.nameLabel.string = goods.name;
+        if (this.ownedLabel) {
+            this.ownedLabel.string = `价格：${goods.options.map(o => `${o.price} ${o.symbol}`).join(' 或 ')}`;
         }
-        this.setIcon(data.icon);
+        if (this.descLabel) this.descLabel.string = this.truncateRichText(goods.desc ?? '', this.descMaxLength);
+        this.setBalance('—');
+        this.setIcon(goods.icon);
 
-        const max = data.limit !== undefined
-            ? Math.max(1, data.limit - (data.bought ?? 0))
-            : this.unlimitedMax;
-        this.numberInput?.setRange(1, max);
-        this.numberInput?.setValue(1);
-        this.refreshTotal();
+        goods.options.forEach((option, i) => {
+            const button = this._buttons[i] ?? this.cloneButton();
+            button.active = true;
+            const label = button.getComponentInChildren(Label);
+            if (!label) return;
+            label.overflow = Label.Overflow.NONE;
+            label.string = goods.options.length > 1 ? `${option.symbol} 购买` : '购买';
+        });
+        this._buttons.slice(goods.options.length).forEach(button => { button.active = false; });
+        this.setBuying(false);
+        this.content?.getComponent(Layout)?.updateLayout();
     }
 
-    /** 绑定盲盒商城行并使用服务端预览、钱包合约购买流程 */
-    showBlindBox(goods: BlindBoxPurchaseItem, onPurchased?: () => void) {
+    /** 可用余额，查到后再填 */
+    setBalance(text: string) {
+        if (this.totalLabel) this.totalLabel.string = `可用余额：${text}`;
+    }
+
+    /** 关闭弹窗（购买请求进行中不允许关闭） */
+    close() {
         if (this._buying) return;
-        const remaining = goods.remainingStock === undefined ? undefined : Number(goods.remainingStock);
-        if (remaining === 0) {
-            if (this.node.parent) this.showMessage('该盲盒已售罄');
+        this._onConfirm = null;
+        this.node.active = false;
+    }
+
+    private addButton(button: Node) {
+        const index = this._buttons.push(button) - 1;
+        // 位置由 content 的 Layout 排，关掉 Widget 避免两个按钮叠在一起
+        const widget = button.getComponent(Widget);
+        if (widget) widget.enabled = false;
+        button.on(Node.EventType.TOUCH_END, () => this.onBuy(index), this);
+    }
+
+    private cloneButton(): Node {
+        const button = instantiate(this.buyButton);
+        this.addButton(button);
+        this.buyButton.parent!.addChild(button);
+        return button;
+    }
+
+    private async onBuy(index: number) {
+        if (this._buying || !this._onConfirm) return;
+        this.setBuying(true);
+        let ok = false;
+        try {
+            ok = await this._onConfirm(index);
+        } catch (err) {
+            console.error('[BuyPop] 购买失败', err);
+        }
+        if (!this.isValid) return;
+        this.setBuying(false);
+        if (ok) this.close(); // 失败时保留弹窗，方便重试
+    }
+
+    private setBuying(buying: boolean) {
+        this._buying = buying;
+        this._buttons.forEach(node => {
+            const button = node.getComponent(Button);
+            if (button) button.interactable = !buying;
+        });
+    }
+
+    private setIcon(icon?: SpriteFrame | string | null) {
+        const token = ++this._iconToken;
+        if (!this.avatar) return;
+        this.avatar.spriteFrame = icon instanceof SpriteFrame ? icon : this._defaultIcon;
+        if (typeof icon !== 'string' || !icon) return;
+
+        if (/^https?:\/\//i.test(icon)) {
+            assetManager.loadRemote<ImageAsset>(icon, (err, image) => {
+                if (err) {
+                    console.warn(`[BuyPop] 图标加载失败: ${icon}`, err);
+                    return;
+                }
+                if (token !== this._iconToken || !this.avatar?.isValid) return;
+                const texture = new Texture2D();
+                texture.image = image;
+                const frame = new SpriteFrame();
+                frame.texture = texture;
+                this.avatar.spriteFrame = frame;
+            });
             return;
         }
 
-        const mapped: BuyGoods = {
-            id: goods.id,
-            name: goods.boxName || `盲盒${goods.boxIdText}`,
-            desc: goods.description || '',
-            icon: goods.boxImage || null,
-            owned: goods.myCount ?? 0,
-            limit: remaining !== undefined && Number.isSafeInteger(remaining) && remaining > 0
-                ? Math.min(remaining, this.unlimitedMax)
-                : undefined,
-            bought: 0,
-        };
-        this.show(mapped, async (count) => {
-            const purchased = await BlindBoxPurchase.purchase(
-                goods, count, this.node.parent || this.node, this._price ?? undefined);
-            if (purchased) onPurchased?.();   // 弹窗由 onBuy 关闭
-            return purchased;
+        resources.load(`${icon}/spriteFrame`, SpriteFrame, (err, frame) => {
+            if (err) {
+                console.warn(`[BuyPop] 图标加载失败: ${icon}`, err);
+                return;
+            }
+            if (token === this._iconToken && this.avatar?.isValid) {
+                this.avatar.spriteFrame = frame;
+            }
         });
-        this._blindBox = goods;
-        if (this.ownedLabel) this.ownedLabel.string = '单价：加载中';
-        this.refreshTotal();
-        this.refreshBuyButton();
-        void this.loadPrice(goods, mapped.limit ?? this.unlimitedMax);
     }
 
     /**
- * 按「可见字符数」截断富文本：不计标签，超出时加省略号，并自动补全未闭合的标签。
- * 例：<color=#f00>abcdef</color> 截到 3 个字 → <color=#f00>abc…</color>
- */
+     * 按「可见字符数」截断富文本：不计标签，超出时加省略号，并自动补全未闭合的标签。
+     * 例：<color=#f00>abcdef</color> 截到 3 个字 → <color=#f00>abc…</color>
+     */
     private truncateRichText(text: string, maxLen: number): string {
         if (maxLen <= 0) return text;
 
@@ -187,133 +235,5 @@ export class BuyPop extends Component {
         // 补全未闭合的标签
         while (stack.length) out += `</${stack.pop()}>`;
         return out;
-    }
-
-    /** 加载单价；加载完成前购买按钮不可点 */
-    private async loadPrice(goods: BlindBoxPurchaseItem, max: number) {
-        let price: BlindBoxPrice | null = null;
-        let error = '';
-        try {
-            price = await loadBlindBoxPrice(goods);
-        } catch (err) {
-            console.warn('[BuyPop] 盲盒价格加载失败', err);
-            error = err instanceof Error ? err.message : String(err);
-        }
-        // 等待期间弹窗可能已关闭或换成别的商品
-        if (!this.isValid || this._blindBox !== goods) return;
-        if (!price) {
-            if (this.ownedLabel) this.ownedLabel.string = '单价：—';
-            this.showMessage(`价格加载失败：${error}`);
-            return;
-        }
-        this._price = price;
-        if (this.ownedLabel) this.ownedLabel.string = `单价：${formatBlindBoxAmount(price, 1)}`;
-        if (price.maxCount !== undefined && price.maxCount < max) {
-            this.numberInput?.setRange(1, price.maxCount);
-            if (this.numberInput && this.numberInput.value > price.maxCount) {
-                this.numberInput.setValue(price.maxCount);
-            }
-        }
-        this.refreshTotal();
-        this.refreshBuyButton();
-    }
-
-    /** 总价 = 单价 × 数量，随数量实时变化 */
-    private refreshTotal() {
-        if (!this.totalLabel) return;
-        this.totalLabel.node.active = !!this._blindBox;
-        if (!this._blindBox) return;
-        const count = this.numberInput ? this.numberInput.value : 1;
-        this.totalLabel.string = this._price && Number.isSafeInteger(count) && count > 0
-            ? `总价：${formatBlindBoxAmount(this._price, count)}`
-            : '总价：—';
-    }
-
-    /** 关闭弹窗（购买请求进行中不允许关闭） */
-    close() {
-        if (this._buying) return;
-        this._onConfirm = null;
-        this._blindBox = null;
-        this._price = null;
-        this.node.active = false;
-    }
-
-    private setIcon(icon?: SpriteFrame | string | null) {
-        const token = ++this._iconToken;
-        if (!this.avatar) return;
-        this.avatar.spriteFrame = icon instanceof SpriteFrame ? icon : null;
-        if (typeof icon !== 'string' || !icon) return;
-
-        if (/^https?:\/\//i.test(icon)) {
-            assetManager.loadRemote<ImageAsset>(icon, (err, image) => {
-                if (err) {
-                    console.warn(`[BuyPop] 图标加载失败: ${icon}`, err);
-                    return;
-                }
-                if (token !== this._iconToken || !this.avatar?.isValid) return;
-                const texture = new Texture2D();
-                texture.image = image;
-                const frame = new SpriteFrame();
-                frame.texture = texture;
-                this.avatar.spriteFrame = frame;
-            });
-            return;
-        }
-
-        resources.load(`${icon}/spriteFrame`, SpriteFrame, (err, frame) => {
-            if (err) {
-                console.warn(`[BuyPop] 图标加载失败: ${icon}`, err);
-                return;
-            }
-            if (token === this._iconToken && this.avatar?.isValid) {
-                this.avatar.spriteFrame = frame;
-            }
-        });
-    }
-
-    private onMin() {
-        if (!this._buying) this.numberInput?.setMin();
-    }
-
-    private onMax() {
-        if (!this._buying) this.numberInput?.setMax();
-    }
-
-    private async onBuy() {
-        if (this._buying || !this._onConfirm) return;
-        if (this._blindBox && !this._price) return; // 价格还没显示出来，不能购买
-        const count = this.numberInput ? this.numberInput.commitInput() : 1;
-
-        this.setBuying(true);
-        let ok = false;
-        try {
-            ok = await this._onConfirm(count);
-        } catch (err) {
-            console.warn('[BuyPop] 购买失败', err);
-            if (this.node.parent) {
-                const message = err instanceof Error ? err.message : String(err);
-                this.showMessage(`购买失败：${message}`);
-            }
-        }
-        if (!this.isValid) return;
-
-        this.setBuying(false);
-        if (ok) this.close(); // 失败时保留弹窗，方便重试
-    }
-
-    private setBuying(buying: boolean) {
-        this._buying = buying;
-        this.refreshBuyButton();
-    }
-
-    private refreshBuyButton() {
-        const btn = this.buyButton?.getComponent(Button);
-        if (btn) btn.interactable = !this._buying && (!this._blindBox || !!this._price);
-    }
-
-    private showMessage(message: string) {
-        if (this.node.parent) {
-            util.message.showUpMessage(this.node.parent, message);
-        }
     }
 }
