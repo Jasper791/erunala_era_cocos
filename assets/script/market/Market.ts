@@ -1,54 +1,30 @@
-import { _decorator, Component, Node, Prefab, ScrollView, Layout, instantiate, Button, SpriteFrame } from 'cc';
-import { BuyPop } from '../../resources/prefab-resource/market/buy/BuyPop';
+import { _decorator, Component, Node, Prefab, ScrollView, Layout, instantiate, Button } from 'cc';
+import { EmptyTip } from '../../resources/prefab-resource/empty-tip/EmptyTip';
 import { FilterTabs } from '../../resources/prefab-resource/filter-tabs/FilterTabs';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
+import { BuyPop } from '../../resources/prefab-resource/market/buy/BuyPop';
 import { MarketItem } from '../../resources/prefab-resource/market/market-item/MarketItem';
 import type { MarketData } from '../../resources/prefab-resource/market/market-item/MarketData';
-import { TOKEN_ADDRESS } from '../../common/config/contractConfig';
-import type { TokenSymbol } from '../../common/config/contractConfig';
 import { util } from '../../common/util/Util';
-import MarketServiceNet from '../../serviceNet/MarketServiceNet';
-import type { MarketGoods, MarketShopItem } from '../../serviceNet/MarketServiceNet';
-import SystemServiceNet from '../../serviceNet/SystemServiceNet';
-import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
-import ContractHelper, { sameAddress } from '../common/ContractHelper';
 import { SceneNavigatorManager } from '../common/sceneNavigator/SceneNavigatorManager';
-import TokenBalance, { shortAmount } from '../common/TokenBalance';
-import { formatUnits } from '../common/utils/number';
-import MarketPurchase from './MarketPurchase';
-import type { MarketOrder } from './MarketPurchase';
+import TokenBalance from '../common/TokenBalance';
+import { Erc1155Market } from './Erc1155Market';
+import { Erc721Market } from './Erc721Market';
+import MarketPrice from './MarketPrice';
+import MarketTx from './MarketTx';
+import type { MarketTask } from './MarketTx';
+import type { MarketEntry, MarketSource } from './MarketTypes';
+import { ShopMarket } from './ShopMarket';
 const { ccclass, property } = _decorator;
-
-/** 官方商店 / 玩家市场 */
-type TabKey = 'shop' | 'nft';
-
-/** 一种支付方式，和要提交的订单一一对应 */
-interface PayOption {
-    symbol: string;
-    order: MarketOrder;
-}
-
-/** 列表里的一个商品 */
-interface Entry {
-    /** 查详情用的编号：官方商品是 itemId，玩家挂单是列表的 id */
-    queryId: string;
-    name: string;
-    desc: string;
-    options: PayOption[];
-    /** 自己的挂单不能购买 */
-    mine: boolean;
-}
-
-/** 精度未知时的占位 */
-const PRICE_PLACEHOLDER = '—';
-const NATIVE_SYMBOL = 'AIA';
-const NFT_TYPE_NAME: Record<string, string> = { HERO: '英雄', ELVES: '精灵', ARMS: '装备' };
 
 function errorText(err: unknown): string {
     return err instanceof Error ? err.message : String(err);
 }
 
-/** 商店页面：官方商店 6-2，玩家市场 6-0。盲盒在盲盒页面购买 */
+/**
+ * 商店页面，只负责页签、列表和弹窗。
+ * 各市场的数据和交易在 ShopMarket / Erc721Market / Erc1155Market，钱包流程在 MarketTx。
+ */
 @ccclass('Market')
 export class Market extends Component {
     @property({ type: Button, tooltip: '返回按钮' })
@@ -63,155 +39,118 @@ export class Market extends Component {
     @property({ type: BuyPop, tooltip: '购买弹窗（BuyPop 节点）' })
     buyPop: BuyPop = null!;
 
-    @property({ type: Node, tooltip: '空状态提示' })
-    emptyTip: Node = null!;
+    @property({ type: Node, tooltip: '空状态提示，可留空自动查找' })
+    emptyTip: Node | null = null;
 
-    @property({ type: FilterTabs, tooltip: '可选：官方商店 / 玩家市场页签（filter-tabs 预制体）。没有时只显示官方商店' })
+    @property({ type: FilterTabs, tooltip: '市场页签（filter-tabs 预制体），可留空自动查找' })
     tabs: FilterTabs | null = null;
 
-    private _tab: TabKey = 'shop';
-    private _entries: Entry[] = [];
+    /** 顺序即页签顺序，默认选中第一个 */
+    private _sources: MarketSource[] = [new ShopMarket(), new Erc721Market(), new Erc1155Market()];
+    private _source: MarketSource = this._sources[0];
+    private _entries: MarketEntry[] = [];
     private _items: MarketItem[] = [];
+    private _page = 0;
+    private _hasMore = false;
+    private _loadingMore = false;
     /** 切换页签或重新加载时加一，用于丢弃过期的请求结果 */
     private _version = 0;
-    private _opening = false;
-    /** 代币精度，key 为代币地址，原生币为空字符串 */
-    private _decimals = new Map<string, number>();
-    private _coinIcons = new Map<string, SpriteFrame>();
+    /** 打开的弹窗序号，用于丢弃过期的余额 */
+    private _popVersion = 0;
+    private _busy = false;
 
     onLoad() {
         if (this.buyPop) this.buyPop.node.active = false;
         this.backBtn?.node.on(Button.EventType.CLICK, () => { SceneNavigatorManager.back(); });
+        this.scrollView?.node.on(ScrollView.EventType.SCROLL_TO_BOTTOM, this.loadMore, this);
     }
 
     start() {
-        this.tabs = this.tabs || this.getComponentInChildren(FilterTabs);
-        this.tabs?.setTabs([
-            { title: '官方商店', onClick: () => this.switchTab('shop') },
-            { title: '玩家市场', onClick: () => this.switchTab('nft') },
-        ], 0);
-        void this.loadData();
+        const page = this.node.parent ?? this.node;
+        this.emptyTip = this.emptyTip || (page.getComponentInChildren(EmptyTip)?.node ?? null);
+        if (this.emptyTip) this.emptyTip.active = false;
+        this.tabs = this.tabs || page.getComponentInChildren(FilterTabs);
+        this.tabs?.setTabs(this._sources.map(source => ({
+            title: source.title,
+            onClick: () => this.switchSource(source),
+        })), 0);
+        void this.reload();
     }
 
-    switchTab(tab: TabKey) {
-        if (this._tab === tab) return;
-        this._tab = tab;
+    private switchSource(source: MarketSource) {
+        if (this._source === source) return;
+        this._source = source;
         this._entries = [];
         this.refreshList();
-        void this.loadData();
+        void this.reload();
+    }
+
+    private get root(): Node {
+        return this.node.parent ?? this.node;
     }
 
     private toast(message: string) {
-        util.message.showUpMessage(this.node.parent ?? this.node, message);
+        util.message.showUpMessage(this.root, message);
     }
 
     // ================= 数据 =================
 
-    private async loadData() {
+    /** 重新加载当前页签的第一页 */
+    private async reload() {
         const version = ++this._version;
+        this._hasMore = false;
+        this._loadingMore = false;
         try {
-            const entries = await LoadingManager.run(() => this.queryEntries(this._tab), '加载中');
+            const page = await LoadingManager.run(() => this._source.load(1), '加载中');
             if (!this.isValid || version !== this._version) return;
-            this._entries = entries;
+            this._page = 1;
+            this._hasMore = page.hasMore;
+            this._entries = page.entries;
             this.refreshList();
             this.scrollView?.stopAutoScroll();
             this.scrollView?.scrollToTop(0);
-            if (this.emptyTip) this.emptyTip.active = entries.length === 0;
-            else if (entries.length === 0) this.toast('暂无在售商品');
-            void this.loadPrices(version);
+            if (this.emptyTip) this.emptyTip.active = page.entries.length === 0;
+            void this.loadPrices(page.entries, version);
         } catch (err) {
             console.error('[Market] 加载商品失败', err);
             if (this.isValid && version === this._version) this.toast(`商品加载失败：${errorText(err)}`);
         }
     }
 
-    private async queryEntries(tab: TabKey): Promise<Entry[]> {
-        if (tab === 'shop') return (await MarketServiceNet.queryShopGoodsAll()).map(item => this.fromShop(item));
-        return (await MarketServiceNet.queryGoodsAll()).map(goods => this.fromGoods(goods));
+    /** 滚动到底部时加载下一页 */
+    private async loadMore() {
+        if (!this._hasMore || this._loadingMore) return;
+        const version = this._version;
+        this._loadingMore = true;
+        try {
+            const page = await this._source.load(this._page + 1);
+            if (!this.isValid || version !== this._version) return;
+            this._page++;
+            this._hasMore = page.hasMore;
+            // 翻页期间有新挂单时，前一页的数据会重复出现
+            const shown = new Set(this._entries.map(entry => entry.id));
+            const added = page.entries.filter(entry => !shown.has(entry.id));
+            this._entries = this._entries.concat(added);
+            this.refreshList();
+            void this.loadPrices(added, version);
+        } catch (err) {
+            console.error('[Market] 加载下一页失败', err);
+            if (this.isValid && version === this._version) this.toast(`加载更多失败：${errorText(err)}`);
+        } finally {
+            if (version === this._version) this._loadingMore = false;
+        }
     }
 
-    private fromShop(item: MarketShopItem): Entry {
-        const itemId = String(item.itemId);
-        const pay = (symbol: TokenSymbol, amount: string): PayOption => ({
-            symbol,
-            order: { kind: 'shop', itemId, useERA: symbol === 'ERA', amount, token: this.tokenAddress(symbol) },
-        });
-        return {
-            queryId: itemId,
-            name: item.name || `商品 #${itemId}`,
-            desc: `商品编号：${itemId}`,
-            // 价格为 0 表示不支持该币种
-            options: [pay('ERG', item.priceErg), pay('ERA', item.priceEra)].filter(o => o.order.amount !== '0'),
-            mine: false,
-        };
-    }
-
-    private fromGoods(goods: MarketGoods): Entry {
-        const type = goods.tokenTypeName || goods.tokenSymbol || 'NFT';
-        const seller = goods.sellerAddress ?? '';
-        const token = goods.tradeErc20 || '';
-        const native = token ? /^0x0{40}$/i.test(token) : goods.tradeSymbol === NATIVE_SYMBOL;
-        return {
-            queryId: String(goods.id),
-            name: `${NFT_TYPE_NAME[type.toUpperCase()] ?? type} #${goods.tokenId}`,
-            desc: `挂单编号：${goods.goodsId}\n卖家：${seller.slice(0, 6)}…${seller.slice(-4)}`,
-            // 识别不出支付币种时不允许购买
-            options: !native && !token ? [] : [{
-                symbol: goods.tradeSymbol || (native ? NATIVE_SYMBOL : '未知代币'),
-                order: {
-                    kind: 'goods',
-                    goodsId: String(goods.goodsId),
-                    tradeTypeId: String(goods.tradeTypeId),
-                    amount: goods.amount,
-                    token: native ? undefined : token,
-                },
-            }],
-            mine: sameAddress(seller, UserTokenManager.address),
-        };
-    }
-
-    /** 优先用 13-0 下发的地址 */
-    private tokenAddress(symbol: TokenSymbol): string {
-        return SystemServiceNet.getContractAddress(symbol) || TOKEN_ADDRESS[symbol];
-    }
-
-    // ================= 价格 =================
-
-    /** 接口不返回精度，从代币合约读取；读到之前价格显示占位 */
-    private async loadPrices(version: number) {
-        const options = this._entries.reduce<PayOption[]>((all, entry) => all.concat(entry.options), []);
-        const symbols = Array.from(new Set(options.map(o => o.symbol)));
-        const prices = this.loadDecimals(options).catch(err => {
+    /** 价格要读代币精度，列表先显示，读到后再刷新 */
+    private async loadPrices(entries: MarketEntry[], version: number) {
+        const options = entries.map(entry => entry.options).reduce((all, list) => all.concat(list), []);
+        try {
+            await MarketPrice.load(options);
+        } catch (err) {
             console.warn('[Market] 代币精度加载失败', err);
             if (this.isValid && version === this._version) this.toast(`价格加载失败：${errorText(err)}`);
-        });
-        await Promise.all([prices, ...symbols.map(symbol => this.loadCoinIcon(symbol))]);
+        }
         if (this.isValid && version === this._version) this.refreshList();
-    }
-
-    private async loadDecimals(options: PayOption[]) {
-        const tokens = Array.from(new Set(options.map(o => o.order.token ?? '')));
-        const errors: unknown[] = [];
-        await Promise.all(tokens.map(async token => {
-            try {
-                this._decimals.set(token, await ContractHelper.decimalsOf(token || undefined));
-            } catch (err) {
-                errors.push(err);   // 不影响其他币种
-            }
-        }));
-        if (errors.length > 0) throw errors[0];
-    }
-
-    private async loadCoinIcon(symbol: string) {
-        if ((symbol !== 'ERA' && symbol !== 'ERG') || this._coinIcons.has(symbol)) return;
-        const frame = await util.resource.loadResource<SpriteFrame>(
-            `ui-resource/common/icon-${symbol}/spriteFrame`, SpriteFrame);
-        if (frame) this._coinIcons.set(symbol, frame);
-    }
-
-    private priceOf(option: PayOption): string {
-        const decimals = this._decimals.get(option.order.token ?? '');
-        return decimals === undefined ? PRICE_PLACEHOLDER : formatUnits(option.order.amount, decimals);
     }
 
     // ================= 列表 =================
@@ -247,41 +186,37 @@ export class Market extends Component {
         return item;
     }
 
-    private toItemData(entry: Entry): MarketData {
+    private toItemData(entry: MarketEntry): MarketData {
         const [first, second] = entry.options;
-        const icon = first && this._coinIcons.get(first.symbol);
-        const text = (option: PayOption) => `${this.priceOf(option)} ${option.symbol}`;
+        const icon = first ? MarketPrice.iconOf(first) : null;
         return {
-            id: entry.queryId,
+            id: entry.id,
             name: entry.name,
-            desc: entry.mine ? '我的挂单' : second ? `或 ${text(second)}` : '',
-            price: !first ? '暂不支持购买' : icon ? this.priceOf(first) : text(first),
-            currencyIcon: icon ?? null,
+            desc: entry.cancelTask ? '我的挂单' : second ? `或 ${MarketPrice.text(second)}` : '',
+            price: !first ? '暂不支持购买' : icon ? MarketPrice.amount(first) : MarketPrice.text(first),
+            currencyIcon: icon,
+            num: entry.stock,
         };
     }
 
-    // ================= 购买 =================
+    // ================= 购买与撤单 =================
 
-    /** 点击商品：重新查详情核价，再打开购买弹窗 */
-    private async onItemClick(entry: Entry | undefined) {
-        if (!entry || this._opening || this.buyPop?.isShowing) return;
-        if (!this.buyPop) {
-            console.warn('[Market] 请在属性检查器中绑定 buyPop');
-            return;
-        }
-        this._opening = true;
+    /** 点击商品：重新查详情核价，自己的挂单走撤单，其余打开购买弹窗 */
+    private async onItemClick(entry: MarketEntry | undefined) {
+        if (!entry || this._busy || this.buyPop?.isShowing) return;
+        this._busy = true;
         try {
             const latest = await LoadingManager.run(async () => {
-                const detail = await this.queryDetail(this._tab, entry.queryId);
-                if (detail) await this.loadDecimals(detail.options);
+                const detail = await this._source.detail(entry.id);
+                if (detail && !detail.cancelTask) await MarketPrice.load(detail.options);
                 return detail;
             }, '加载中');
             if (!this.isValid) return;
             if (!latest) {
                 this.toast('商品已下架或已售出');
-                void this.loadData();
-            } else if (latest.mine) {
-                this.toast('不能购买自己的挂单');
+                void this.reload();
+            } else if (latest.cancelTask) {
+                await this.confirmCancel(latest);
             } else if (latest.options.length === 0) {
                 this.toast('该商品暂不支持购买');
             } else {
@@ -291,56 +226,56 @@ export class Market extends Component {
             console.error('[Market] 查询商品详情失败', err);
             if (this.isValid) this.toast(`查询商品失败：${errorText(err)}`);
         } finally {
-            this._opening = false;
+            this._busy = false;
         }
     }
 
-    /** 返回 null 表示已下架或失效 */
-    private async queryDetail(tab: TabKey, id: string): Promise<Entry | null> {
-        if (tab === 'shop') {
-            const item = await MarketServiceNet.queryShopGoodsOne(id);
-            return item?.active ? this.fromShop(item) : null;
-        }
-        const goods = await MarketServiceNet.queryGoodsOne(id);
-        return goods && goods.isOpen === 0 ? this.fromGoods(goods) : null;
+    private async confirmCancel(entry: MarketEntry) {
+        const stock = entry.stock ? `剩余的 ${entry.stock} 件会退回钱包。` : '资产会退回钱包。';
+        const ok = await util.message.confirmData(this.root, {
+            title: '撤销挂单',
+            message: `${entry.name}\n这是你自己的挂单，不能购买。\n要撤单吗？${stock}`,
+        });
+        if (ok && this.isValid) await this.runTask(async () => entry.cancelTask!);
     }
 
-    private openBuyPop(entry: Entry) {
+    private openBuyPop(entry: MarketEntry) {
+        if (!this.buyPop) {
+            console.warn('[Market] 请在属性检查器中绑定 buyPop');
+            return;
+        }
         const { options } = entry;
         this.buyPop.show({
             name: entry.name,
             desc: entry.desc,
-            options: options.map(option => ({ symbol: option.symbol, price: this.priceOf(option) })),
-        }, index => this.purchase(options[index]));
-        void this.showBalance(options);
+            maxCount: entry.maxCount,
+            options: options.map(option => ({
+                symbol: option.symbol,
+                priceOf: count => MarketPrice.text(option, count),
+            })),
+        }, (index, count) => this.runTask(() => options[index].createTask(count)));
+
+        const version = ++this._popVersion;
+        void Promise.all(options.map(option => MarketPrice.balanceText(option))).then(texts => {
+            if (this.isValid && version === this._popVersion) this.buyPop.setBalance(texts.join('　'));
+        });
     }
 
-    private _balanceVersion = 0;
-
-    /** 余额只用于展示，查询失败不影响购买 */
-    private async showBalance(options: PayOption[]) {
-        const version = ++this._balanceVersion;
-        const texts = await Promise.all(options.map(async ({ symbol, order }) => {
-            try {
-                const raw = await ContractHelper.balanceOf(UserTokenManager.address, order.token);
-                return `${shortAmount(formatUnits(raw, this._decimals.get(order.token ?? '')!))} ${symbol}`;
-            } catch (err) {
-                console.warn(`[Market] ${symbol} 余额查询失败`, err);
-                return `${PRICE_PLACEHOLDER} ${symbol}`;
-            }
-        }));
-        if (this.isValid && version === this._balanceVersion) this.buyPop.setBalance(texts.join('　'));
-    }
-
-    /** 返回 true 时关闭弹窗 */
-    private async purchase(option: PayOption): Promise<boolean> {
-        const outcome = await LoadingManager.run(
-            () => MarketPurchase.purchase(option.order, this.node.parent ?? this.node), '处理中');
-        if (!this.isValid) return false;
-        this.toast(outcome.message);
-        if (outcome.status !== 'success' && outcome.status !== 'pending') return false;
-        void TokenBalance.refresh();
-        void this.loadData();
-        return true;
+    /** 执行一笔交易并提示结果；返回 true 表示成功或已提交 */
+    private async runTask(createTask: () => Promise<MarketTask>): Promise<boolean> {
+        try {
+            const outcome = await LoadingManager.run(async () => MarketTx.run(await createTask(), this.root), '处理中');
+            if (!this.isValid) return false;
+            this.toast(outcome.message);
+            if (outcome.status !== 'success' && outcome.status !== 'pending') return false;
+            void TokenBalance.refresh();
+            void this.reload();
+            return true;
+        } catch (err) {
+            // 道具市场的试算失败会走到这里
+            console.error('[Market] 发起交易失败', err);
+            if (this.isValid) this.toast(errorText(err));
+            return false;
+        }
     }
 }

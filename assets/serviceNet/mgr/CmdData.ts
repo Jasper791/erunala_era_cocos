@@ -70,15 +70,26 @@ export enum PropCmd {
 }
 
 export enum MarketCmd {
+  // 玩家市场 ERC721（文档 15）
   QueryGoodsAll = 0,
   QueryGoodsOne = 1,
+  PrepareBuyGoods = 7,
+  PrepareCancelGoods = 8,
+  // 官方商店（文档 15）
   QueryShopGoodsAll = 2,
   QueryShopGoodsOne = 3,
-  /** 购买玩家挂单预检 */
-  PrepareBuyGoods = 7,
-  /** 购买官方商品预检 */
   PrepareShopPurchase = 9,
+  // 官方商店和 ERC721 共用
   QueryMarketResult = 11,
+  // 三个市场共用
+  QueryMarketTypes = 13,
+  // 道具市场 ERC1155（文档 16）
+  QueryPropMarketOrders = 15,
+  QueryPropMarketOrderDetail = 16,
+  PreviewPropOrderCost = 20,
+  PrepareBuyPropOrder = 21,
+  PrepareCancelPropOrder = 22,
+  QueryPropMarketResult = 24,
 }
 
 export enum TradeTypeCmd {

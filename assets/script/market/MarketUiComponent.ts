@@ -2,6 +2,7 @@
 import { PreLoadingManager } from "../../resources/prefab-resource/pre-loading/PreLoadingManager";
 import { util } from '../../common/util/Util';
 import MarketServiceNet from "../../serviceNet/MarketServiceNet";
+import Erc721MarketServiceNet from "../../serviceNet/Erc721MarketServiceNet";
 import LogUtils from "../../common/util/LogUtils";
 import { MarketItem, MarketItemData } from "../../resources/prefab-resource/marketItem/MarketItem";
 const { ccclass, property } = _decorator;
@@ -32,7 +33,7 @@ export class MarketUiComponent extends Component {
         const loading = PreLoadingManager.instance;
         await loading.show('加载中...');
         loading.setProgress(0.3);
-        MarketServiceNet.queryGoodsAll();
+        Erc721MarketServiceNet.queryGoodsAll();
         loading.setProgress(0.6);
         MarketServiceNet.queryShopGoodsAll();
         loading.setProgress(0.9);
@@ -49,7 +50,7 @@ export class MarketUiComponent extends Component {
         return new Promise(res => {
             const start = Date.now();
             const check = () => {
-                if (MarketServiceNet.goodsList.length > 0 || MarketServiceNet.shopList.length > 0) {
+                if (Erc721MarketServiceNet.goodsList.length > 0 || MarketServiceNet.shopList.length > 0) {
                     res();
                 } else if (Date.now() - start > maxMs) {
                     LogUtils.warn('[Market] 服务端返回超时，用空数据继续');
@@ -74,7 +75,7 @@ export class MarketUiComponent extends Component {
 
         const list = this._buildList();
         if (!list.length) {
-            LogUtils.warn('[Market] 当前分类无数据，goods=', MarketServiceNet.goodsList.length, ' shop=', MarketServiceNet.shopList.length);
+            LogUtils.warn('[Market] 当前分类无数据，goods=', Erc721MarketServiceNet.goodsList.length, ' shop=', MarketServiceNet.shopList.length);
             if (this.emptyTip) this.emptyTip.active = true;
             return;
         }
@@ -97,7 +98,7 @@ export class MarketUiComponent extends Component {
     private _buildList(): MarketItemData[] {
         const out: MarketItemData[] = [];
         if (this._currentTab === 'nft') {
-            for (const g of MarketServiceNet.goodsList) {
+            for (const g of Erc721MarketServiceNet.goodsList) {
                 out.push({
                     source: 'goods',
                     id: g.goodsId ?? g.id,

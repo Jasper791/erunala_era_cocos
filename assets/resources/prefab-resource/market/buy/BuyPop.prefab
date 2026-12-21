@@ -3348,9 +3348,12 @@
     "totalLabel": {
       "__id__": 110
     },
+    "countRow": {
+      "__id__": 61
+    },
     "numberInput": null,
     "minButton": {
-      "__id__": 78
+      "__id__": 62
     },
     "maxButton": {
       "__id__": 86
@@ -3358,7 +3361,7 @@
     "buyButton": {
       "__id__": 113
     },
-    "unlimitedMax": 99,
+    "secondBuyButton": null,
     "descMaxLength": 60,
     "_id": ""
   },

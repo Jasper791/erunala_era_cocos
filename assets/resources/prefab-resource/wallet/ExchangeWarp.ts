@@ -77,9 +77,9 @@ export class ExchangeWarp extends Component {
 
     protected onDestroy() {
         TokenBalance.offChange(this.render, this);
-       if(this.payInput.isValid) this.payInput?.node?.targetOff(this);
-       if(this.switchBtn.isValid) this.switchBtn?.node?.targetOff(this);
-       if(this.exchangeBtn.isValid) this.exchangeBtn?.node?.targetOff(this);
+       if(this.payInput?.isValid) this.payInput?.node?.targetOff(this);
+       if(this.switchBtn?.isValid) this.switchBtn?.node?.targetOff(this);
+       if(this.exchangeBtn?.isValid) this.exchangeBtn?.node?.targetOff(this);
     }
 
     // ==================== 对外接口 ====================
