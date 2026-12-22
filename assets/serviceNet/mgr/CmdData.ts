@@ -51,6 +51,8 @@ export enum ElvesCmd {
   QueryElvesEqualDataPage = 2,
   QueryElvesOne = 3,
   QueryElvesEqualData = 4,
+  // 按玩法场景查可选精灵（文档 12）
+  QueryElvesByScene = 5,
 }
 
 export enum ArmsCmd {
@@ -79,6 +81,7 @@ export enum MarketCmd {
   QueryShopGoodsAll = 2,
   QueryShopGoodsOne = 3,
   PrepareShopPurchase = 9,
+  QueryShopPurchaseLogs = 26,
   // 官方商店和 ERC721 共用
   QueryMarketResult = 11,
   // 三个市场共用

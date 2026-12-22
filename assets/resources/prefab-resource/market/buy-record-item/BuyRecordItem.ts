@@ -4,16 +4,18 @@ const { ccclass, property } = _decorator;
 
 /** 单条购买记录数据 */
 export interface BuyRecordData {
-    /** 购买时间,毫秒时间戳(服务器给秒的话需 *1000) */
-    time: number;
+    /** 记录唯一编号 */
+    id: string;
+    /** 购买时间,毫秒时间戳;没有时显示 -- */
+    time?: number | null;
     /** 商品名称 */
     name: string;
     /** 购买数量 */
     num: number;
-    /** 单价 */
-    price: number;
-    /** 总价,不传则用 price * num */
-    total?: number;
+    /** 价格文字,已换算精度并带币种(链上金额不能用 number,会丢精度) */
+    price: string;
+    /** 总价文字,不传则隐藏 */
+    total?: string;
     /** 商品图标在 resources 下的路径,例如 'icons/goods_1001' */
     icon?: string;
 }
@@ -42,11 +44,12 @@ export class BuyRecordItem extends BaseListItem<BuyRecordData> {
     private _iconPath = '';
 
     updateContent(data: BuyRecordData, index: number) {
-        this.timeLabel.string = this.formatTime(data.time);
+        this.timeLabel.string = data.time ? this.formatTime(data.time) : '--';
         this.nameLabel.string = data.name;
         this.numLabel.string = `x${data.num}`;
-        this.priceLabel.string = this.formatMoney(data.price);
-        this.totalLabel.string = this.formatMoney(data.total ?? data.price * data.num);
+        this.priceLabel.string = data.price;
+        this.totalLabel.node.active = !!data.total;
+        this.totalLabel.string = data.total ?? '';
         this.setIcon(data.icon ?? '');
     }
 
@@ -77,10 +80,5 @@ export class BuyRecordItem extends BaseListItem<BuyRecordData> {
         const d = new Date(timestamp);
         const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
         return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    }
-
-    /** 最多保留两位小数,避免 0.1 * 3 这类浮点误差 */
-    private formatMoney(value: number): string {
-        return `${Number(value.toFixed(2))}`;
     }
 }

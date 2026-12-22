@@ -20,7 +20,7 @@ import { ShopMarket } from './ShopMarket';
 const { ccclass, property } = _decorator;
 
 /** 购买记录 item 预制体路径（相对 resources，不带扩展名） */
-const BUY_RECORD_ITEM_PATH = 'prefab-resource/market/buy-record/buy-record-item';
+const BUY_RECORD_ITEM_PATH = 'prefab-resource/market/buy-record-item/buy-record-item';
 
 function errorText(err: unknown): string {
     return err instanceof Error ? err.message : String(err);
@@ -54,7 +54,8 @@ export class Market extends Component {
     tabs: FilterTabs | null = null;
 
     /** 顺序即页签顺序，默认选中第一个 */
-    private _sources: MarketSource[] = [new ShopMarket(), new Erc721Market(), new Erc1155Market()];
+    private _shop = new ShopMarket();
+    private _sources: MarketSource[] = [this._shop, new Erc721Market(), new Erc1155Market()];
     private _source: MarketSource = this._sources[0];
     private _entries: MarketEntry[] = [];
     private _items: MarketItem[] = [];
@@ -210,27 +211,32 @@ export class Market extends Component {
 
     // ================= 购买记录 =================
 
-    /** 打开购买记录弹窗 */
+    /** 打开购买记录弹窗，6-26 只包含官方商店的购买 */
     async showBuyRecords() {
         if (this._busy || this.buyPop?.isShowing) return;
         this._busy = true;
         try {
-            const first = await LoadingManager.run(() => this.loadBuyRecords(1), '加载中');
+            const first = await LoadingManager.run(() => this._shop.loadRecords(1), '加载中');
             if (!this.isValid) return;
 
             let page = 1;
             let hasMore = first.hasMore;
+            const shown = new Set(first.records.map(record => record.id));
             await ListPopupManager.show<BuyRecordData>({
-                title: '购买记录',
+                title: '官方商店购买记录',
+                emptyText: '暂无购买记录',
                 itemPrefabPath: BUY_RECORD_ITEM_PATH,
                 items: first.records,
                 onLoadMore: async () => {
                     if (!hasMore) return [];
                     try {
-                        const next = await this.loadBuyRecords(page + 1);
+                        const next = await this._shop.loadRecords(page + 1);
                         page++;
                         hasMore = next.hasMore;
-                        return next.records;
+                        // 翻页期间有新记录入库时，前一页的数据会重复出现
+                        const added = next.records.filter(record => !shown.has(record.id));
+                        added.forEach(record => shown.add(record.id));
+                        return added;
                     } catch (err) {
                         console.error('[Market] 加载更多购买记录失败', err);
                         if (this.isValid) this.toast(`加载更多失败：${errorText(err)}`);
@@ -244,14 +250,6 @@ export class Market extends Component {
         } finally {
             this._busy = false;
         }
-    }
-
-    /** TODO: 换成真实的购买记录接口，目前返回的是测试数据 */
-    private async loadBuyRecords(page: number): Promise<{ records: BuyRecordData[]; hasMore: boolean }> {
-        const records: BuyRecordData[] = page === 1
-            ? [{ time: Date.now(), name: '测试商品', num: 2, price: 100 }]
-            : [];
-        return { records, hasMore: false };
     }
 
     // ================= 购买与撤单 =================

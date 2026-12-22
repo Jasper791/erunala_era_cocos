@@ -20,6 +20,24 @@ export interface MarketShopItem {
   nftId: string;
 }
 
+/** 6-26 官方商城购买记录。编号、金额为十进制字符串，带 ? 的字段可能为 null */
+export interface MarketPurchaseLog {
+  /** 流水唯一编号，同一商品重复购买会有不同记录 */
+  recordId: string;
+  itemId: string;
+  itemName?: string | null;
+  itemType?: number | null;
+  /** true 为 ERA，false 为 ERG，null 表示未记录 */
+  useERA?: boolean | null;
+  currency?: string | null;
+  /** 关联商品的价格（最小单位），不是成交价快照；缺失时显示未知，不能当作 0 */
+  amount?: string | null;
+  txHash?: string | null;
+  block?: string | null;
+  /** 流水入库时间，毫秒 */
+  createTime?: number | null;
+}
+
 /** 各预检接口返回的一步钱包交易 */
 export interface MarketStep {
   chainId: number;
@@ -88,6 +106,7 @@ export default class MarketServiceNet extends ServiceNetBasic {
       MarketCmd.QueryShopGoodsAll,
       MarketCmd.QueryShopGoodsOne,
       MarketCmd.PrepareShopPurchase,
+      MarketCmd.QueryShopPurchaseLogs,
       MarketCmd.QueryMarketResult,
       MarketCmd.QueryMarketTypes,
       MarketCmd.QueryPropMarketOrders,
@@ -125,6 +144,17 @@ export default class MarketServiceNet extends ServiceNetBasic {
     return MarketServiceNet.request(MarketCmd.PrepareShopPurchase, "购买商品预检", {
       data: JSON.stringify({ itemId, useERA, amount }),
     });
+  }
+
+  /** 6-26 我的官方商城购买记录；没有 total，返回条数不足 pageSize 即为末页 */
+  public static async queryShopPurchaseLogs(pageNum: number, pageSize: number): Promise<MarketPurchaseLog[]> {
+    const list = await MarketServiceNet.request(MarketCmd.QueryShopPurchaseLogs, "官方商城购买记录", {
+      data: "{}", pageNum, pageSize,
+    });
+    if (!Array.isArray(list) || !list.every(log => isUint(log?.recordId) && isUint(log.itemId))) {
+      throw new Error("官方商城购买记录格式错误");
+    }
+    return list;
   }
 
   /** 6-11 官方商店和 ERC721 的交易结果，授权交易的哈希不适用 */

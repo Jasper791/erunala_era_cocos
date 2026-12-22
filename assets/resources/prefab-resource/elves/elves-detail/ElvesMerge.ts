@@ -1,23 +1,22 @@
-import { _decorator, Component, Node, Label, Prefab, instantiate, Button } from 'cc';
-import { ListPopupManager } from '../../popup-summary/list-pupop/ListPopupManager'; // TODO: 按实际路径修改
+import { _decorator, Component, Node, Label, Prefab, instantiate, Button, find } from 'cc';
+import { util } from '../../../../common/util/Util';
+import { cachedElvesIcon, elvesStarOf, loadElvesIcon, toElvesRaw, toElvesView } from '../../../../script/elves/ElvesView';
+import type { BagAsset } from '../../../../serviceNet/BagServiceNet';
+import ElvesServiceNet, { ElvesUseScene } from '../../../../serviceNet/ElvesServiceNet';
+import { LoadingManager } from '../../loading/LoadingManager';
+import { ListPopupManager } from '../../popup-summary/list-pupop/ListPopupManager';
+import type { ElveData } from '../elves-item/ElveItem';
 import { EquipmentItem, EquipmentData } from '../../equipment/EquipmentItem';
 const { ccclass, property } = _decorator;
 
-interface ElfInfo {
-    id: number;
-    name: string;
-    level: number;
-    star: number;
-    category?: number;
-}
-
-const ELF_ITEM_PREFAB_PATH = 'prefab-resource/equipment/EquipmentItem'; // TODO: 改成真实路径
+const ELF_ITEM_PREFAB_PATH = 'prefab-resource/elves/elves-item/ElveItem';
+const PAGE_SIZE = 40;
 
 /** 两个槽位：A 在上，B 在下 */
 interface Slot {
     addBtn: Node;
     holder: Node;
-    elf: ElfInfo | null;
+    elf: BagAsset | null;
     item: EquipmentItem | null;
 }
 
@@ -47,11 +46,9 @@ export class ElvesMerge extends Component {
     @property({ type: [Label], tooltip: '融合后属性（箭头右边的 ??）' })
     nextLabels: Label[] = [];
 
-    @property({ tooltip: '没有真实数据时用 mock 精灵列表' })
-    useMock = true;
-
     private _slots: Slot[] = [];
-    private _candidates: ElfInfo[] = [];
+    private _candidates = new Map<string, BagAsset>();   // 弹窗里已加载的候选
+    private _opening = false;
 
     protected onLoad() {
         this._slots = [
@@ -60,7 +57,7 @@ export class ElvesMerge extends Component {
         ];
         this._slots.forEach((s, i) => s.addBtn?.on(Node.EventType.TOUCH_END, () => this.openPicker(i), this));
         this.mergeBtn?.on(Node.EventType.TOUCH_END, this.onMerge, this);
-        this._candidates = this.loadCandidates();
+        this.bindLabels();
     }
 
     protected start() {
@@ -73,40 +70,77 @@ export class ElvesMerge extends Component {
         // ListPopupManager.close();
     }
 
-    /**
-     * 兼容 ElvesDetailScene.pushElf 的调用。
-     * 初始没有默认精灵，所以这里只保存候选来源，不自动填槽。
-     */
-    setElf(_elf: ElfInfo) {
-        this._candidates = this.loadCandidates();
-        this.refreshAll();
-    }
-
     // ---------------- 选择精灵弹窗 ----------------
 
+    /** 每次打开都重新查 3-5，占用中的精灵由服务端排除，不用背包缓存 */
     private async openPicker(slotIndex: number) {
-        // 排除另一个槽已选的精灵，避免重复
-        const other = this._slots[1 - slotIndex].elf;
-        const list = this._candidates.filter(e => e.id !== other?.id);
-
-        await ListPopupManager.show<EquipmentData>({
-            title: '选择精灵',
-            itemPrefabPath: ELF_ITEM_PREFAB_PATH,
-            items: list.map(e => this.toItemData(e)),
-            layout: 'grid',
-            gridColumns: 5,
-            gridGap: 8,
-            // 假设：ListPopupOptions 有 onItemClick(data)，名字以 ListPopup.ts 为准
-            onItemClick: (data: EquipmentData) => this.onPick(slotIndex, data),
-        } as any);
+        if (this._opening) return;
+        this._opening = true;
+        this._candidates.clear();
+        try {
+            let page = 0;
+            let hasMore = true;
+            // 另一个槽已选的要排除，排除后为空时接着查下一页，避免弹窗误以为没有更多
+            const next = async (): Promise<ElveData[]> => {
+                while (hasMore) {
+                    const result = await ElvesServiceNet.queryElvesByScene(ElvesUseScene.Merge, page + 1, PAGE_SIZE);
+                    page = result.current;
+                    hasMore = result.list.length > 0 && result.current * result.size < result.total;
+                    const items = await this.addCandidates(result.list, this._slots[1 - slotIndex].elf);
+                    if (items.length) return items;
+                }
+                return [];
+            };
+            const first = await LoadingManager.run(next, '加载中');
+            if (!this.isValid || !this.node.activeInHierarchy) return;
+            await ListPopupManager.show<ElveData>({
+                title: '选择精灵',
+                emptyText: '暂无可融合的精灵',
+                itemPrefabPath: ELF_ITEM_PREFAB_PATH,
+                items: first,
+                layout: 'grid',
+                gridColumns: 4,
+                gridGap: 20,
+                onLoadMore: async () => {
+                    try {
+                        return await next();
+                    } catch (e) {
+                        this.showError(e);
+                        return [];
+                    }
+                },
+                onItemClick: data => this.onPick(slotIndex, String(data.id)),
+            });
+        } catch (e) {
+            this.showError(e);
+        } finally {
+            this._opening = false;
+        }
     }
 
-    private onPick(slotIndex: number, data: EquipmentData) {
-        const elf = this._candidates.find(e => e.id === data.id);
-        if (!elf) return;
+    /** 记录新候选并返回卡片数据；翻页期间数据变动可能重复，按编号去重 */
+    private async addCandidates(list: BagAsset[], other: BagAsset | null): Promise<ElveData[]> {
+        const added = list.filter(vo => vo.assetId !== other?.assetId && !this._candidates.has(vo.assetId));
+        added.forEach(vo => this._candidates.set(vo.assetId, vo));
+        await Promise.all(added.map(vo => loadElvesIcon(vo)));
+        return added.map(vo => ({ ...toElvesView(vo), icon: cachedElvesIcon(vo) }));
+    }
+
+    private onPick(slotIndex: number, assetId: string) {
+        const elf = this._candidates.get(assetId);
+        if (!elf || !this.isValid) return;
         this._slots[slotIndex].elf = elf;
         ListPopupManager.close();
         this.refreshAll();
+    }
+
+    private showError(e: unknown) {
+        console.error('[ElvesMerge] 查询可融合精灵失败', e);
+        if (this.isValid) this.toast(`精灵加载失败：${e instanceof Error ? e.message : e}`);
+    }
+
+    private toast(msg: string) {
+        util.message.showUpMessage(find('Canvas') ?? this.node, msg);
     }
 
     /** 点击槽位里已选中的精灵，取消选择，恢复 "+" */
@@ -144,40 +178,44 @@ export class ElvesMerge extends Component {
         slot.item.setCheckable(false);   // setData 之后调用，保证不可勾选
     }
 
+    /** 没有融合结果的预估接口，「融合后」固定显示 ?? */
     private refreshStats() {
-        const [a, b] = this._slots.map(s => s.elf);
-        const cur = a ? this.calcStats(a) : null;
-        const next = a && b ? this.calcMergedStats(a, b) : null;
-        this.curLabels.forEach((l, i) => l && (l.string = cur ? `${cur[i]}` : '--'));
-        this.nextLabels.forEach((l, i) => l && (l.string = next ? `${next[i]}` : '??'));
+        const elf = this._slots[0].elf;
+        const cur = elf ? this.statsOf(elf) : [];
+        this.curLabels.forEach((l, i) => l && (l.string = String(cur[i] ?? '--')));
+        this.nextLabels.forEach(l => l && (l.string = '??'));
     }
 
-    // ---------------- 数据（mock，接真实接口时替换） ----------------
+    // ---------------- 数据 ----------------
 
-    private toItemData(e: ElfInfo): EquipmentData {
-        return { id: e.id, level: e.level, stars: e.star, checkable: false, isUse: false };
+    /** 力量/血量/速度/攻击/防御；接口没有速度和攻防，用登录时拉取的精灵数据 */
+    private statsOf(vo: BagAsset): unknown[] {
+        const extra: any = toElvesRaw(vo).extra ?? {};
+        return [vo.power, vo.hp, extra.speed, extra.attack, extra.defence];
     }
 
-    private loadCandidates(): ElfInfo[] {
-        if (!this.useMock) return [];
-        return Array.from({ length: 22 }, (_, i) => ({
-            id: 2000 + i, name: '蜥蜴王', level: 60, star: 5,
-        }));
+    private toItemData(vo: BagAsset): EquipmentData {
+        return {
+            id: vo.assetId,
+            icon: cachedElvesIcon(vo) ?? null,   // 槽位节点会复用，没有头像时清掉上一只的
+            level: Math.min(5, Math.max(1, vo.rarityTier ?? 1)),   // 只决定背景图
+            stars: elvesStarOf(vo.star),
+            checkable: false,
+            isUse: false,
+        };
     }
 
-    /** 力量/血量/速度/攻击/防御 */
-    private calcStats(_e: ElfInfo): number[] {
-        return [660, 6600, 660, 660, 660];
-    }
-
-    private calcMergedStats(a: ElfInfo, _b: ElfInfo): number[] {
-        return this.calcStats(a).map(v => Math.floor(v * 1.1));
+    /** 预制体里没绑定属性文字时，按节点名查找 */
+    private bindLabels() {
+        const rows = [1, 2, 3, 4, 5].map(i => this.node.getChildByPath(`Info/rows/Row-${i}`)?.children[0]);
+        const labels = (name: string) => rows.map(row => row?.getChildByName(name)?.getComponent(Label) ?? null!);
+        if (!this.curLabels.length) this.curLabels = labels('CurVal');
+        if (!this.nextLabels.length) this.nextLabels = labels('NextVal');
     }
 
     private onMerge() {
-        const [a, b] = this._slots.map(s => s.elf);
-        if (!a || !b) return;
-        console.log('[ElvesMerge] 融合', a.id, '+', b.id);
-        // TODO: 调融合接口，成功后清空两个槽并 refreshAll
+        if (!this._slots.every(s => !!s.elf)) return;
+        // TODO: 融合还没有服务端提交入口（文档 12），接入后提交并清空两个槽
+        this.toast('融合暂未开放');
     }
 }

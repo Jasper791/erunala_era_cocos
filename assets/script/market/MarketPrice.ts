@@ -6,6 +6,9 @@ import { shortAmount } from '../common/TokenBalance';
 import { formatUnits, multiplyUint } from '../common/utils/number';
 import type { PayOption } from './MarketTypes';
 
+/** 换算和显示价格需要的字段 */
+export type PriceInfo = Pick<PayOption, 'symbol' | 'price' | 'token'>;
+
 /** 精度未知时的占位 */
 const PLACEHOLDER = '—';
 
@@ -16,7 +19,7 @@ export default class MarketPrice {
     private static icons = new Map<string, SpriteFrame>();
 
     /** 读取精度和币种图标；某个币种失败不影响其他币种，最后再抛出 */
-    static async load(options: PayOption[]): Promise<void> {
+    static async load(options: PriceInfo[]): Promise<void> {
         const errors: unknown[] = [];
         const tokens = Array.from(new Set(options.map(o => o.token ?? '')));
         const symbols = Array.from(new Set(options.map(o => o.symbol)));
@@ -45,13 +48,13 @@ export default class MarketPrice {
     }
 
     /** 不带币种的金额 */
-    static amount(option: PayOption, count = 1): string {
+    static amount(option: PriceInfo, count = 1): string {
         const decimals = this.decimals.get(option.token ?? '');
         return decimals === undefined ? PLACEHOLDER : formatUnits(multiplyUint(option.price, String(count)), decimals);
     }
 
     /** 带币种的金额，例如 "60 ERA" */
-    static text(option: PayOption, count = 1): string {
+    static text(option: PriceInfo, count = 1): string {
         return `${this.amount(option, count)} ${option.symbol}`;
     }
 
