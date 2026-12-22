@@ -165,8 +165,8 @@ export class HarvestContentTip extends Component {
         label.color = Color.WHITE;
         label.string = String(amount);
         const outline = text.addComponent(LabelOutline);
-        outline.color = new Color(60, 40, 20, 255);
-        outline.width = 2;
+        outline.outlineColor = new Color(60, 40, 20, 255);
+        outline.outlineWidth = 2;
         return root;
     }
 

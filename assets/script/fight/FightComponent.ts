@@ -88,7 +88,7 @@ export class FightMapComponent extends Component {
         return {
             phase: this.$phase,
             currentRound: this.$currentRound,
-            activeUnitName: u ? (u as any).$mateData?.name ?? null : null,
+            activeUnitName: u ? (u.state?.mateData?.name ?? u.state?.name ?? null) : null,
             activeUnitCamp: this.$currentActiveCamp,
             activeUnitType: u instanceof CharacterComponent ? 'character' : u instanceof ElvesComponent ? 'elves' : null,
             leftAlive: this.leftQueuePopulation,
@@ -132,6 +132,7 @@ export class FightMapComponent extends Component {
         const isReplayMode = common.replay.isReplay;
 
         const loading = PreLoadingManager.instance;
+        loading.lock();
         await loading.show('战斗加载中...');
         loading.setProgress(0.05)
 
@@ -168,13 +169,22 @@ export class FightMapComponent extends Component {
         loading.setMessage('准备战斗...');
         await new Promise(res => setTimeout(res, 300));
 
+        log(`[Fight] ═══════════════════════════════════════════`)
+        log(`[Fight] ✅ 所有战斗资源加载完成, 即将开始战斗`)
+        log(`[Fight]    我方存活: ${this.leftQueuePopulation} | 敌方存活: ${this.rightQueuePopulation}`)
+        log(`[Fight]    战斗模式: ${isReplayMode ? '回放模式' : '实时对战模式'}`)
+        log(`[Fight] ═══════════════════════════════════════════`)
+
+        loading.setProgress(1)
+        loading.unlock()
+        await loading.hide()
+        await new Promise(res => setTimeout(res, 100))
+
         if (isReplayMode) {
             this.$fistRoundHideDone = true
-            loading.setProgress(1)
-            await loading.hide()
-            await new Promise(res => setTimeout(res, 100))
             this.playAnimation = true
             for (const unit of this.getAllLiveUnits()) {
+                if (!unit || typeof (unit as any).playCharacterAnimation !== 'function') continue
                 await unit.playCharacterAnimation(
                     (unit as any).restAnimation || "rest",
                     null, false
@@ -581,16 +591,21 @@ export class FightMapComponent extends Component {
 
         if (!this.$firstRoundHideDone) {
             this.$firstRoundHideDone = true
+            this.playAnimation = true
             const loading = PreLoadingManager.instance
             loading.setProgress(1)
-            await loading.hide()
+            try { await loading.hide() } catch (e) { log('[Fight] ⚠️ loading.hide() failed, ignore:', e) }
             await new Promise(res => setTimeout(res, 100))
-            this.playAnimation = true
             for (const unit of this.getAllLiveUnits()) {
-                await unit.playCharacterAnimation(
-                    (unit as any).restAnimation || "rest",
-                    null, false
-                )
+                if (!unit || typeof (unit as any).playCharacterAnimation !== 'function') continue
+                try {
+                    await unit.playCharacterAnimation(
+                        (unit as any).restAnimation || "rest",
+                        null, false
+                    )
+                } catch (e) {
+                    log('[Fight] ⚠️ rest animation failed for', unit.state?.name ?? '?', e)
+                }
             }
         }
 
@@ -602,17 +617,33 @@ export class FightMapComponent extends Component {
                 return this.$winner === 'left';
             }
             this.$currentRound++
-            const sorted = this.getAllLiveUnits().sort((a , b) => b.state.speed - a.state.speed)
+            const allUnits = this.getAllLiveUnits()
+            const leftUnits = allUnits.filter(u => (u as any).direction === 'left').sort((a , b) => b.state.speed - a.state.speed)
+            const rightUnits = allUnits.filter(u => (u as any).direction === 'right').sort((a , b) => b.state.speed - a.state.speed)
+            this.leftQueuePopulation = leftUnits.length
+            this.rightQueuePopulation = rightUnits.length
+            const sorted: BaseUnitComponent[] = []
+            const maxN = Math.max(leftUnits.length, rightUnits.length)
+            for (let i = 0; i < maxN; i++) {
+                if (i < leftUnits.length) sorted.push(leftUnits[i])
+                if (i < rightUnits.length) sorted.push(rightUnits[i])
+            }
             find("Canvas/RoundNode").getComponent(Label).string = "回合: " + this.$currentRound
-            log(`[Fight] === Round ${this.$currentRound} begin | L=${this.leftQueuePopulation} R=${this.rightQueuePopulation} | speed order: ${sorted.map(u => (u as any).$mateData?.name ?? '?').join(' > ')}`)
+            log(`[Fight] === Round ${this.$currentRound} begin | L=${this.leftQueuePopulation} R=${this.rightQueuePopulation} | speed order: ${sorted.map(u => u.state?.mateData?.name ?? u.state?.name ?? '?').join(' > ')}`)
             if (this.leftQueuePopulation <= 0) { this.$winner = 'right'; this.setPhase('finished'); return false }
             else if (this.rightQueuePopulation <= 0) { this.$winner = 'left'; this.setPhase('finished'); return true }
             else if (this.$currentRound >= 150) { this.$winner = 'right'; this.setPhase('finished'); return false }
             if (this.playAnimation) await new Promise(res => setTimeout(res, 600))
             const roundEventQueue = this.$roundEventMap.get(this.$currentRound)
             if (roundEventQueue) {
-                for (let i = 0; i < roundEventQueue.length; i++)
-                    await roundEventQueue[i](this)
+                this.$roundEventMap.delete(this.$currentRound)
+                for (let i = 0; i < roundEventQueue.length; i++) {
+                    try {
+                        await roundEventQueue[i](this)
+                    } catch (e) {
+                        log(`[Fight] ⚠️ roundEvent callback [${i}] failed, skip:`, e)
+                    }
+                }
             }
             for (let i = 0; i < sorted.length; i++) {
                 await sorted[i].state.onRoundBegin(sorted[i] , this)
@@ -648,7 +679,7 @@ export class FightMapComponent extends Component {
             for (let i = 0; i < sorted.length; i++) {
                 if (this.isUnitAlive(sorted[i])) {
                     const unit = sorted[i]
-                    const name = (unit as any).$mateData?.name ?? '?'
+                    const name = unit.state?.mateData?.name ?? unit.state?.name ?? '?'
                     const camp = (unit as any).direction === 'left' ? '我方' : '敌方'
                     log(`[Fight] ⚔️ [Round ${this.$currentRound}] ${camp} ${name} 开始行动...`)
                     this.beginUnitAction(unit)
@@ -661,6 +692,9 @@ export class FightMapComponent extends Component {
                     this.endUnitAction()
                     log(`[Fight] ✅ [Round ${this.$currentRound}] ${camp} ${name} 行动完毕 | L=${this.leftQueuePopulation} R=${this.rightQueuePopulation}`)
                 }
+                const liveNow = this.getAllLiveUnits()
+                this.leftQueuePopulation = liveNow.filter(u => (u as any).direction === 'left').length
+                this.rightQueuePopulation = liveNow.filter(u => (u as any).direction === 'right').length
                 if (this.leftQueuePopulation <= 0) { this.$winner = 'right'; this.setPhase('finished'); return false }
                 else if (this.rightQueuePopulation <= 0) { this.$winner = 'left'; this.setPhase('finished'); return true }
                 else if (this.$currentRound >= 150) { this.$winner = 'right'; this.setPhase('finished'); return false }
@@ -674,12 +708,27 @@ export class FightMapComponent extends Component {
     }
 
     private getAllLiveUnits(): BaseUnitComponent[] {
-        const chars: BaseUnitComponent[] = [...this.$allLiveCharacterQueue] as any
-        const elves: BaseUnitComponent[] = [...this.$allLiveElvesQueue] as any
+        const aliveFilter = (u: BaseUnitComponent) => {
+            if (!u || typeof (u as any).playCharacterAnimation !== 'function') return false
+            if (!u.node || !u.node.isValid || !u.node.active) return false
+            if (!u.state || u.state.hp <= 0) return false
+            return true
+        }
+        const chars: BaseUnitComponent[] = [...this.$allLiveCharacterQueue].filter(u => {
+            const ok = aliveFilter(u)
+            if (!ok && u && u.node) this.$allLiveCharacterQueue.delete(u)
+            return ok
+        }) as any
+        const elves: BaseUnitComponent[] = [...this.$allLiveElvesQueue].filter(u => {
+            const ok = aliveFilter(u)
+            if (!ok && u && u.node) this.$allLiveElvesQueue.delete(u)
+            return ok
+        }) as any
         return [...chars, ...elves]
     }
 
     private isUnitAlive(unit: BaseUnitComponent): boolean {
+        if (!unit || !unit.node || !unit.node.isValid || !unit.node.active) return false
         if (unit instanceof CharacterComponent) return this.$allLiveCharacterQueue.has(unit)
         if (unit instanceof ElvesComponent) return this.$allLiveElvesQueue.has(unit)
         return false
@@ -690,14 +739,15 @@ export class FightMapComponent extends Component {
         log(`[Fight] createCharacterToMap queue: ${queue.map((q: any) => `id=${q.id}(dir=${q.direction},row=${q.row})`).join(', ')}`)
         const prefab =
             await util.resource.loadResource<Prefab>("prefab-resource/Character" , Prefab)
+        let successCount = 0
         for (const ccd of queue) {
             await new Promise<void>((res) => {
                 prefab.createNode(async (err , node) => {
-                    if (err) { error(err); res(); return; }
+                    if (err) { error('[Fight] ❌ 英雄节点创建失败: ' + err); res(); return; }
                     this.node.addChild(node)
                     const characterComponent = node.getComponent(CharacterComponent)
                     const ok = await characterComponent.initCharacter(ccd , this)
-                    if (!ok) { res(); return; }
+                    if (!ok) { error(`[Fight] ❌ 英雄 id=${ccd.id} initCharacter 失败`); res(); return; }
                     if (characterComponent.direction === "left") {
                         this.leftQueuePopulation++
                         this.atkUnits.push(characterComponent)
@@ -707,26 +757,33 @@ export class FightMapComponent extends Component {
                     }
                     this.$allCharacterQueue.add(characterComponent)
                     this.$allLiveCharacterQueue.add(characterComponent)
+                    successCount++
                     ever && ever()
                     res()
                 })
             })
         }
+        log(`[Fight] ✅ 英雄资源加载完成: 成功 ${successCount}/${queue.length} 只`)
         return true;
     }
 
     public async createElvesToMap(queue: ElvesCreateData[] , ever?: any, skipSort?: boolean): Promise<boolean> {
         if (!skipSort) queue = queue.sort((a , b) => a.row - b.row)
+        if (queue.length === 0) {
+            log('[Fight] ✅ 精灵资源加载完成: 本方/敌方均无精灵队伍 (0 只)')
+            return true
+        }
         const prefab =
             await util.resource.loadResource<Prefab>("prefab-resource/Elves" , Prefab)
+        let successCount = 0
         for (const ecd of queue) {
             await new Promise<void>((res) => {
                 prefab.createNode(async (err , node) => {
-                    if (err) { error(err); res(); return; }
+                    if (err) { error('[Fight] ❌ 精灵节点创建失败: ' + err); res(); return; }
                     this.node.addChild(node)
                     const elvesComponent = node.getComponent(ElvesComponent)
                     const ok = await elvesComponent.initCharacter(ecd as any , this)
-                    if (!ok) { res(); return; }
+                    if (!ok) { error(`[Fight] ❌ 精灵 id=${(ecd as any).id} initCharacter 失败`); res(); return; }
                     if (elvesComponent.direction === "left") {
                         this.leftQueuePopulation++
                         this.atkUnits.push(elvesComponent)
@@ -736,11 +793,13 @@ export class FightMapComponent extends Component {
                     }
                     this.$allElvesQueue.add(elvesComponent)
                     this.$allLiveElvesQueue.add(elvesComponent)
+                    successCount++
                     ever && ever()
                     res()
                 })
             })
         }
+        log(`[Fight] ✅ 精灵资源加载完成: 成功 ${successCount}/${queue.length} 只`)
         return true;
     }
 
@@ -766,24 +825,35 @@ export class FightMapComponent extends Component {
         const config = getConfig()
         const promiseQueue: Promise<any>[] = []
         promiseQueue.push(new Promise(res => {
-            resources.loadDir("fight-resource"  , SpriteFrame , (err , s) => {
-                if (err) return error(err)
+            resources.loadDir("fight-resource" , SpriteFrame , (err , s) => {
+                if (err) {
+                    error('[Fight] ❌ 背景图片加载失败: ' + err)
+                    res(0)
+                    return
+                }
                 this.node.getComponent(Sprite).spriteFrame =
                     s[Math.floor(Math.random() * s.length)]
+                log(`[Fight] ✅ 背景图片加载完成 (共 ${s.length} 张, 已随机选中 1 张)`)
                 res(1)
             })
         }))
         promiseQueue.push(new Promise(res => {
             resources.loadDir("music-resource/fight/bg_music" , AudioClip , (err , s) => {
-                if (err) return error(err)
+                if (err) {
+                    error('[Fight] ❌ 背景音乐加载失败: ' + err)
+                    res(0)
+                    return
+                }
                 const audioSource = this.node.getComponent(AudioSource)
                 audioSource.clip = s[Math.floor(Math.random() * s.length)]
                 audioSource.volume = config.volume * config.volumeDetail.fight
                 audioSource.play()
+                log(`[Fight] ✅ 背景音乐加载完成 (共 ${s.length} 首, 已随机播放 1 首)`)
                 res(1)
             })
         }))
-        return Promise.all(promiseQueue)
+        await Promise.all(promiseQueue)
+        log('[Fight] ✅ 场景资源(背景图+音乐)全部就绪')
     }
 
     private fightSuccess() {

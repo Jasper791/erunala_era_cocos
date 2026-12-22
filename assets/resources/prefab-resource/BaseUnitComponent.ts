@@ -121,9 +121,9 @@ export abstract class BaseUnitComponent extends Component {
         }
         // 缩放程度
         this.node.getChildByName("DrangoNode").setScale(
-            (unitCreateData.characterScale || 1) * 0.3 * (this.$direction === "left" ? -1 : 1) * (unitMateData.animationDirection === "left" ? 1 : -1) * unitMateData.animationScale,
-            (unitCreateData.characterScale || 1) * 0.3 * unitMateData.animationScale,
-            (unitCreateData.characterScale || 1) * 0.3 * unitMateData.animationScale,
+            (unitCreateData.characterScale || 1) * 0.22 * (this.$direction === "left" ? -1 : 1) * (unitMateData.animationDirection === "left" ? 1 : -1) * unitMateData.animationScale,
+            (unitCreateData.characterScale || 1) * 0.22 * unitMateData.animationScale,
+            (unitCreateData.characterScale || 1) * 0.22 * unitMateData.animationScale,
         )
         // boss标志
         if (unitCreateData.isBoss) {
@@ -286,18 +286,22 @@ export abstract class BaseUnitComponent extends Component {
                 this.$state.energy >= this.$state.maxEnergy &&
                 ((this.state.otherState.isSilent <= 0))
             ) {
-                if (this.$fightMap.playAnimation) {
-                    await this.$state.skillBehavior(this, this.$fightMap)
-                }
+                try {
+                    if (this.$fightMap.playAnimation) {
+                        await this.$state.skillBehavior(this, this.$fightMap)
+                    }
+                } catch {}
                 this.$state.energy = 0
                 this.updateUi()
                 await this.$state.skillSettleAccount(this, this.$fightMap)
             } else {
                 if (this.$state.energy >= this.$state.maxEnergy)
                     this.showString("沉默", {r: 200, g: 200, b: 200})
-                if (this.$fightMap.playAnimation) {
-                    await this.$state.attackBehavior(this, this.$fightMap)
-                }
+                try {
+                    if (this.$fightMap.playAnimation) {
+                        await this.$state.attackBehavior(this, this.$fightMap)
+                    }
+                } catch {}
                 this.$state.energy += 20
                 await this.$state.attackSettleAccount(this, this.$fightMap)
                 this.updateUi()
@@ -434,31 +438,39 @@ export abstract class BaseUnitComponent extends Component {
         // 穿甲生效
         if (target)
             defence -= defence * (target.$state.pierce / (target.$state.pierce + 1000))
-        // 格挡生效 否则播放受伤动画
-        if (Math.random() * 200 < block) {
-            defence *= 1.8
-            // 播放格挡动画
-            if (this.$fightMap.playAnimation) {
-                const blockEffect = this.node.getChildByName("BlockEffect")
-                const blockEffectAnimation = blockEffect.getComponent(Animation)
-                blockEffect.active = true
-                blockEffectAnimation.play("blockEffect")
-                blockEffectAnimation.getState(blockEffectAnimation.clips[0].name)
-                    .speed = this.$animationTimeScale
-                blockEffectAnimation
-                    .once(Animation.EventType.STOP , () => blockEffect.active = false)
-            }
-        } else if (this.$fightMap.playAnimation)
-            await this.playCharacterAnimation(this.hurtAnimation , 1 , false)
+        // 格挡判断
+        const isBlocked = Math.random() * 200 < block
+        if (isBlocked) defence *= 1.8
         // 阵营生效
         let campAdd = 1
         if (target) {
             campAdd = getCampHurtRate(this , target)
             hurt *= campAdd
         }
-        // 伤害计算
+        // 伤害计算 — 先结算,保证动画失败也不影响
         let injury = Math.ceil((-hurt * (defence / (defence + 250)) + hurt))
         this.$state.hp -= injury
+        // 播放动画 — 失败不影响伤害结算
+        if (this.$fightMap.playAnimation) {
+            try {
+                if (isBlocked) {
+                    const blockEffect = this.node.getChildByName("BlockEffect")
+                    if (blockEffect) {
+                        const blockEffectAnimation = blockEffect.getComponent(Animation)
+                        if (blockEffectAnimation) {
+                            blockEffect.active = true
+                            blockEffectAnimation.play("blockEffect")
+                            blockEffectAnimation.getState(blockEffectAnimation.clips[0].name)
+                                .speed = this.$animationTimeScale
+                            blockEffectAnimation
+                                .once(Animation.EventType.STOP , () => blockEffect.active = false)
+                        }
+                    }
+                } else {
+                    await this.playCharacterAnimation(this.hurtAnimation , 1 , false)
+                }
+            } catch {}
+        }
         // 播放文字
         if (this.$fightMap.playAnimation) {
             this.showString(
@@ -534,6 +546,7 @@ export abstract class BaseUnitComponent extends Component {
             if (await this.state.onDizziness(target , this.$fightMap)) {
                 this.$state.otherState.isDizziness++
                 await this.$fightMap.listenRoundEvent(round , () => {
+                    if (!this.isValid || !this.$state?.otherState) return
                     this.$state.otherState.isDizziness--
                     complete && complete()
                 })
@@ -556,6 +569,7 @@ export abstract class BaseUnitComponent extends Component {
             if (await this.state.onSleep(target , this.$fightMap)) {
                 this.$state.otherState.isSleep++
                 await this.$fightMap.listenRoundEvent(round , () => {
+                    if (!this.isValid || !this.$state?.otherState) return
                     this.$state.otherState.isSleep--
                     complete && complete()
                 })
@@ -577,6 +591,7 @@ export abstract class BaseUnitComponent extends Component {
         if (await this.state.onDeBuff(this , "isSleep" , this.$fightMap)) {
             this.$state.otherState.isFrighten++
             await this.$fightMap.listenRoundEvent(round , () => {
+                if (!this.isValid || !this.$state?.otherState) return
                 this.$state.otherState.isFrighten--
                 complete && complete()
             })
@@ -678,12 +693,22 @@ export abstract class BaseUnitComponent extends Component {
                 const skData: any = buffEffectAnimation.skeletonData
                 if (!skData || !skData.skeletonJson) return
                 buffEffectNode.active = true
-                buffEffectAnimation.setAnimation(0, name, false)
-                buffEffectAnimation.setCompleteListener((trackEntry: sp.spine.TrackEntry) => {
-                    let spineAnimationName: any = trackEntry.animation?.name ?? "";
-                    if (name !== spineAnimationName) return
-                    buffEffectNode.active = false
-                })
+                // Spine Skeleton 在节点 onEnable 时才初始化内部 spine skeleton 实例，
+                // 刚 active=true 立即 setAnimation 会因为内部 skeleton 还是 null 而报错。
+                // 延迟到下一帧，等 Spine 组件完成初始化再播放。
+                buffEffectAnimation.scheduleOnce(() => {
+                    if (!buffEffectNode?.isValid || !buffEffectAnimation?.isValid) return
+                    try {
+                        buffEffectAnimation.setAnimation(0, name, false)
+                        buffEffectAnimation.setCompleteListener((trackEntry: sp.spine.TrackEntry) => {
+                            let spineAnimationName: any = trackEntry.animation?.name ?? "";
+                            if (name !== spineAnimationName) return
+                            buffEffectNode.active = false
+                        })
+                    } catch (e2) {
+                        console.warn('[extra] BuffEffect setAnimation failed in deferred:', name, e2)
+                    }
+                }, 0)
             } catch (e) {
                 console.warn('[extra] BuffEffect playAnimation failed:', name, e)
             }

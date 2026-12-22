@@ -28,8 +28,10 @@ export default class HttpApi {
     return new Promise<any>((resolve) => {
       const xhr = new XMLHttpRequest();
       xhr.timeout = sys.isNative ? 15000 : 10000;
+      let settled = false;
       xhr.onreadystatechange = () => {
         if (xhr.readyState !== 4) return;
+        settled = true;
         try {
           if (xhr.status >= 200 && xhr.status <= 207) {
             const res = JSON.parse(xhr.responseText);
@@ -49,10 +51,12 @@ export default class HttpApi {
         }
       };
       xhr.ontimeout = () => {
+        if (settled) return;
         console.warn(`[HttpApi] ${path} 请求超时`);
         resolve(null);
       };
       xhr.onerror = () => {
+        if (settled) return;
         console.warn(`[HttpApi] ${path} 网络错误`);
         resolve(null);
       };

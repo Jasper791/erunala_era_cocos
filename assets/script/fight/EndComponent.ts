@@ -82,8 +82,9 @@ export class EndComponent extends Component {
     }
 
     goBackHome() {
-        // 回城
-        util.scene.go("Home")
+        // 回城：回到主页并清空导航栈。不能用 scene.go("Home")(push)，
+        // 否则 Fight 会残留在新导航栈里，导致从 BlindBox 等场景返回时错误跳回战斗。
+        util.scene.home()
     }
 
     goUpHeroLevel() {

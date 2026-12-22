@@ -1,14 +1,14 @@
-import { _decorator, Component, find, instantiate, Label, Layout, Node, NodePool, Prefab, ScrollView, SpriteFrame, UITransform } from 'cc';
+import { _decorator, Component, find, instantiate, Label, Layout, Node, NodePool, Prefab, resources, ScrollView, SpriteFrame, UITransform } from 'cc';
+import { getConfig } from '../../common/Config';
 import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
 import type { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
 import { util } from '../../common/util/Util';
-import BagServiceNet, { BagAssetType } from '../../serviceNet/BagServiceNet';
-import type { BagAsset, BagPage } from '../../serviceNet/BagServiceNet';
+import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
 import { CategoryFilters } from '../../resources/prefab-resource/category-filters/CategoryFilters';
-import { ElveData, ElveItem } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
+import { ElveAttr, ElveData, ElveItem, ElveLevel } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 import { ElvesDetailScene } from './ElvesDetailScene';
-import { cachedElvesIcon, loadElvesIcon, toElvesRaw, toElvesView } from './ElvesView';
+import { elvesAttrOf } from './ElvesView';
 const { ccclass, property } = _decorator;
 
 /**
@@ -26,14 +26,24 @@ const CAMP_TO_KEY: Record<string, string> = {
 };
 
 const PAGE_SIZE = 40;
-/** 详情里连续左右切换时，停下来才查 15-2 */
+/** 详情里连续左右切换时，停下来才刷新 */
 const DETAIL_DELAY = 150;
 
-/** 列表里的一条：接口数据 + 卡片显示数据 + 项目内通用精灵数据 + 分类 */
+/** 星级 → 卡片等级（与 ElvesAllCharacterComponent 保持一致） */
+function starToElveLevel(star: number): ElveLevel {
+    if (star >= 10) return ElveLevel.SS;
+    if (star >= 8) return ElveLevel.S_PLUS;
+    if (star >= 5) return ElveLevel.S;
+    if (star >= 3) return ElveLevel.A;
+    return ElveLevel.B;
+}
+
+const iconCache = new Map<string, SpriteFrame>();
+
+/** 列表里的一条：项目内通用精灵数据 + 卡片显示数据 + 分类 */
 export interface ElvesListEntry {
-    asset: BagAsset;
-    view: ElveData;
     raw: ElvesCreateData;
+    view: ElveData;
     category: number;
 }
 
@@ -65,8 +75,7 @@ export class ElvesScene extends Component {
 
     private currentTab = 0;           // 0 = 全部，其余 = category-filters 的下标
     private allElves: ElvesListEntry[] = [];
-    private items = new Map<string, ElveItem>();   // assetId → 正在显示的卡片
-    private page = 0;                 // 已加载到第几页
+    private items = new Map<string, ElveItem>();   // entryKey → 正在显示的卡片
     private hasMore = false;
     private loadingMore = false;
     private loadToken = 0;            // 重新加载或离开页面后，旧请求的结果作废
@@ -99,17 +108,15 @@ export class ElvesScene extends Component {
     /** 重新拉第一页（挖矿、开盒后可调用） */
     public async reload() {
         const token = ++this.loadToken;
-        this.page = 0;
         this.hasMore = false;
         this.loadingMore = false;
         try {
-            const page = await LoadingManager.run(() => BagServiceNet.queryPage(BagAssetType.Elves, 1, PAGE_SIZE), '加载中');
+            await LoadingManager.run(() => ElvesServiceNet.queryElvesAll(), '加载中');
             if (token !== this.loadToken) return;
-            this.allElves = [];
-            this.appendPage(page);
+            const config = getConfig();
+            this.allElves = config.userData.elves.map(ec => this.toEntry(ec));
+            if (this.countLabel) this.countLabel.string = `共 ${this.allElves.length} 只`;
             this.refreshList();
-            if (page.miningSynced === false) this.toast('矿池数据暂未同步，可能缺少挖矿中的精灵');
-            this.fillViewport();
         } catch (e) {
             console.error('[ElvesScene] 查询精灵失败', e);
             if (token !== this.loadToken) return;
@@ -118,49 +125,41 @@ export class ElvesScene extends Component {
         }
     }
 
-    /** 滚动到底部、详情切到末尾时加载下一页 */
+    /** 滚动到底部：queryElvesAll 一次性加载全部，无需翻页 */
     private async loadMore() {
-        if (!this.hasMore || this.loadingMore) return;
-        const token = this.loadToken;
-        this.loadingMore = true;
-        try {
-            const page = await BagServiceNet.queryPage(BagAssetType.Elves, this.page + 1, PAGE_SIZE);
-            if (token !== this.loadToken) return;
-            this.renderEntries(this.appendPage(page));
-            this.syncDetail();
-        } catch (e) {
-            console.error('[ElvesScene] 加载下一页失败', e);
-            if (token === this.loadToken) this.toast(`加载更多失败：${this.messageOf(e)}`);
-            return;
-        } finally {
-            if (token === this.loadToken) this.loadingMore = false;
-        }
-        this.fillViewport();
+        return;
     }
 
-    /** 一页不够撑满列表时无法滚动，自动继续加载 */
+    /** 一页不够撑满列表时无法滚动，自动继续加载（一次性加载，无需处理） */
     private fillViewport() {
-        const content = this.scrollView?.content;
-        const contentUI = content?.getComponent(UITransform);
-        const viewUI = content?.parent?.getComponent(UITransform);
-        if (this.hasMore && contentUI && viewUI && contentUI.height <= viewUI.height) void this.loadMore();
+        return;
     }
 
-    /** 追加一页，返回新增的条目；翻页期间数据变动可能重复，按 assetId 去重 */
-    private appendPage(page: BagPage): ElvesListEntry[] {
-        this.page = page.current;
-        this.hasMore = page.list.length > 0 && page.current * page.size < page.total;
-        if (this.countLabel) this.countLabel.string = `共 ${page.total} 只`;
-        const known = new Set(this.allElves.map(e => e.asset.assetId));
-        const added = page.list.filter(vo => !known.has(vo.assetId)).map(vo => this.toEntry(vo));
-        this.allElves = this.allElves.concat(added);
-        return added;
-    }
-
-    private toEntry(asset: BagAsset): ElvesListEntry {
-        const raw = toElvesRaw(asset);
+    private toEntry(raw: ElvesCreateData): ElvesListEntry {
+        const view = this.toElveData(raw);
         const camp: string = ElvesEnum[raw.id]?.camp || '';
-        return { asset, raw, view: toElvesView(asset), category: this.campToCategory(camp) };
+        return { raw, view, category: this.campToCategory(camp) };
+    }
+
+    /** ElvesCreateData → 卡片显示数据（与 ElvesAllCharacterComponent 一致） */
+    private toElveData(raw: ElvesCreateData): ElveData {
+        const mateData = ElvesEnum[raw.id];
+        const fightUuids = new Set(getConfig().userData.elvesQueue.map(e => e.uuid));
+        const extra = raw.extra as any;
+        return {
+            id: Number(raw.id),
+            name: extra?.name || mateData?.name || '精灵',
+            level: starToElveLevel(raw.star || 1),
+            attr: elvesAttrOf(extra?.attr),
+            num: raw.lv,
+            star: raw.star,
+            isFight: !!raw.uuid && fightUuids.has(raw.uuid),
+            statusText: '',
+            sex: extra?.sex ?? 0,
+            isShiny: extra?.isShiny === 1,
+            isFirstEdition: extra?.isFirstEdition === 1,
+            generation: extra?.generation ?? null,
+        };
     }
 
     // ================= 分类 =================
@@ -202,7 +201,7 @@ export class ElvesScene extends Component {
             node.parent = content;
             const item = node.getComponent(ElveItem);
             if (!item) return;
-            this.items.set(entry.asset.assetId, item);
+            this.items.set(this.entryKey(entry), item);
             this.renderItem(item, entry);
         });
 
@@ -214,18 +213,24 @@ export class ElvesScene extends Component {
 
     private renderItem(item: ElveItem, entry: ElvesListEntry) {
         const view = entry.view;
-        view.icon = cachedElvesIcon(entry.asset);
+        const key = entry.raw.id;
+        view.icon = iconCache.get(key);
         // 复用节点时先还原默认头像，防止显示上一个精灵的头像
         if (!view.icon && item.petIcon) item.petIcon.spriteFrame = this.defaultIcon;
         item.init(view, () => this.onElfClick(entry));
         if (view.icon) return;
 
-        loadElvesIcon(entry.asset).then(frame => {
-            if (!frame) return;
-            view.icon = frame;
+        resources.load(`elves-resource/${key}/avatar/spriteFrame`, SpriteFrame, (err, frame) => {
+            if (err || !frame) return;
+            iconCache.set(key, frame);
             // 加载完时卡片还显示同一个精灵才赋值
             if (this.isValid && item.isValid && item.data === view && item.petIcon) item.petIcon.spriteFrame = frame;
         });
+    }
+
+    /** 列表条目的唯一 key：优先 serverId，兜底 id */
+    private entryKey(entry: ElvesListEntry): string {
+        return entry.raw.serverId ?? entry.raw.id;
     }
 
     private getItemNode(): Node {
@@ -306,46 +311,29 @@ export class ElvesScene extends Component {
         };
     }
 
-    /** 先用列表数据显示，15-2 返回后刷新详情和对应卡片 */
+    /** 详情左右切换时，从本地已有数据刷新对应卡片（queryElvesAll 已加载全部） */
     private async loadDetail(assetId: string) {
         if (this.detailAssetId === assetId) return;
         this.detailAssetId = assetId;
         await new Promise(resolve => setTimeout(resolve, DETAIL_DELAY));
         if (!this.isValid || this.detailAssetId !== assetId) return;
-        try {
-            const asset = await BagServiceNet.queryDetail(BagAssetType.Elves, assetId);
-            if (!this.isValid) return;
-            const entry = this.allElves.find(e => e.asset.assetId === assetId);
-            if (!entry) return;
-            Object.assign(entry, this.toEntry(asset));
-            const item = this.items.get(assetId);
-            if (item?.isValid) this.renderItem(item, entry);
-            if (this.detail?.isValid && this.detail.current === entry) this.detail.refreshCurrent();
-        } catch (e: any) {
-            console.error('[ElvesScene] 查询精灵详情失败', e);
-            if (!this.isValid || this.detailAssetId !== assetId) return;
-            this.detailAssetId = '';
-            if (!this.detail?.isValid || !this.detail.node.active) return;
-            if (e?.code === 404) {
-                this.toast('该精灵已不在背包中');
-                this.detail.close();
-                void this.reload();
-            } else if (e?.code === 503) {
-                this.toast('数据暂不可用，请稍后重试');
-            } else {
-                this.toast(`详情加载失败：${this.messageOf(e)}`);
-            }
-        }
+        const entry = this.allElves.find(e => (e.raw.serverId ?? e.raw.id) === assetId);
+        if (!entry) return;
+        // 从 config 最新数据重建显示
+        Object.assign(entry, this.toEntry(entry.raw));
+        const item = this.items.get(assetId);
+        if (item?.isValid) this.renderItem(item, entry);
+        if (this.detail?.isValid && this.detail.current === entry) this.detail.refreshCurrent();
     }
 
-    /** 翻页后，如果详情开着，把更长的列表同步过去 */
+    /** 详情开着时同步列表（一次性加载，基本不会触发） */
     private syncDetail() {
         const detail = this.detail;
         if (!detail || !detail.isValid || !detail.node.active) return;
         const cur = detail.current;
         if (!cur) return;
         const list = this.getCurrentList();
-        const index = list.findIndex(e => e.asset.assetId === cur.raw.serverId);
+        const index = list.findIndex(e => (e.raw.serverId ?? e.raw.id) === (cur.raw.serverId ?? cur.raw.id));
         if (index < 0) return;
         detail.updateList(list, index);
     }

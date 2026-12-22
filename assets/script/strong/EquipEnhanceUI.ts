@@ -79,8 +79,18 @@ export class EquipEnhanceUI extends Component {
     }
 
     onDestroy() {
-        this.enhanceBtn?.node.off(Button.EventType.CLICK, this.onClickEnhance, this);
-        this.numberInput?.node.off('value-changed', this.refreshPanel, this);
+        if (this.enhanceBtn?.node?.isValid) {
+            this.enhanceBtn.node.off(Button.EventType.CLICK, this.onClickEnhance, this);
+        }
+        if (this.numberInput?.node?.isValid) {
+            this.numberInput.node.off('value-changed', this.refreshPanel, this);
+        }
+        if (this.maxBtn?.node?.isValid) {
+            this.maxBtn.node.off(Button.EventType.CLICK);
+        }
+        if (this.minBtn?.node?.isValid) {
+            this.minBtn.node.off(Button.EventType.CLICK);
+        }
     }
 
     /** 对外接口:从背包系统传入装备列表和材料数量 */

@@ -40,6 +40,11 @@ export class PreLoadingManager {
     private _node: Node | null = null;
     private _comp: PreLoading | null = null;
     private _showing: Promise<PreLoading> | null = null;
+    private _locked = false;
+
+    /** 锁定后 hide() 将被忽略,直到 unlock() — 用于跨场景切换时防止外部提前关闭加载界面 */
+    lock() { this._locked = true; }
+    unlock() { this._locked = false; }
 
     /** 手动指定预制体(优先于 resources 加载) */
     setPrefab(prefab: Prefab) {
@@ -68,6 +73,7 @@ export class PreLoadingManager {
 
     /** 隐藏并销毁（active=false 立即从画面消失 → 等进度条走完 → destroy 释放内存） */
     async hide(): Promise<void> {
+        if (this._locked) return;
         if (this._showing) await this._showing.catch(() => { });
         const node = this._node;
         this._node = null;

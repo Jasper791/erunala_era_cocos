@@ -1,10 +1,10 @@
 import { _decorator, Asset, AssetManager, AudioClip, AudioSource, Component, director, EventTouch, find, Node, Prefab, resources, tween, Vec3 } from 'cc';
 import { util } from '../../common/util/Util';
 import { getConfig } from '../../common/Config';
-import { SceneNavigator } from '../common/SceneNavigator';
 import { CharacterEnum } from '../../common/game/character/CharacterEnum';
 import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
 import { common } from '../../common/Common';
+import { SceneNavigator } from '../common/sceneNavigator/SceneNavigator';
 const { ccclass, property } = _decorator;
 
 @ccclass('MapComponent')
@@ -65,12 +65,12 @@ export class MapComponent extends Component {
 
     // 打开商店场景
     public async OpenMarketMap() {
-       SceneNavigator.push('Market')
+       await util.scene.go('Market')
     }
 
     // 打开盲盒
     public async OpenBlindBoxMap() {
-       SceneNavigator.push('BlindBox')
+       await util.scene.go('BlindBox')
     }
 
     // 打开竞技场 → 直接进入 Fight.scene
@@ -138,7 +138,7 @@ export class MapComponent extends Component {
     
     // 打开融合
     public async OpenMergeMap() {
-        SceneNavigator.push("Merge")
+        await util.scene.go("Merge")
     }
 
     // 打开繁殖

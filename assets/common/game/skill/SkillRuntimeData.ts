@@ -24,12 +24,15 @@ class SkillRuntimeData {
     private static configCache: any[] | null = null
     private static configPromise: Promise<any[]> | null = null
 
-    /** ����˼��ܽӿ��Ƿ���á�һ����⵽ 404/����Ӧ�����Ϊ false�������������� HTTP ���á� */
+    /** 技能修炼接口是否可用。一旦遇到 404/响应异常就置为 false，后续不再 HTTP 请求 */
     private static apiAvailable: boolean | null = null
+
+    /** 首个技能 HTTP 请求的在途 Promise，避免并发重复请求 */
+    private static skillInFlight: Promise<SkillRuntime[]> | null = null
 
     private static markApiUnavailable(): void {
         if (SkillRuntimeData.apiAvailable !== false) {
-            console.warn('[SkillRuntimeData] ����˼��ܽӿڲ����ã������������� HTTP ����')
+            console.warn('[SkillRuntimeData] 技能修炼接口不可用，后续跳过 HTTP 请求')
             SkillRuntimeData.apiAvailable = false
         }
     }
@@ -76,14 +79,26 @@ class SkillRuntimeData {
             this.heroCache.set(hid, [])
             return []
         }
+        // 如果已有首个请求在途，直接复用，避免并发重复 HTTP
+        if (this.skillInFlight) {
+            await this.skillInFlight.catch(() => {})
+            if (this.apiAvailable === false) {
+                this.heroCache.set(hid, [])
+                return []
+            }
+        }
         let raw: any = null
         try {
-            raw = await HttpApi.getHeroSkills(hid)
+            const req = HttpApi.getHeroSkills(hid)
+            this.skillInFlight = req
+            raw = await req
         } catch (e) {
             this.markApiUnavailable()
+            this.skillInFlight = null
             this.heroCache.set(hid, [])
             return []
         }
+        this.skillInFlight = null
         if (raw == null) {
             this.markApiUnavailable()
             this.heroCache.set(hid, [])
@@ -117,14 +132,26 @@ class SkillRuntimeData {
             this.elvesCache.set(eid, [])
             return []
         }
+        // 如果已有首个请求在途，直接复用，避免并发重复 HTTP
+        if (this.skillInFlight) {
+            await this.skillInFlight.catch(() => {})
+            if (this.apiAvailable === false) {
+                this.elvesCache.set(eid, [])
+                return []
+            }
+        }
         let raw: any = null
         try {
-            raw = await HttpApi.getElvesSkills(eid)
+            const req = HttpApi.getElvesSkills(eid)
+            this.skillInFlight = req
+            raw = await req
         } catch (e) {
             this.markApiUnavailable()
+            this.skillInFlight = null
             this.elvesCache.set(eid, [])
             return []
         }
+        this.skillInFlight = null
         if (raw == null) {
             this.markApiUnavailable()
             this.elvesCache.set(eid, [])
@@ -158,9 +185,12 @@ class SkillRuntimeData {
     ): Promise<number> {
         if (!serverId) return fallbackPercent / 100
         try {
-            const skills = kind === "hero"
-                ? await this.fetchHeroSkills(serverId)
-                : await this.fetchElvesSkills(serverId)
+            // 战斗循环中不能长时间等待 HTTP，1.5s 超时直接用 fallback，避免拖慢战斗节奏
+            const skillsPromise = kind === "hero"
+                ? this.fetchHeroSkills(serverId)
+                : this.fetchElvesSkills(serverId)
+            const timeoutPromise = new Promise<SkillRuntime[]>((res) => setTimeout(() => res([]), 1500))
+            const skills = await Promise.race([skillsPromise, timeoutPromise])
             if (skills && skills.length > 0) {
                 const ev = skills[0].effectiveValue
                 if (ev > 0) return ev / 100
@@ -178,6 +208,7 @@ class SkillRuntimeData {
         this.elvesNftLvCache.clear()
         this.configCache = null
         this.apiAvailable = null
+        this.skillInFlight = null
     }
 }
 

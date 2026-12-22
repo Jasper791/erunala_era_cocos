@@ -2848,8 +2848,8 @@
     },
     "_enabled": true,
     "__prefab": null,
-    "designWidth": 1280,
-    "designHeight": 720,
+    "designWidth": 720,
+    "designHeight": 1280,
     "bgNode": null,
     "safeAreaNode": null,
     "_id": "6b8p7p3kBCT744hMyNH3GE"

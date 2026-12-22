@@ -135,7 +135,7 @@ export class BlindeBoxProgress extends Component {
 
     private _stopShake() {
         this.unscheduleAllCallbacks();
-        if (!this.chest) return;
+        if (!this.chest || !this.chest.isValid) return;
         Tween.stopAllByTarget(this.chest);
         if (this.chest?.isValid) {
             this.chest.setPosition(this._origin);

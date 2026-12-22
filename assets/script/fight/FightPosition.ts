@@ -1,6 +1,6 @@
-const COL_X = 240
-const ROW_GAP = 230
-const ROW0_Y = 360
+const COL_X = 180
+const ROW_GAP = 170
+const ROW0_Y = 280
 
 export const BottomPosition: {x: number , y: number}[][] = [
     [{x: -COL_X, y: -ROW0_Y}        , {x: 0, y: -ROW0_Y}        , {x: COL_X, y: -ROW0_Y}]        ,
@@ -14,7 +14,7 @@ export const TopPosition: {x: number , y: number}[][] = [
     [{x: -COL_X, y: (ROW0_Y + ROW_GAP*2)}    , {x: 0, y: (ROW0_Y + ROW_GAP*2)}    , {x: COL_X, y: (ROW0_Y + ROW_GAP*2)}]    ,
 ]
 
-const ATTACK_OFFSET = 160
+const ATTACK_OFFSET = 120
 
 export const BottomAttackPosition: {x: number , y: number}[][] = []
 export const TopAttackPosition: {x: number , y: number}[][] = []

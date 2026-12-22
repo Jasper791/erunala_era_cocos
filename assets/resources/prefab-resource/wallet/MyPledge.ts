@@ -44,7 +44,7 @@ export class MyPledge extends Component {
         checkBindings('MyPledge', {
             icon: this.icon, nameLabel: this.nameLabel, amountLabel: this.amountLabel, daysLabel: this.daysLabel,
             heldNum: this.heldNum, yesterdayNum: this.yesterdayNum, totalNum: this.totalNum, apyNum: this.apyNum,
-            redeemBtn: this.redeemBtn, claimBtn: this.claimBtn,
+            redeemBtn: this.redeemBtn,
         });
         this.redeemBtn?.node.on(Button.EventType.CLICK, this.onClickRedeem, this);
         this.claimBtn?.node.on(Button.EventType.CLICK, this.onClickClaim, this);

@@ -267,8 +267,8 @@ export class ElveItem extends BaseListItem<ElveData> {
             this._marks.fontSize = 14;
             this._marks.lineHeight = 16;
             const outline = node.addComponent(LabelOutline);
-            outline.color = new Color(65, 76, 96, 255);
-            outline.width = 2;
+            outline.outlineColor = new Color(65, 76, 96, 255);
+            outline.outlineWidth = 2;
             node.parent = parent;
         }
         this._marks.string = lines.join('\n');
