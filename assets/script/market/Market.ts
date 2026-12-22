@@ -5,6 +5,8 @@ import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingM
 import { BuyPop } from '../../resources/prefab-resource/market/buy/BuyPop';
 import { MarketItem } from '../../resources/prefab-resource/market/market-item/MarketItem';
 import type { MarketData } from '../../resources/prefab-resource/market/market-item/MarketData';
+import { ListPopupManager } from '../../resources/prefab-resource/popup-summary/list-pupop/ListPopupManager';
+import type { BuyRecordData } from '../../resources/prefab-resource/market/buy-record-item/BuyRecordItem';
 import { util } from '../../common/util/Util';
 import { SceneNavigatorManager } from '../common/sceneNavigator/SceneNavigatorManager';
 import TokenBalance from '../common/TokenBalance';
@@ -16,6 +18,9 @@ import type { MarketTask } from './MarketTx';
 import type { MarketEntry, MarketSource } from './MarketTypes';
 import { ShopMarket } from './ShopMarket';
 const { ccclass, property } = _decorator;
+
+/** 购买记录 item 预制体路径（相对 resources，不带扩展名） */
+const BUY_RECORD_ITEM_PATH = 'prefab-resource/market/buy-record/buy-record-item';
 
 function errorText(err: unknown): string {
     return err instanceof Error ? err.message : String(err);
@@ -29,6 +34,9 @@ function errorText(err: unknown): string {
 export class Market extends Component {
     @property({ type: Button, tooltip: '返回按钮' })
     backBtn: Button = null!;
+
+    @property({ type: Button, tooltip: '购买记录按钮' })
+    recordBtn: Button = null!;
 
     @property({ type: ScrollView, tooltip: 'PageBody 上的 ScrollView' })
     scrollView: ScrollView = null!;
@@ -62,6 +70,7 @@ export class Market extends Component {
     onLoad() {
         if (this.buyPop) this.buyPop.node.active = false;
         this.backBtn?.node.on(Button.EventType.CLICK, () => { SceneNavigatorManager.back(); });
+        this.recordBtn?.node.on(Button.EventType.CLICK, () => { void this.showBuyRecords(); });
         this.scrollView?.node.on(ScrollView.EventType.SCROLL_TO_BOTTOM, this.loadMore, this);
     }
 
@@ -197,6 +206,52 @@ export class Market extends Component {
             currencyIcon: icon,
             num: entry.stock,
         };
+    }
+
+    // ================= 购买记录 =================
+
+    /** 打开购买记录弹窗 */
+    async showBuyRecords() {
+        if (this._busy || this.buyPop?.isShowing) return;
+        this._busy = true;
+        try {
+            const first = await LoadingManager.run(() => this.loadBuyRecords(1), '加载中');
+            if (!this.isValid) return;
+
+            let page = 1;
+            let hasMore = first.hasMore;
+            await ListPopupManager.show<BuyRecordData>({
+                title: '购买记录',
+                itemPrefabPath: BUY_RECORD_ITEM_PATH,
+                items: first.records,
+                onLoadMore: async () => {
+                    if (!hasMore) return [];
+                    try {
+                        const next = await this.loadBuyRecords(page + 1);
+                        page++;
+                        hasMore = next.hasMore;
+                        return next.records;
+                    } catch (err) {
+                        console.error('[Market] 加载更多购买记录失败', err);
+                        if (this.isValid) this.toast(`加载更多失败：${errorText(err)}`);
+                        return [];
+                    }
+                },
+            });
+        } catch (err) {
+            console.error('[Market] 加载购买记录失败', err);
+            if (this.isValid) this.toast(`购买记录加载失败：${errorText(err)}`);
+        } finally {
+            this._busy = false;
+        }
+    }
+
+    /** TODO: 换成真实的购买记录接口，目前返回的是测试数据 */
+    private async loadBuyRecords(page: number): Promise<{ records: BuyRecordData[]; hasMore: boolean }> {
+        const records: BuyRecordData[] = page === 1
+            ? [{ time: Date.now(), name: '测试商品', num: 2, price: 100 }]
+            : [];
+        return { records, hasMore: false };
     }
 
     // ================= 购买与撤单 =================
