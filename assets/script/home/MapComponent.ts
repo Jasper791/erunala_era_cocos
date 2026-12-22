@@ -60,7 +60,7 @@ export class MapComponent extends Component {
 
     // 打开晶矿场
     public async OpenMiningMap() {
-         SceneNavigator.push('Mining')
+         SceneNavigator.push('mine')
     }
 
     // 打开商店场景

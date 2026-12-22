@@ -8,7 +8,7 @@ import ServiceNetBasic from "./ServiceNetBasic";
 
 /** 精灵集合类型，stake 的第二个参数（不是稀有度） */
 export const ELVES_NFT_TYPE = 2;
-/** 10-4 / 10-5 / 10-9 服务端单页上限 */
+/** 10-4 / 10-5 / 10-9 / 10-13 服务端单页上限 */
 const MAX_PAGE_SIZE = 50;
 const REQUEST_TIMEOUT = 10000;
 
@@ -17,6 +17,8 @@ export interface MiningCommon {
   chainId: number;
   poolAddress: string;
   nftType: number;
+  /** 服务端 Unix 秒，用于计算时长 */
+  serverTime?: number;
 }
 
 /** 10-10 合约配置 */
@@ -57,6 +59,60 @@ export interface MiningPosition {
   name?: string | null;
   image?: string | null;
   rarityTier?: number | null;
+  level?: number | null;
+  star?: number | null;
+  attr?: number | null;
+  /** 预计每小时收益（ERA/时） */
+  expectedHourlyReward?: string | null;
+  /** 单只精灵当前待领取 ERA，未知时为空 */
+  pendingAmount?: string | null;
+  pendingRawAmount?: string | null;
+}
+
+/** 10-13 停挖后冷却中的精灵，到期后回到 10-4 */
+export interface MiningCoolingElves {
+  tokenId: string;
+  name?: string | null;
+  image?: string | null;
+  rarityTier?: number | null;
+  /** 冷却结束时间，Unix 秒 */
+  cooldownEndTime: number;
+  /** 服务端返回时的剩余秒数，倒计时以它为准 */
+  remainingSeconds: number;
+}
+
+/** 10-11 / 10-12 矿池产出币种 */
+export interface MiningRewardToken {
+  symbol: string;
+  icon?: string | null;
+  /** 每小时产出区间，两端都有值才显示 */
+  minHourlyReward?: string | null;
+  maxHourlyReward?: string | null;
+  /** 以下仅 10-12 返回；未知或未接入的币种为 null */
+  expectedHourlyReward?: string | null;
+  pendingAmount?: string | null;
+  pendingRawAmount?: string | null;
+}
+
+/** 10-11 首页矿池 */
+export interface MiningPool {
+  /** 展示配置编号，不传给钱包 */
+  poolId: number;
+  poolName: string;
+  poolIcon?: string | null;
+  mining: boolean;
+  miningCount: number;
+  maxElves: number;
+  rewardTokens: MiningRewardToken[];
+}
+
+/** 10-12 矿池详情 */
+export interface MiningPoolDetail extends MiningCommon, MiningPool {
+  poolBanner?: string | null;
+  /** 停挖后的冷却时长（秒） */
+  cooldownSeconds: number;
+  description?: string | null;
+  elvesList: MiningPosition[];
 }
 
 export interface MiningPage<T> extends MiningCommon {
@@ -167,7 +223,7 @@ export default class MiningServiceNet extends ServiceNetBasic {
       if (v) MiningServiceNet.rewardConfig = v;
     });
 
-    // ===== 精灵挖矿 10-4 ~ 10-10 =====
+    // ===== 精灵挖矿 10-4 ~ 10-13 =====
     [
       MiningCmd.QueryAvailableElves,
       MiningCmd.QueryMyElvesMining,
@@ -176,6 +232,9 @@ export default class MiningServiceNet extends ServiceNetBasic {
       MiningCmd.QueryMiningTxResult,
       MiningCmd.QueryMiningHistory,
       MiningCmd.QueryMiningContractInfo,
+      MiningCmd.QueryMiningPoolList,
+      MiningCmd.QueryMiningPoolDetail,
+      MiningCmd.QueryCoolingElves,
     ].forEach((subCmd) => {
       HandleMgr.addHandler(CmdDataModel.MiningCmd, subCmd, (d: Uint8Array) => {
         MiningServiceNet.resolveRequest(subCmd, d);
@@ -267,6 +326,36 @@ export default class MiningServiceNet extends ServiceNetBasic {
   /** 10-9 历史流水 */
   public static queryMiningHistory(pageNum = 1, pageSize = 20): Promise<MiningHistoryPage> {
     return MiningServiceNet.request(MiningCmd.QueryMiningHistory, "挖矿历史流水", { pageNum, pageSize });
+  }
+
+  /** 10-11 矿池首页 */
+  public static queryMiningPoolList(): Promise<MiningPool[]> {
+    return MiningServiceNet.request(MiningCmd.QueryMiningPoolList, "矿池首页").then((body) => {
+      if (!Array.isArray(body.list)) throw new Error("矿池首页数据格式错误");
+      return body.list as MiningPool[];
+    });
+  }
+
+  /** 10-12 矿池详情，poolId 来自 10-11 */
+  public static queryMiningPoolDetail(poolId: number): Promise<MiningPoolDetail> {
+    return MiningServiceNet.request(
+      MiningCmd.QueryMiningPoolDetail,
+      "矿池详情",
+      { data: JSON.stringify({ poolId }) },
+    ).then((detail) => {
+      // 回包须与请求对应，避免显示成别的矿池
+      if (detail.poolId !== poolId || !Array.isArray(detail.elvesList) || !Array.isArray(detail.rewardTokens)
+        || !detail.elvesList.every((item: any) => isUint(item?.tokenId))) {
+        throw new Error("矿池详情数据格式错误");
+      }
+      return detail as MiningPoolDetail;
+    });
+  }
+
+  /** 10-13 冷却中（全部页） */
+  public static queryAllCoolingElves(): Promise<MiningCoolingElves[]> {
+    return MiningServiceNet.collectPages<MiningCoolingElves>((n) =>
+      MiningServiceNet.requestPage(MiningCmd.QueryCoolingElves, "冷却中的精灵", n, MAX_PAGE_SIZE));
   }
 
   // ================= 内部 =================

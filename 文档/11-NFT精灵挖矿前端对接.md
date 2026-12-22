@@ -2,13 +2,15 @@
 
 适用于 Cocos 客户端、ioGame 主路由 `10` 和 ethers v6。钱包负责签名，服务端提供精灵、链上持仓、收益、历史和回执查询。每次操作一只精灵，使用字符串 `tokenId`。无需传 `miningId` 或 `stakingId`。旧矿池接口 10-0 至 10-3 不参与此流程。
 
-**页面上将待领取金额标为「钱包矿池待领取」**。数量、算力只统计精灵，收益涵盖该钱包在 MiningPool 的全部 NFT。单只精灵可以领取，领取前没有该精灵独立的待领金额。
+**10-5 展示单只精灵待领取，10-12 展示精灵待领取合计。** 10-6 和 10-7 的待领取涵盖钱包在 MiningPool 的全部 NFT，单独标为「钱包矿池待领取」，不要重复相加。
 
 ## 1. 页面与接口
 
 | 用户操作 | 调用 | 前端处理 |
 | --- | --- | --- |
-| 首次进入 | 10-10、10-4、10-7 | 校验钱包配置，展示背包和汇总 |
+| 首次进入 | 10-11、10-10 | 展示矿池列表，校验钱包配置 |
+| 点击矿池 | 10-12 | 用列表返回的 poolId 查询详情 |
+| 冷却中 | 10-13 | 只读卡片，到期刷新冷却和空闲列表 |
 | 选择精灵 | 10-4 | 仅返回服务端判定可质押的精灵，持仓查 10-5 |
 | 放入挖矿 | 钱包授权 → 钱包质押 → 10-8 | 成功后刷新 10-4、10-5、10-7 |
 | 查看挖矿中 | 10-5 | 按开始时间倒序展示精灵和算力 |
@@ -23,12 +25,12 @@
 | 字段 | 类型 | 必填 | 含义、取值与默认行为 |
 | --- | --- | --- | --- |
 | cmd | 整数 | 是 | 协议头主命令，固定 10，不放进 RequestProto |
-| subCmd | 整数 | 是 | 协议头子命令，4 至 10，见第 1 节 |
-| id | int64 | 否 | 这七个接口均不读取，省略即可，不填 NFT 编号 |
+| subCmd | 整数 | 是 | 协议头子命令，4 至 13，见第 1 节 |
+| id | int64 | 否 | 这些接口均不读取，省略即可，不填 NFT 编号 |
 | token | string | 是 | 当前登录会话令牌。所有请求都要传，失效后重新登录 |
 | address | string | 否 | 服务端用令牌中的钱包地址覆盖并转小写，传此字段不能查询其他钱包 |
-| Data | string | 仅 10-8 | 首字母大写。10-8 传序列化后的 JSON 对象，长度最多 256 个字符。其他接口忽略，可省略或传字符串 `"{}"` |
-| pageNum | int32 | 否 | 仅 10-4、10-5、10-9 使用。页码从 1 开始，省略或小于 1 按 1 |
+| Data | string | 10-8、10-12 | 首字母大写。分别传包含 txHash、poolId 的 JSON 字符串，长度最多 256 个字符。其他接口忽略，可省略或传字符串 `"{}"` |
+| pageNum | int32 | 否 | 仅 10-4、10-5、10-9、10-13 使用。页码从 1 开始，省略或小于 1 按 1 |
 | pageSize | int32 | 否 | 仅上述分页接口使用。每页条数，省略或非正数按 20，大于 50 按 50 |
 | method | int32 | 否 | 可填 subCmd，省略不影响路由。服务端按协议头选择接口 |
 
@@ -70,6 +72,7 @@
 | --- | --- | --- | --- |
 | chainId | 整数 | 必返 | 当前配置网络的链 ID，测试网示例 1320。与钱包网络核对 |
 | poolAddress | string | 必返 | MiningPool 地址，0x 加 40 位十六进制字符。是授权对象和挖矿交易目标 |
+| serverTime | 整数 | 必返 | 服务端 Unix 秒，供倒计时和时长计算 |
 | nftType | 整数 | 必返 | 精灵集合类型，固定 2，调用 stake 的第二个参数。不是稀有度 |
 
 ### 2.4 Cocos 请求适配与分页
@@ -97,10 +100,10 @@ const bag = await mining.inventory(1, 20);
 const overview = await mining.summary();
 ```
 
-分页参数放在 RequestProto 外层。pageNum 从 1 开始，pageSize 默认 20，最大 50。10-4、10-5、10-9 支持分页。除 10-8 外均可省略 Data。以下是编码前的请求示例。
+分页参数放在 RequestProto 外层。pageNum 从 1 开始，pageSize 默认 20，最大 50。10-4、10-5、10-9、10-13 支持分页。除 10-8、10-12 外均可省略 Data。以下是编码前的请求示例。
 
 ```js
-// 10-4、10-5、10-9
+// 10-4、10-5、10-9、10-13
 const page = { token, pageNum: 1, pageSize: 20 };
 // 10-6、10-7、10-10
 const simple = { token };
@@ -110,15 +113,15 @@ const check = { token, Data: JSON.stringify({ txHash }) };
 
 外层成功时 code 为 200，method 等于子命令。失败时先处理 msg，勿解析空 data。400 表示参数错误，503 表示服务或链上数据暂不可用。会话失效时走项目登录流程。**接口请求成功不代表交易成功**，10-8 需另看业务 status。
 
-## 3. 七个接口的请求与业务返回
+## 3. 十个接口的请求与业务返回
 
-以下展示 JSON.parse(res.data) 后的示例。地址、编号、金额及时间均为演示数据。所有接口都含 chainId、poolAddress、nftType，除 10-10 外示例省略这三个公共字段。地址必须动态读取。
+以下展示 JSON.parse(res.data) 后的示例。地址、编号、金额及时间均为演示数据。所有接口都含 chainId、poolAddress、nftType，除 10-10 外示例省略这公共字段。地址必须动态读取。
 
 ### 10-10 获取合约配置 · queryMiningContractInfo
 
 **请求**　主命令 10，子命令 10。仅需 `token`。无业务 Data，无分页。
 
-**返回**　含第 2.3 节的三个公共字段及下表字段。
+**返回**　含第 2.3 节的公共字段及下表字段。
 
 | 字段路径 | 类型 | 返回条件 | 含义、单位与处理 |
 | --- | --- | --- | --- |
@@ -139,11 +142,15 @@ const check = { token, Data: JSON.stringify({ txHash }) };
 
 核对钱包 chainId 和 owner。nftAddress 是精灵 ERC-721 合约，poolAddress 是授权对象和挖矿交易目标。nftType 为 2。canStake 表示矿池未暂停且集合地址匹配，仅控制新增质押。为 false 时仍可查看记录，不要据此隐藏已有持仓。
 
+### 精灵卡片共用字段
+
+10-4、10-5、10-12 的 elvesList 和 10-13 均补充 level（等级）、star（星级）、attr（属性编号），整数可空，未同步时隐藏对应标识。10-4、10-5 和详情持仓还返回 expectedHourlyReward（ERA/时，十进制字符串，向下截断到四位小数，缓存 15 秒）。缺失或 null 显示「--」，不能用时长乘预估值推算实际收益。
+
 ### 10-4 精灵背包 · queryAvailableElves
 
 **请求**　主命令 10，子命令 4。必传 `token`，选传 `pageNum`、`pageSize`，默认第 1 页、每页 20 条。无业务 Data。
 
-**返回**　含第 2.3 节的三个公共字段及下表字段。
+**返回**　含第 2.3 节的公共字段及下表字段。
 
 | 字段路径 | 类型 | 返回条件 | 含义、单位与处理 |
 | --- | --- | --- | --- |
@@ -158,7 +165,7 @@ const check = { token, Data: JSON.stringify({ txHash }) };
 | `list[].canStake` | boolean | 必返 | 仅返回 true，签名前仍需确认链上状态 |
 | `list[].reason` | string | 必返 | 保留兼容字段，值为空字符串 |
 
-调用 `mining.inventory(1, 20)`。服务端先排除挖矿、布阵、战斗、繁殖、上架、驻守和其他占用，再分页。
+调用 `mining.inventory(1, 20)`。矿池隐藏、暂停或达到容量上限时返回空列表。服务端先排除挖矿、挖矿冷却、布阵、战斗、繁殖、上架、驻守和其他占用，再分页。
 
 ```json
 {
@@ -175,7 +182,7 @@ const check = { token, Data: JSON.stringify({ txHash }) };
 
 **请求**　主命令 10，子命令 5。必传 `token`，选传 `pageNum`、`pageSize`，默认第 1 页、每页 20 条。无业务 Data。
 
-**返回**　含第 2.3 节的三个公共字段及下表字段。
+**返回**　含第 2.3 节的公共字段及下表字段。
 
 | 字段路径 | 类型 | 返回条件 | 含义、单位与处理 |
 | --- | --- | --- | --- |
@@ -184,6 +191,8 @@ const check = { token, Data: JSON.stringify({ txHash }) };
 | `list[].tokenId` | string | 必返 | 精灵 NFT 编号，十进制整数字符串，领取和退出时使用 |
 | `list[].status` | 整数 | 必返 | 固定 2，表示挖矿中。此处不使用背包字段 miningStatus |
 | `list[].startTime` | string | 必返 | 开始质押的 Unix 秒整数字符串，转日期时乘 1000 |
+| `list[].pendingAmount` | string | 可空 | 单只精灵当前待领取 ERA，保留完整精度，缺失显示「--」 |
+| `list[].pendingRawAmount` | string | 可空 | pendingReward(uint256) 原始整数，精度查询失败时仍可能有值 |
 | `list[].lastClaimTime` | string | 必返 | 最近领取的 Unix 秒整数字符串，"0" 时显示「暂无」 |
 | `list[].power` | string | 必返 | 本只精灵的链上算力，十进制整数字符串，不按代币精度换算 |
 | `list[].name` | string | 可空 | 精灵名称，元数据缺失时用 tokenId 作为标题 |
@@ -196,7 +205,7 @@ const check = { token, Data: JSON.stringify({ txHash }) };
 {
   "total": 1,
   "list": [
-    {"tokenId":"1002","status":2,"startTime":"1797300000","lastClaimTime":"0","power":"120","name":"水晶精灵","image":"1002.png","rarityTier":4}
+    {"tokenId":"1002","status":2,"startTime":"1797300000","lastClaimTime":"0","power":"120","pendingAmount":"10.25","pendingRawAmount":"10250000000000000000","name":"水晶精灵","image":"1002.png","rarityTier":4}
   ]
 }
 ```
@@ -207,7 +216,7 @@ startTime、lastClaimTime 是 Unix 秒字符串。用 `new Date(Number(item.star
 
 **请求**　主命令 10，子命令 6。仅需 `token`。无业务 Data，无分页。
 
-**返回**　含第 2.3 节的三个公共字段及下表字段。
+**返回**　含第 2.3 节的公共字段及下表字段。
 
 | 字段路径 | 类型 | 返回条件 | 含义、单位与处理 |
 | --- | --- | --- | --- |
@@ -239,7 +248,7 @@ pendingAmount 已换算，直接显示「28.56 ERA」。rawAmount 是最小单�
 
 **请求**　主命令 10，子命令 7。仅需 `token`。无业务 Data，无分页。
 
-**返回**　含第 2.3 节的三个公共字段及下表字段。
+**返回**　含第 2.3 节的公共字段及下表字段。
 
 | 字段路径 | 类型 | 返回条件 | 含义、单位与处理 |
 | --- | --- | --- | --- |
@@ -277,7 +286,7 @@ stakingCount 和 power 是精灵数量及总算力。claimedAmount 是该钱包�
 | --- | --- | --- | --- |
 | `Data.txHash` | string | 是 | 钱包发送质押、领取或退出交易后返回的完整哈希，格式为 `0x` 加 64 位十六进制字符。先构造 `{ txHash }` 再用 JSON.stringify 序列化为 Data |
 
-**返回**　含第 2.3 节的三个公共字段及下表字段。
+**返回**　含第 2.3 节的公共字段及下表字段。
 
 | 字段路径 | 类型 | 返回条件 | 含义、单位与处理 |
 | --- | --- | --- | --- |
@@ -314,7 +323,7 @@ stakingCount 和 power 是精灵数量及总算力。claimedAmount 是该钱包�
 
 **请求**　主命令 10，子命令 9。必传 `token`，选传 `pageNum`、`pageSize`，默认第 1 页、每页 20 条。无业务 Data。
 
-**返回**　含第 2.3 节的三个公共字段及下表字段。
+**返回**　含第 2.3 节的公共字段及下表字段。
 
 | 字段路径 | 类型 | 返回条件 | 含义、单位与处理 |
 | --- | --- | --- | --- |
@@ -344,6 +353,71 @@ stakingCount 和 power 是精灵数量及总算力。claimedAmount 是该钱包�
 ```
 
 list 是精灵操作历史，action 为小写 stake 或 unstake。claims 是全钱包矿池领取记录，不含 tokenId。recordedAt 是扫链入库时间，单位为秒。两个数组使用同一组分页参数分别取页，无 total。分 Tab 时各自维护页码并只取对应数组。合并展示时两个数组都不足 pageSize 才停止翻页。交易成功后历史可能延迟，勿据此重复发交易。
+
+### 10-11 矿池首页 · queryMiningPoolList
+
+仅传登录 token。第一期只展示当前 MiningPool，配置隐藏时 list 为空。poolId 是展示配置编号，不传给钱包。以下示例省略链、地址、NFT 类型等公共字段，资源名和数值仅作示例。
+
+```json
+{
+  "serverTime": 1800000000,
+  "list": [{
+    "poolId": 7, "poolName": "精灵矿池", "poolIcon": "mine_red",
+    "mining": true, "miningCount": 1, "maxElves": 6,
+    "rewardTokens": [{"symbol":"ERA","icon":"era","minHourlyReward":null,"maxHourlyReward":null}]
+  }]
+}
+```
+
+按 list 顺序绘制矿池。mining 为 true 时展示「挖矿中 · miningCount 只精灵」。图标和横幅为空用客户端默认资源。rewardTokens 是展示配置，区间是每小时产出说明，两端都有值才显示。
+
+### 10-12 矿池详情 · queryMiningPoolDetail
+
+传 token 和 `Data: JSON.stringify({poolId: 7})`。poolId 必须是列表返回的正整数，编号错误或已隐藏返回 400，重新拉取首页。
+
+```json
+{
+  "serverTime":1800000000, "poolId":7, "poolName":"精灵矿池",
+  "poolIcon":"mine_red", "poolBanner":"banner", "mining":true,
+  "miningCount":1, "maxElves":6, "cooldownSeconds":86400,
+  "description":"收益随精灵变化，停挖后进入挖矿冷却期。",
+  "rewardTokens":[{"symbol":"ERA","icon":"era","minHourlyReward":null,"maxHourlyReward":null,
+                   "expectedHourlyReward":"12.3400","pendingAmount":"10.25","pendingRawAmount":"10250000000000000000"}],
+  "elvesList":[{"tokenId":"42","status":2,"name":"火焰精灵","image":"42.png",
+                "level":60,"star":5,"attr":1,"startTime":"1799926800","lastClaimTime":"0",
+                "power":"100","expectedHourlyReward":"12.3400","pendingAmount":"10.25","pendingRawAmount":"10250000000000000000"}]
+}
+```
+
+- elvesList 返回全部精灵持仓，字段同 10-5。用 `Math.max(0, serverTime - Number(startTime))` 计算已挖秒数。空池显示 description 和 cooldownSeconds，满池禁用添加。10-10 的 canStake 仅表示合约可用，选取前仍查 10-4。
+- ERA 预计时收益为各精灵展示值之和，空池为 "0.0000"，任一预估缺失时为 null。其他币种的预估和待领均为 null。隐藏未接入的双币结算及一键停挖。
+- rewardTokens 中 ERA 的 pendingAmount、pendingRawAmount 分别汇总全部在挖精灵的对应值，空池返回字符串 "0"，任一项缺失则对应合计为 null。单只待领已包含衰减，不再乘时长。详情可见时每 15 秒刷新 10-12，收获后经 10-8 核验再刷新。钱包总待领单独查 10-6。
+- 仅用原有钱包方法逐只收获或停挖。隐藏矿池仍允许通过 10-5 管理已有持仓。
+
+### 10-13 冷却中的精灵 · queryCoolingElves
+
+请求同 10-4，按 NFT 编号倒序分页。三个标签分别调用 10-4、10-5、10-13。
+
+```json
+{
+  "serverTime":1800000000,"total":1,
+  "list":[{"tokenId":"42","name":"火焰精灵","image":"42.png","level":60,"star":5,"attr":1,
+           "rarityTier":5,"wear":1,"miningStatus":3,"canStake":false,
+           "cooldownEndTime":1800080890,"remainingSeconds":80890}]
+}
+```
+
+miningStatus=3 只用于挖矿冷却页。卡片置灰，cooldownEndTime 为 Unix 秒。用 remainingSeconds 减去收到响应后经过的秒数，显示 22:28:10，小时可超过 23。到零、切回前台时重查 10-13 和 10-4。仅在 10-4 中出现才允许选择。
+
+```js
+const home = await request(10, 11);
+if (home.list.length) {
+  const detail = await request(10, 12, { data: JSON.stringify({ poolId: home.list[0].poolId }) });
+}
+const cooling = await request(10, 13, { pageNum: 1, pageSize: 20 });
+```
+
+停挖从成功退出区块开始计时，默认 24 小时。收获、失败和取消不会启动冷却。冷却跟随 NFT，仅限制挖矿候选。10-8 确认后刷新首页、详情及三个标签。扫链质押记录或资产归属尚未同步时可能暂缺卡片，稍后重查，勿重复发交易。容量和冷却只在服务端筛选，钱包直接调用合约仍可绕过。
 
 ## 4. 钱包按钮接入
 
@@ -375,7 +449,7 @@ async function operate(action, item) {
 
 1. 点击后禁用该精灵的重复操作。用户拒签时恢复按钮。若授权已成功但质押被取消，下一次重新检查授权。
 2. 广播后出现超时或断线，按原账户、网络和矿池恢复记录。只调用 `mining.receipt(txHash)`，不自动重发。建议每 3 秒查询，等待 60 秒后转为手动刷新。超时不等于失败。
-3. 重连查回执时自行核对 events。确认目标操作成功后清除待处理记录，刷新 10-4、10-5、10-7。服务端对持仓与待领取金额缓存 5 秒，匹配回执后会主动失效。
+3. 重连查回执时自行核对 events。确认目标操作成功后清除待处理记录，刷新 10-4、10-5、10-7、10-11、10-12、10-13。服务端对持仓与待领取金额缓存 5 秒，匹配回执后会主动失效。
 4. 退出后以 10-5 不再包含该 tokenId、10-4 恢复空闲为准。若历史暂未同步，展示「记录同步中」。
 
 ## 5. 联调验收

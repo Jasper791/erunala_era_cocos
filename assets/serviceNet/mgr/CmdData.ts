@@ -134,6 +134,9 @@ export enum MiningCmd {
   QueryMiningTxResult = 8,
   QueryMiningHistory = 9,
   QueryMiningContractInfo = 10,
+  QueryMiningPoolList = 11,
+  QueryMiningPoolDetail = 12,
+  QueryCoolingElves = 13,
 }
 
 export enum BattleCmd {

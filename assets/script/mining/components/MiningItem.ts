@@ -1,5 +1,6 @@
 import { _decorator, Component, Label, Sprite, Button } from 'cc';
 import { ImageLoader } from '../../../common/util/resource/ImageLoader';
+import { getConfig } from '../../../common/Config';
 const { ccclass, property } = _decorator;
 
 export interface MiningPet {
@@ -12,6 +13,7 @@ export interface MiningPet {
     isMining: boolean;          // 是否正在挖矿
     startTime: number;          // 开始挖矿时间戳(ms), 0 表示未知
     power?: string;             // 算力 (仅挖矿中)
+    pendingText?: string;       // 待领取收益, 如 "10.25ERA"; 传了就显示收益, 不传显示算力
     canStake?: boolean;         // 是否可质押 (仅背包)
     reason?: string;            // 不可质押的原因 (仅背包)
     isUse?: boolean;            // 挖矿中 / 已佩戴 (仅背包)
@@ -23,6 +25,14 @@ export function petImageSources(pet: MiningPet): string[] {
     if (pet.imageUrl) sources.push(pet.imageUrl);
     if (pet.resourceId) sources.push(`elves-resource/${pet.resourceId}/avatar/spriteFrame`);
     return sources;
+}
+
+/** tokenId -> 本地精灵资源编号: 优先用已加载的精灵数据, 否则用项目现有的临时映射规则 */
+export function elvesResourceId(tokenId: string): string | undefined {
+    const own = getConfig()?.userData?.elves?.find((e: any) => String(e.serverId) === tokenId);
+    if (own) return String(own.id);
+    const n = Number(tokenId);
+    return Number.isSafeInteger(n) && n > 200000 ? String((n - 200001) % 3 + 1) : undefined;
 }
 
 /** 时长格式化: 0天20时20分 */
@@ -63,8 +73,11 @@ export class MiningItem extends Component {
         ImageLoader.setSprite(this.iconSprite, petImageSources(data));
         if (this.levelLabel) this.levelLabel.string = data.level === undefined ? '' : String(data.level);
         if (this.nameLabel) this.nameLabel.string = data.name;
-        // 接口没有单只精灵的待领金额, 这里展示该精灵的算力
-        if (this.rewardLabel) this.rewardLabel.string = `算力: ${data.power ?? '--'}`;
+        if (this.rewardLabel) {
+            this.rewardLabel.string = data.pendingText !== undefined
+                ? `收益: ${data.pendingText}`
+                : `算力: ${data.power ?? '--'}`;
+        }
         this.refreshTime();
     }
 

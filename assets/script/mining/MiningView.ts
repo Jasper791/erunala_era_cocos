@@ -1,8 +1,8 @@
 import {
-    _decorator, Component, Node, Prefab, instantiate, ScrollView, Button, Layout, Label, find, isValid,
+    _decorator, Component, Node, Prefab, instantiate, ScrollView, Button, Layout, Label, UITransform, Game, game,
+    find, isValid,
 } from 'cc';
-import { MiningItem } from './components/MiningItem';
-import type { MiningPet } from './components/MiningItem';
+import { coolingPet, idlePet, miningPet } from './components/MinePets';
 
 // TODO: 按你项目里 Tabs.ts 实际存放的位置修改路径
 import { Tabs } from './components/Tabs';
@@ -10,15 +10,14 @@ import { SelectMineItem } from './components/SelectMineItem';
 import type { SelectMinePet } from './components/SelectMineItem';
 // TODO: 按实际存放位置修改以下路径
 import { HarvestContentTip, MiningReward } from './components/HarvestContentTip';
-import { StopMiningTip } from './components/StopMiningTip';
 import { ConfirmOptions } from '../../resources/prefab-resource/popup-summary/confirm-dialog/ConfirmDialog';
 import { DialogManager } from '../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager';
 import MiningServiceNet from '../../serviceNet/MiningServiceNet';
-import type { MiningBagElves, MiningPendingReward, MiningPosition, MiningSummary } from '../../serviceNet/MiningServiceNet';
+import type { MiningPendingReward, MiningSummary } from '../../serviceNet/MiningServiceNet';
 import MiningContract, { formatTokenAmount } from './MiningContract';
 import type { MiningTxOutcome } from './MiningContract';
 import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
-import { getConfig } from '../../common/Config';
+import { truncateAmount as shortAmount } from '../common/utils/number';
 import { util } from '../../common/util/Util';
 import { ImageLoader } from '../../common/util/resource/ImageLoader';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
@@ -28,10 +27,18 @@ import { GainPop, GainType } from '../../resources/prefab-resource/gain-pop/Gain
 
 const { ccclass, property } = _decorator;
 
-type Tab = 'mining' | 'select';
+type Tab = 'mining' | 'select' | 'cooling';
 
-/** Tabs 里配置的 type(0/1) 对应的页签, 顺序要和 setTabs 一致 */
-const TAB_BY_TYPE: Tab[] = ['mining', 'select'];
+/** 页签顺序, 下标即 Tabs 的 type */
+const TAB_BY_TYPE: Tab[] = ['mining', 'select', 'cooling'];
+const TAB_TITLE: Record<Tab, string> = { mining: '挖矿中', select: '空闲中', cooling: '冷却中' };
+const EMPTY_TEXT: Record<Tab, string> = {
+    mining: '暂无挖矿', select: '暂无空闲的精灵', cooling: '暂无冷却中的精灵',
+};
+/** 三个标签之间的间距 */
+const TAB_SPACING = 8;
+/** 冷却到期后重查的最小间隔(ms), 服务端稍有延迟时避免每秒请求 */
+const COOLING_RETRY = 5000;
 
 /** 目前一次只能质押一个 (合约 stake 只接收一个 nftId) */
 const MAX_STAKE_COUNT = 1;
@@ -43,28 +50,20 @@ const ERA_ICON_KEY = 'A';
 const GAIN_POP_PATH = 'prefab-resource/gain-pop/gain-pop';
 const ERA_ICON_PATH = 'ui-resource/wallet/icon-ERA/spriteFrame';
 
-/** 显示用: 小数最多保留 6 位 (直接截断, 不进位) */
-function shortAmount(amount: string): string {
-    const [whole, fraction = ''] = amount.split('.');
-    const cut = fraction.slice(0, 6).replace(/0+$/, '');
-    return cut ? `${whole}.${cut}` : whole;
-}
-
 @ccclass('MiningView')
 export class MiningView extends Component {
-    // ===== 顶部标签 (Tabs 预制体: 挖矿中 / 选择挖矿) =====
+    // ===== 顶部标签 (Tabs 预制体: 挖矿中 / 空闲中 / 冷却中) =====
     @property(Tabs) tabs: Tabs = null!;
 
-    // ===== 列表 (两个页签共用一个 ScrollView, 切换时改 content 的 Layout) =====
+    // ===== 列表 (三个页签共用一个 ScrollView 和 select-mine-item 预制体) =====
     @property({ type: ScrollView, tooltip: '共用的列表 ScrollView (PageBody 上的 ScrollView)' })
     scrollView: ScrollView = null!;
-    @property(Prefab) miningItemPrefab: Prefab = null!;
-    @property(Prefab) selectItemPrefab: Prefab = null!;
+    @property({ type: Prefab, tooltip: '列表每一项: select-mine-item' }) selectItemPrefab: Prefab = null!;
     @property(Node) emptyNode: Node = null!;       // “暂无挖矿”皮卡丘
 
     // ===== 底部按钮 =====
     @property(Button) oneKeyBtn: Button = null!;   // 一键收获（挖矿中）
-    @property(Button) startBtn: Button = null!;    // 挖矿（选择挖矿）
+    @property(Button) startBtn: Button = null!;    // 挖矿（空闲中）
 
     // ===== 汇总 (可选, 不绑定则不显示) =====
     @property({ type: Label, tooltip: '可选: 钱包矿池待领取 (该钱包全部 NFT 的收益, 每 15 秒刷新)' })
@@ -77,19 +76,19 @@ export class MiningView extends Component {
     @property({ type: Prefab, tooltip: '收获确认内容预制体: harvest-content-tip' })
     harvestTipPrefab: Prefab = null!;
 
-    @property({ type: Prefab, tooltip: '停止挖矿确认内容预制体: stop-mining-tip' })
-    stopTipPrefab: Prefab = null!;
-
     @property({ type: Node, tooltip: '弹窗挂载节点, 建议拖 Canvas (显示在最上层); 不填则挂在本节点下' })
     popupRoot: Node = null!;
 
     private _tab: Tab = 'mining';
-    private _miningPets: MiningPet[] = [];          // 10-5 挖矿中
-    private _bagPets: SelectMinePet[] = [];             // 10-4 可质押的精灵
+    private _miningPets: SelectMinePet[] = [];      // 10-5 挖矿中
+    private _bagPets: SelectMinePet[] = [];         // 10-4 空闲中 (可质押)
+    private _coolingPets: SelectMinePet[] = [];     // 10-13 冷却中
+    private _coolingLoading = false;
+    private _coolingRetryAt = 0;
     private _pending: MiningPendingReward | null = null;   // 最近一次成功的待领取
     private _pendingLoading = false;
     private _selectedIds = new Set<string>();
-    private _items: { node: Node; refreshTime?(): void }[] = [];
+    private _items: SelectMineItem[] = [];
     private _timer = 0;
     private _busy = false;          // 防止重复点击请求
     private _popupOpen = false;     // 弹窗打开中
@@ -98,6 +97,11 @@ export class MiningView extends Component {
     onLoad() {
         this.oneKeyBtn.node.on(Button.EventType.CLICK, this.onHarvestAll, this);
         this.startBtn.node.on(Button.EventType.CLICK, this.onStartMining, this);
+        game.on(Game.EVENT_SHOW, this.reloadCooling, this);     // 切回前台时重查冷却
+    }
+
+    onDestroy() {
+        game.off(Game.EVENT_SHOW, this.reloadCooling, this);
     }
 
     async start() {
@@ -134,7 +138,9 @@ export class MiningView extends Component {
         this._timer += dt;
         if (this._timer >= 1) {
             this._timer = 0;
-            this._items.forEach(i => i.node.activeInHierarchy && i.refreshTime?.());
+            this._items.forEach(i => i.node.activeInHierarchy && i.refreshTime());
+            const now = Date.now();
+            if (now >= this._coolingRetryAt && this._coolingPets.some(p => p.coolEndAt! <= now)) this.reloadCooling();
         }
     }
 
@@ -143,22 +149,29 @@ export class MiningView extends Component {
         return isValid(this) && isValid(this.node);
     }
 
-    /** 顶部标签: 挖矿中 / 选择挖矿 */
+    /** 顶部标签: 挖矿中 / 空闲中 / 冷却中 */
     private initTabs() {
         if (!this.tabs) {
             console.error('[MiningView] 未设置 tabs (Tabs 组件)');
             return;
         }
         const onClick = (tab: { type?: any }) => this.switchTab(TAB_BY_TYPE[tab.type as number]);
-        this.tabs.setTabs([
-            { title: '挖矿中', type: 0, onClick },
-            { title: '选择挖矿', type: 1, onClick },
-        ], 0);
+        this.tabs.setTabs(TAB_BY_TYPE.map((tab, type) => ({ title: TAB_TITLE[tab], type, onClick })), 0);
+
+        // 预制体按两个标签设计; 标签栏左边是返回按钮, 三个标签要收紧间距才不会超出屏幕
+        const wrap = this.tabs.content;
+        const layout = wrap?.getComponent(Layout);
+        const itemWidth = this.tabs.selectTemplate?.getComponent(UITransform)?.width;
+        if (layout && itemWidth) {
+            const count = TAB_BY_TYPE.length;
+            layout.spacingX = TAB_SPACING;
+            wrap.getComponent(UITransform)!.width = layout.paddingLeft + itemWidth * count + layout.spacingX * (count - 1);
+        }
     }
 
     // ================= 数据 =================
 
-    /** 刷新 10-4 背包、10-5 挖矿中、10-7 汇总; 某个接口失败时保留它上一次的数据 */
+    /** 刷新 10-4 空闲中、10-5 挖矿中、10-13 冷却中、10-7 汇总; 某个接口失败时保留它上一次的数据 */
     private async loadData() {
         const errors: string[] = [];
         const guard = <T>(p: Promise<T>): Promise<T | null> => p.catch((e: any): null => {
@@ -166,15 +179,17 @@ export class MiningView extends Component {
             errors.push(e?.message ?? String(e));
             return null;
         });
-        const [bag, positions, summary] = await Promise.all([
+        const [bag, positions, cooling, summary] = await Promise.all([
             guard(MiningServiceNet.queryAllAvailableElves()),
             guard(MiningServiceNet.queryAllMyElvesMining()),
+            guard(MiningServiceNet.queryAllCoolingElves()),
             guard(MiningServiceNet.queryMiningSummary()),
         ]);
         if (!this.alive) return;
 
-        if (bag) this._bagPets = bag.map(e => this.fromBag(e));
-        if (positions) this._miningPets = positions.map(e => this.fromPosition(e));
+        if (bag) this._bagPets = bag.map(idlePet);
+        if (positions) this._miningPets = positions.map(miningPet);
+        if (cooling) this._coolingPets = cooling.map(coolingPet);
         if (summary) {
             this.applyPending(summary);
             this.renderSummary(summary);
@@ -182,41 +197,25 @@ export class MiningView extends Component {
         if (errors.length > 0) this.toast(`挖矿数据加载失败：${errors[0]}`);
     }
 
-    private fromBag(e: MiningBagElves): SelectMinePet {
-        return {
-            id: e.tokenId,
-            name: e.name || `精灵 #${e.tokenId}`,
-            level: e.rarityTier ?? undefined,
-            type: 'pet',
-            imageUrl: e.image || undefined,
-            resourceId: this.elvesResourceId(e.tokenId),
-            isMining: false,
-            startTime: 0,
-            canStake: e.canStake,
-            reason: e.reason,
-            isUse: false,
-            profit: this.hourlyReward(e.expectedHourlyReward),
-        };
-    }
-
-    /** 10-4 expectedHourlyReward -> 预期收益显示值 (原样显示); 缺失时返回 undefined (显示 "--") */
-    private hourlyReward(v: string | number | null | undefined): string | undefined {
-        if (v === null || v === undefined || v === '') return undefined;
-        return String(v);   // 接口值直接显示, 不做换算 / 截断
-    }
-
-    private fromPosition(e: MiningPosition): MiningPet {
-        return {
-            id: e.tokenId,
-            name: e.name || `精灵 #${e.tokenId}`,
-            level: e.rarityTier ?? undefined,
-            type: 'pet',
-            imageUrl: e.image || undefined,
-            resourceId: this.elvesResourceId(e.tokenId),
-            isMining: true,
-            startTime: Number(e.startTime) * 1000,   // 接口是 Unix 秒
-            power: e.power,
-        };
+    /** 冷却到期 / 切回前台: 重查 10-13 和 10-4, 失败时保留原来的数据 */
+    private async reloadCooling() {
+        if (this._busy || this._popupOpen || this._coolingLoading || !UserTokenManager.hasToken) return;
+        this._coolingLoading = true;
+        try {
+            const [cooling, bag] = await Promise.all([
+                MiningServiceNet.queryAllCoolingElves(),
+                MiningServiceNet.queryAllAvailableElves(),
+            ]);
+            if (!this.alive || this._busy) return;      // 交易流程自己会刷新
+            this._coolingPets = cooling.map(coolingPet);
+            this._bagPets = bag.map(idlePet);
+            if (this._tab !== 'mining') this.refreshList();
+        } catch (e) {
+            console.warn('[MiningView] 刷新冷却列表失败:', e);
+        } finally {
+            this._coolingLoading = false;
+            this._coolingRetryAt = Date.now() + COOLING_RETRY;
+        }
     }
 
     /** 只有查询成功才覆盖, 失败时保留上次的值 */
@@ -252,16 +251,6 @@ export class MiningView extends Component {
             .then(() => { this._pendingLoading = false; });
     }
 
-    // ================= 图标 =================
-
-    /** tokenId -> 本地精灵资源编号: 优先用已加载的精灵数据, 否则用项目现有的临时映射规则 */
-    private elvesResourceId(tokenId: string): string | undefined {
-        const own = getConfig()?.userData?.elves?.find((e: any) => String(e.serverId) === tokenId);
-        if (own) return String(own.id);
-        const n = Number(tokenId);
-        return Number.isSafeInteger(n) && n > 200000 ? String((n - 200001) % 3 + 1) : undefined;
-    }
-
     // ================= 标签 =================
     private switchTab(tab: Tab) {
         this._tab = tab;
@@ -272,8 +261,9 @@ export class MiningView extends Component {
     }
 
     // ================= 列表 =================
-    private getShowList(): MiningPet[] {
+    private getShowList(): SelectMinePet[] {
         if (this._tab === 'mining') return this._miningPets;
+        if (this._tab === 'cooling') return this._coolingPets;
         return this._bagPets;
     }
 
@@ -285,7 +275,6 @@ export class MiningView extends Component {
         content.removeAllChildren();
         this._items.length = 0;
 
-        // 根据当前页签切换布局 (纵向列表 / 网格)
         this.applyLayout(content);
 
         const list = this.getShowList();
@@ -297,35 +286,24 @@ export class MiningView extends Component {
         this.updateStartBtn();
 
         this.emptyNode.active = list.length === 0;
-        // 10-4 只返回可质押的精灵, 没有可选的也要提示, 否则页面是空白的
-        this.emptyNode.getComponent(EmptyTip)?.setMessage(this._tab === 'mining' ? '暂无挖矿' : '暂无可挖矿的精灵');
-
-        const prefab = this._tab === 'mining' ? this.miningItemPrefab : this.selectItemPrefab;
+        this.emptyNode.getComponent(EmptyTip)?.setMessage(EMPTY_TEXT[this._tab]);
 
         for (const pet of list) {
-            const node = instantiate(prefab);
+            const node = instantiate(this.selectItemPrefab);
             content.addChild(node);
 
-            if (this._tab === 'mining') {
-                const item = node.getComponent(MiningItem)!;
-                item.setData(pet, {
-                    onStop: this.onStopOne.bind(this),
-                    onHarvest: this.onHarvestOne.bind(this),
-                });
-                this._items.push(item);
-            } else {
-                const item = node.getComponent(SelectMineItem);
-                if (!item) {
-                    console.error('[MiningView] selectItemPrefab 根节点缺少 SelectMineItem 组件');
-                    node.destroy();
-                    continue;
-                }
-                item.setData(pet as SelectMinePet, this._selectedIds.has(pet.id), {
-                    onCheckedChange: (it, checked) => this.onCheckedChange(it, checked),
-                    onDisabledClick: () => this.toast(pet.reason || '暂不可质押'),
-                });
-                this._items.push(item);
+            const item = node.getComponent(SelectMineItem);
+            if (!item) {
+                console.error('[MiningView] selectItemPrefab 根节点缺少 SelectMineItem 组件');
+                node.destroy();
+                continue;
             }
+            // 只有空闲中的可以勾选, 其它两个列表只展示
+            item.setData(pet, this._selectedIds.has(pet.id), this._tab === 'select' ? {
+                onCheckedChange: (it, checked) => this.onCheckedChange(it, checked),
+                onDisabledClick: () => this.toast(pet.reason || '暂不可质押'),
+            } : {});
+            this._items.push(item);
         }
 
         content.getComponent(Layout)?.updateLayout();
@@ -341,8 +319,7 @@ export class MiningView extends Component {
             this._selectedIds.clear();
             this._selectedIds.add(id);
             for (const it of this._items) {
-                if (!(it instanceof SelectMineItem) || it === item) continue;
-                if (previous.has(String(it.data.id))) it.setChecked(false);
+                if (it !== item && previous.has(String(it.data.id))) it.setChecked(false);
             }
         } else {
             this._selectedIds.delete(id);
@@ -354,14 +331,13 @@ export class MiningView extends Component {
         this.startBtn.interactable = this._selectedIds.size === MAX_STAKE_COUNT;
     }
 
-    /** 根据当前页签切换 content 的布局方式 */
+    /** 三个页签都是纵向列表 */
     private applyLayout(content: Node) {
         const layout = content.getComponent(Layout);
         if (!layout) {
             console.error('[MiningView] scrollView.content 上缺少 Layout 组件');
             return;
         }
-        // 挖矿中 / 选择挖矿 都是纵向列表
         layout.type = Layout.Type.VERTICAL;
         layout.resizeMode = Layout.ResizeMode.CONTAINER;
         layout.spacingY = 10;            // TODO: 按设计稿调整
@@ -372,7 +348,7 @@ export class MiningView extends Component {
 
     // ================= 操作 =================
 
-    /** 开始挖矿（选择挖矿页底部按钮）: 一次只质押一个 */
+    /** 开始挖矿（空闲中页底部按钮）: 一次只质押一个 */
     private async onStartMining() {
         if (this._busy || this._popupOpen) return;
         if (this._selectedIds.size === 0) {
@@ -399,33 +375,6 @@ export class MiningView extends Component {
                 else this.tabs.select(0);   // 跳回「挖矿中」, 会触发 switchTab('mining')
             },
         );
-    }
-
-    /** 停止挖矿(单个): 先弹窗确认 */
-    private async onStopOne(pet: MiningPet) {
-        if (this._busy || this._popupOpen) return;
-
-        const ok = await this.showStopPopup(pet);
-        if (!ok || !this.alive) return;
-
-        await this.runTx(() => MiningContract.unstake(pet.id, this.toastRoot));
-    }
-
-    /** 收获(单个): 先调合约 pendingReward 查该 NFT 待领取, 确认后调用合约 claimReward */
-    private async onHarvestOne(pet: MiningPet) {
-        if (this._busy || this._popupOpen) return;
-
-        const raw = await this.queryPending(() => MiningContract.pendingReward(pet.id));
-        if (raw === null || !this.alive) return;
-        if (raw === '0') {
-            this.toast('该精灵暂无可领取的收益');
-            return;
-        }
-
-        const ok = await this.showHarvestPopup(pet.name, await this.eraRewards(raw), '收获后收益将转入钱包，该NFT将继续保持挖矿状态');
-        if (!ok || !this.alive) return;
-
-        await this.runTx(() => MiningContract.claim(pet.id, this.toastRoot), undefined, o => this.showClaimResult(o));
     }
 
     /** 一键收获: 先调合约 getUserPendingRewards 查待领取总额, 确认后调用合约 claimAll */
@@ -482,7 +431,7 @@ export class MiningView extends Component {
         return amount === '—' ? null : shortAmount(amount);
     }
 
-    /** 执行一笔链上操作: 锁按钮 -> 钱包签名 -> 核验 -> 提示 -> 刷新 10-4 / 10-5 / 10-7 */
+    /** 执行一笔链上操作: 锁按钮 -> 钱包签名 -> 核验 -> 提示 -> 刷新 10-4 / 10-5 / 10-13 / 10-7 */
     private async runTx(
         send: () => Promise<MiningTxOutcome>,
         onSuccess?: () => void,
@@ -576,22 +525,6 @@ export class MiningView extends Component {
             contentNode: content,
             confirmText: '确认收获',
             cancelText: '取消',
-        });
-    }
-
-    /** 停止挖矿确认弹窗: 内容由 StopMiningTip 管理 */
-    private showStopPopup(pet: MiningPet): Promise<boolean> {
-        if (!this.stopTipPrefab) { console.error('[MiningView] 未设置 stopTipPrefab'); return Promise.resolve(false); }
-
-        const content = instantiate(this.stopTipPrefab);
-        const tip = content.getComponent(StopMiningTip);
-        tip?.setData({ name: pet.name });
-
-        return this.openConfirm({
-            title: '停止挖矿',
-            contentNode: content,
-            confirmText: '确认停止',
-            cancelText: '继续挖矿',
         });
     }
 

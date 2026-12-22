@@ -62,6 +62,13 @@ export function formatUnits(raw: string, decimals: number): string {
   return fraction ? `${digits.slice(0, split)}.${fraction}` : digits.slice(0, split);
 }
 
+/** 显示用：小数最多保留 digits 位（直接截断，不进位） */
+export function truncateAmount(amount: string, digits = 6): string {
+  const [whole, fraction = ""] = amount.split(".");
+  const cut = fraction.slice(0, digits).replace(/0+$/, "");
+  return cut ? `${whole}.${cut}` : whole;
+}
+
 /** 展示金额 → 最小单位，例如 ("1.5", 18) → "1500000000000000000"；多出的小数直接截断 */
 export function parseUnits(amount: string, decimals: number): string {
   const text = amount.trim();

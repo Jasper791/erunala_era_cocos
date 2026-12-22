@@ -821,6 +821,7 @@
     "backBtn": {
       "__id__": 16
     },
+    "recordBtn": null,
     "scrollView": null,
     "itemPrefab": {
       "__uuid__": "6ce270ea-7fb4-4c2d-9d01-05d1e85bc209",
