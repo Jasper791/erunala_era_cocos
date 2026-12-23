@@ -1,0 +1,331 @@
+/*
+ * 【新增 2026-12-23】PVE 关卡
+ * - 关卡主页：章节、地图、关卡详情，点击关卡后打开挑战页
+ * - 挂载：Level 场景 Canvas/mainpage
+ * - 接口：12-6 章节、12-7 地图、12-8 详情、12-14 挑战校验
+ * - 状态：地图和挑战页流程用模拟数据测过；打开战斗页的部分（startFight、openNextStage）未测试
+ */
+import { _decorator, Component, find, isValid, Layout, math, Node, ScrollView, UITransform, Vec2 } from 'cc';
+import { getConfig } from '../../common/Config';
+import { util } from '../../common/util/Util';
+import { FightEntry } from '../../resources/prefab-resource/level/fight-entry/FightEntry';
+import type { FightEntryData } from '../../resources/prefab-resource/level/fight-entry/FightEntry';
+import { FightPage } from '../../resources/prefab-resource/level/fight/FightPage';
+import { MapContent } from '../../resources/prefab-resource/level/level-map/MapContent';
+import {
+    LevelSeatData,
+    LevelSeatStatus,
+    LevelSeatType,
+} from '../../resources/prefab-resource/level/level-seat-item/LevelSeatItem';
+import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
+import { UserInfoComponent } from '../../resources/prefab-resource/userInfo/UserInfo';
+import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
+import PveStageServiceNet, { PveStageStatus, PveStageType } from '../../serviceNet/PveStageServiceNet';
+import type { PveChapter, PveStage } from '../../serviceNet/PveStageServiceNet';
+import { abbreviateString } from '../common/utils/text';
+
+const { ccclass, property } = _decorator;
+
+/** 接口关卡类型 -> 座位底图类型 */
+const SEAT_TYPES: Record<PveStageType, LevelSeatType> = {
+    [PveStageType.Normal]: LevelSeatType.NORMAL,
+    [PveStageType.Elite]: LevelSeatType.ELVES,
+    [PveStageType.Boss]: LevelSeatType.BOSS,
+};
+
+/** 章节及其在地图上占用的关卡数范围 */
+interface ChapterRange {
+    data: PveChapter;
+    /** 第几章, 从 1 开始 */
+    no: number;
+    start: number;
+    end: number;
+    state: 'none' | 'loading' | 'loaded';
+}
+
+/**
+ * 关卡主页 (Level 场景), 挂在 Canvas/mainpage 上
+ * 节点引用不拖也可以, 会按场景里的节点名自动查找
+ *
+ * 地图上显示的关卡数是跨章节连续编号的 (第 2 章第 1 关接着第 1 章最后一关),
+ * 与接口的 stageId 不一定相同, 请求接口一律用 stageId。
+ * 进入时只加载当前关所在章节, 其它章节在切换到对应地图时再加载。
+ */
+@ccclass('LevelMainPage')
+export class LevelMainPage extends Component {
+
+    @property({ type: ScrollView, displayName: '地图滚动区域', tooltip: 'map-wrap' })
+    scrollView: ScrollView | null = null;
+
+    @property({ type: MapContent, displayName: '关卡地图', tooltip: 'map-wrap/view/content/map-content' })
+    mapContent: MapContent | null = null;
+
+    @property({ type: UserInfoComponent, displayName: '用户信息', tooltip: 'UserInfoUi/UserInfo' })
+    userInfo: UserInfoComponent | null = null;
+
+    @property({ type: FightEntry, displayName: '挑战页', tooltip: 'Canvas/fight-entry' })
+    fightEntry: FightEntry | null = null;
+
+    @property({ type: FightPage, displayName: '战斗页', tooltip: 'Canvas/fight' })
+    fightPage: FightPage | null = null;
+
+    private _chapters: ChapterRange[] = [];
+    /** 地图上的关卡数 -> 接口关卡 */
+    private _stages = new Map<number, PveStage>();
+    /** 地图显示后要滚动到的关卡, 0 为不滚动 */
+    private _focusLevel = 0;
+    /** 请求中, 防止重复点击 */
+    private _busy = false;
+
+    protected onLoad() {
+        this.scrollView ??= this.node.getChildByName('map-wrap')?.getComponent(ScrollView) ?? null;
+        this.mapContent ??= this.node.getComponentInChildren(MapContent);
+        this.userInfo ??= this.node.getChildByPath('UserInfoUi/UserInfo')?.getComponent(UserInfoComponent) ?? null;
+        this.fightEntry ??= this.node.parent?.getChildByName('fight-entry')?.getComponent(FightEntry) ?? null;
+        this.fightPage ??= this.node.parent?.getChildByName('fight')?.getComponent(FightPage) ?? null;
+        if (this.mapContent) this.mapContent.onMapShown = (start, end) => this.onMapShown(start, end);
+    }
+
+    protected start() {
+        this.renderUserInfo();
+        void this.refresh();
+    }
+
+    /** 重新拉取关卡进度, 并定位到当前关 */
+    refresh(): Promise<void> {
+        return this.lock(() => this.loadProgress());
+    }
+
+    /** 等待网络期间场景可能已切走 */
+    private get alive(): boolean {
+        return isValid(this) && isValid(this.node);
+    }
+
+    // ================= 数据 =================
+
+    private async loadProgress() {
+        if (!this.mapContent) throw new Error('未找到关卡地图 map-content');
+        const { chapterList, currentChapterId, currentStageId } = await PveStageServiceNet.queryChapterList();
+        if (!this.alive) return;
+        if (chapterList.length === 0) throw new Error('暂无开放的关卡');
+
+        let count = 0;
+        this._stages.clear();
+        this._chapters = chapterList.map((data, i): ChapterRange => {
+            const start = count + 1;
+            count += data.totalStage;
+            return { data, no: i + 1, start, end: count, state: 'none' };
+        });
+
+        // 没有推荐关卡 (全部通关等) 时, 显示最后一个已解锁的章节
+        const chapter = this._chapters.find(c => c.data.chapterId === currentChapterId)
+            ?? this._chapters.filter(c => c.data.unlocked).pop()
+            ?? this._chapters[0];
+        await this.loadChapter(chapter);
+        if (!this.alive) return;
+
+        this._focusLevel = this.findFocusLevel(chapter, currentStageId);
+        // 等待期间其它章节可能也加载完了, 一并设置
+        const levels = Array.from(this._stages, ([level, stage]) => this.toSeatData(level, stage));
+        this.mapContent.setData(levels, data => this.onSelectLevel(data.level));
+        this.mapContent.showLevel(this._focusLevel);
+    }
+
+    /** 当前关; 没有当前关则取本章最后一个已通关的 */
+    private findFocusLevel(chapter: ChapterRange, currentStageId: number): number {
+        let focus = chapter.start;
+        for (let level = chapter.start; level <= chapter.end; level++) {
+            const stage = this._stages.get(level);
+            if (stage && stage.stageId === currentStageId) return level;
+            if (stage?.status === PveStageStatus.Passed) focus = level;
+        }
+        return focus;
+    }
+
+    private async loadChapter(chapter: ChapterRange): Promise<LevelSeatData[]> {
+        chapter.state = 'loading';
+        try {
+            const { stageList } = await PveStageServiceNet.queryChapterMap(chapter.data.chapterId);
+            // 等待期间已重新拉取, 这份数据作废
+            if (this._chapters.indexOf(chapter) < 0) return [];
+            if (stageList.length !== chapter.data.totalStage) {
+                console.warn(`[LevelMainPage] 章节 ${chapter.data.chapterId} 的关卡数不一致: `
+                    + `12-6 为 ${chapter.data.totalStage}, 12-7 为 ${stageList.length}`);
+            }
+            chapter.state = 'loaded';
+            // 多出的关卡会占用下一章的座位, 不显示
+            return stageList.slice(0, chapter.data.totalStage).map((stage, i) => {
+                const level = chapter.start + i;
+                this._stages.set(level, stage);
+                return this.toSeatData(level, stage);
+            });
+        } catch (e) {
+            chapter.state = 'none';     // 下次切到这张地图时重试
+            throw e;
+        }
+    }
+
+    private toSeatData(level: number, stage: PveStage): LevelSeatData {
+        return {
+            level,
+            type: SEAT_TYPES[stage.stageType] ?? LevelSeatType.NORMAL,
+            status: stage.status === PveStageStatus.Passed ? LevelSeatStatus.PASSED : LevelSeatStatus.NOT_PASSED,
+            isCurrent: !!stage.isCurrent,
+        };
+    }
+
+    // ================= 地图 =================
+
+    private onMapShown(start: number, end: number) {
+        if (this._focusLevel >= start && this._focusLevel <= end) {
+            this.scrollToLevel(this._focusLevel);
+            this._focusLevel = 0;
+        }
+        this._chapters
+            .filter(c => c.state === 'none' && c.start <= end && c.end >= start)
+            .forEach(c => void this.fillChapter(c));
+    }
+
+    /** 加载章节并补到地图上, 不影响正在看的位置 */
+    private async fillChapter(chapter: ChapterRange) {
+        try {
+            const levels = await this.loadChapter(chapter);
+            if (this.alive) this.mapContent?.updateLevels(levels);
+        } catch (e: any) {
+            console.error('[LevelMainPage] 加载章节失败:', chapter.data.chapterId, e);
+            this.toast(e?.message ?? String(e));
+        }
+    }
+
+    /** 把某一关滚动到屏幕中间 */
+    private scrollToLevel(level: number) {
+        const seat = this.mapContent?.getSeat(level);
+        const content = this.scrollView?.content?.getComponent(UITransform);
+        const view = this.scrollView?.view;
+        if (!seat || !content || !view) return;
+
+        // 刚切换的地图高度可能不同, 先让布局生效再计算位置
+        this.mapContent!.getComponent(Layout)?.updateLayout(true);
+        content.getComponent(Layout)?.updateLayout(true);
+
+        const top = content.height * (1 - content.anchorY);
+        const distance = top - content.convertToNodeSpaceAR(seat.worldPosition).y;
+        const max = Math.max(0, content.height - view.height);
+        this.scrollView!.scrollToOffset(new Vec2(0, math.clamp(distance - view.height / 2, 0, max)));
+    }
+
+    // ================= 点击关卡 =================
+
+    private onSelectLevel(level: number) {
+        const chapter = this._chapters.find(c => level >= c.start && level <= c.end);
+        const stage = this._stages.get(level);
+        if (!chapter || (!stage && chapter.state === 'loaded')) {
+            this.toast('关卡未开放');
+            return;
+        }
+        if (!stage) {
+            if (chapter.state === 'none') void this.fillChapter(chapter);
+            this.toast('关卡加载中，请稍候');
+            return;
+        }
+        if (stage.status === PveStageStatus.Closed) {
+            this.toast('关卡未开放');
+            return;
+        }
+        if (stage.status === PveStageStatus.Locked) {
+            this.toast((!chapter.data.unlocked && chapter.data.unlockDesc) || '请先通关前面的关卡');
+            return;
+        }
+        void this.lock(() => this.openStage(level, chapter.no, stage.stageId));
+    }
+
+    /** 加载关卡详情并打开挑战页 */
+    private async openStage(level: number, chapterNo: number, stageId: number) {
+        const detail = await PveStageServiceNet.queryStageDetail(stageId);
+        if (!this.alive) return;
+        if (!this.fightEntry) throw new Error('fight-entry 节点上没有挂 FightEntry 脚本');
+        this.fightEntry.show({ level, chapterNo, detail }, {
+            onChallenge: data => void this.lock(() => this.challenge(data)),
+        });
+    }
+
+    /** 依次校验已上阵的精灵 / 英雄, 用第一个可用的作为挑战凭证 */
+    private async challenge(data: FightEntryData) {
+        const { detail } = data;
+        if (!detail.formationReady) throw new Error('请先上阵精灵');
+        const nftIds = detail.isHero
+            ? getConfig().userData.characterQueue.map(hero => hero.serverId).filter((id): id is string => !!id)
+            : detail.playerFormation.map(fighter => String(fighter.fighterId));
+        if (nftIds.length === 0) throw new Error(detail.isHero ? '本关需要英雄，请先上阵英雄' : '请先上阵精灵');
+
+        let reason = '';
+        for (const nftId of nftIds) {
+            const result = await PveStageServiceNet.checkChallenge(detail.stageId, nftId);
+            if (!this.alive) return;
+            if (result.canChallenge) {
+                this.startFight(data, nftId);
+                return;
+            }
+            reason ||= result.cannotChallengeReason;
+        }
+        throw new Error(reason || '当前无法挑战');
+    }
+
+    private startFight(data: FightEntryData, nftId: string) {
+        if (!this.fightPage) throw new Error('fight 节点上没有挂 FightPage 脚本');
+        this.fightPage.show({ ...data, nftId }, {
+            // 失败时留在挑战页, 可以直接再次挑战
+            onClose: win => {
+                if (!win) return;
+                this.fightEntry?.hide();
+                void this.refresh();
+            },
+            onNext: stageId => {
+                this.fightEntry?.hide();
+                void this.lock(() => this.openNextStage(stageId));
+            },
+        });
+    }
+
+    /** 刷新进度后打开下一关的挑战页 */
+    private async openNextStage(stageId: number) {
+        await this.loadProgress();
+        if (!this.alive) return;
+        const level = Array.from(this._stages.keys()).find(key => this._stages.get(key)!.stageId === stageId);
+        const chapter = this._chapters.find(c => level !== undefined && level >= c.start && level <= c.end);
+        if (level !== undefined && chapter) await this.openStage(level, chapter.no, stageId);
+    }
+
+    // ================= 通用 =================
+
+    /** 与首页一致: 名字位置显示钱包地址 */
+    private renderUserInfo() {
+        this.userInfo?.updateUserInfo({
+            userIcon: null,
+            userName: abbreviateString(UserTokenManager.address, 6, 4) || '未连接钱包',
+            userID: `ID: ${getConfig().userData.lastUuid}`,
+        });
+    }
+
+    /** 显示 Loading 并锁住其它操作, 出错时提示 */
+    private async lock(task: () => Promise<void>) {
+        if (this._busy) return;
+        this._busy = true;
+        try {
+            await LoadingManager.run(task, '加载中');
+        } catch (e: any) {
+            console.error('[LevelMainPage]', e);
+            this.toast(e?.message ?? String(e));
+        } finally {
+            this._busy = false;
+        }
+    }
+
+    private get toastRoot(): Node {
+        return find('Canvas') ?? this.node;
+    }
+
+    private toast(msg: string) {
+        if (this.alive) util.message.showUpMessage(this.toastRoot, msg);
+    }
+}

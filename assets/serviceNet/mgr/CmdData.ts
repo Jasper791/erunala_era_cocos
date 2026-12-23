@@ -1,3 +1,7 @@
+/*
+ * 【改动 2026-12-23】PVE 关卡
+ * - 只在 PveBattleCmd 里新增指令：6、7、8、14、15、202，其余不变
+ */
 export default class CmdData {}
 
 export enum CmdDataModel {
@@ -160,8 +164,15 @@ export enum PveBattleCmd {
   SettlePveBattle = 3,
   QueryPveBattleRoom = 4,
   QuickFinishPveBattle = 5,
+  // 关卡地图（文档 17）
+  QueryChapterList = 6,
+  QueryChapterMap = 7,
+  QueryStageDetail = 8,
+  CheckChallenge = 14,
+  QueryBattleResult = 15,
   RoundResultPush = 200,
   BattleEndPush = 201,
+  RewardConfirmPush = 202,
 }
 
 export enum SystemCmd {

@@ -1,0 +1,479 @@
+/*
+ * 【新增 2026-12-23】PVE 关卡
+ * - 关卡战斗页：双方信息、精灵、回合、伤害、倍速、跳过
+ * - 挂载：fight 预制体根节点
+ * - 状态：未测试。目前包含战斗逻辑，点「战斗开始」会真的向服务器创建房间；待改为只显示
+ */
+import {
+    _decorator,
+    BlockInputEvents,
+    Button,
+    Component,
+    isValid,
+    Label,
+    Layout,
+    Node,
+    Sprite,
+    Tween,
+    tween,
+    UITransform,
+    Vec3,
+} from 'cc';
+import { util } from '../../../../common/util/Util';
+import { ImageLoader } from '../../../../common/util/resource/ImageLoader';
+import PveBattleServiceNet from '../../../../serviceNet/PveBattleServiceNet';
+import { PveEventType, PveWinner } from '../../../../serviceNet/pve/PveBattleEvent';
+import type { PveAttackEvent, PveBattleEnd, PveInt64, PveRoom, PveRoundResult } from '../../../../serviceNet/pve/PveBattleEvent';
+import { isPveServerError } from '../../../../serviceNet/pve/PveServiceNetBasic';
+import type { PveFighter, PveStageDetail } from '../../../../serviceNet/PveStageServiceNet';
+import { FightUserInfo } from '../../fight/fight-user-info/FightUserInfo';
+import type { FightUserItem } from '../../fight/fight-user-info/FightUserInfo';
+import { FightResultPopup } from './FightResultPopup';
+import { getLevelMap } from '../level-map/MapContent';
+import { arrangeUnits, PveUnit } from '../PveUnit';
+import type { PveUnitAnimation } from '../PveUnit';
+
+const { ccclass, property } = _decorator;
+
+const FIGHT_BG_DIR = 'ui-resource/level/levels-bg';
+
+/** 站位: 行距, 以及中间一排相对 fight-area 中心的高度 (让单位站在地面上) */
+const ROW_GAP = 140;
+const CENTER_Y = -175;
+
+/** 加速倍数 */
+const FAST_SPEED = 3;
+/** 以下为 1 倍速的时长(秒); 精灵动作长短差别很大, 超过上限的会加速播完 */
+const MOVE_TIME = 0.2;
+const ATTACK_MAX = 1.4;
+const SKILL_MAX = 2.2;
+const HIT_MAX = 0.5;
+const HEAL_TIME = 0.5;
+const ROUND_GAP = 0.3;
+const WIN_TIME = 1;
+/** 攻击动作播到多少时命中 */
+const HIT_POINT = 0.5;
+/** 攻击时停在目标前方的距离 */
+const ATTACK_DISTANCE = 100;
+
+/** actionType 0、1、2 对应的动作 */
+const ACTIONS: PveUnitAnimation[] = ['attack', 'skill1', 'skill2'];
+
+export interface FightPageData {
+    /** 地图上的关卡数, 决定用哪张背景 */
+    level: number;
+    /** 第几章, 从 1 开始 */
+    chapterNo: number;
+    detail: PveStageDetail;
+    /** 12-14 校验通过的挑战凭证 */
+    nftId: string;
+}
+
+export interface FightPageHandlers {
+    /** 关闭结果弹窗后 */
+    onClose?: (win: boolean) => void;
+    onNext?: (stageId: number) => void;
+}
+
+/**
+ * 关卡战斗页, 挂在 fight 预制体根节点上
+ * 节点引用不拖也可以, 会按预制体里的节点名自动查找
+ *
+ * 点「战斗开始」后才创建房间 (房间只有 60 秒有效期), 之后每播完一回合再请求下一回合。
+ * 中途断网或超时会重新显示「战斗开始」, 再点会先核对房间, 从服务端的进度继续。
+ *
+ * 用法:
+ *   fightPage.show({ level, chapterNo, detail, nftId }, { onClose: win => {}, onNext: stageId => {} });
+ */
+@ccclass('FightPage')
+export class FightPage extends Component {
+
+    @property({ type: FightUserInfo, displayName: '双方信息', tooltip: 'user-wrap' })
+    userInfo: FightUserInfo | null = null;
+
+    @property({ type: Node, displayName: '战斗区域', tooltip: 'fight-area' })
+    fightArea: Node | null = null;
+
+    @property({ type: Button, displayName: '战斗开始按钮', tooltip: 'begin-fight-btn' })
+    beginBtn: Button | null = null;
+
+    @property({ type: Label, displayName: '回合数', tooltip: 'fight-num/Label' })
+    roundLabel: Label | null = null;
+
+    @property({ type: Label, displayName: '伤害', tooltip: 'footer/shanhai/Label' })
+    damageLabel: Label | null = null;
+
+    @property({ type: Node, displayName: '倍速按钮', tooltip: 'footer/beishu-btn' })
+    speedBtn: Node | null = null;
+
+    @property({ type: Node, displayName: '跳过按钮', tooltip: 'footer/skip-btn' })
+    skipBtn: Node | null = null;
+
+    @property({ displayName: '精灵缩放', tooltip: '1 为原战斗场景里的大小' })
+    unitScale = 0.7;
+
+    /** 倍速在多场战斗之间保留 */
+    private static speed = 1;
+
+    private _data: FightPageData | null = null;
+    private _handlers: FightPageHandlers = {};
+    private _units = new Map<string, PveUnit>();
+    /** 已创建的房间, 中断后用来继续 */
+    private _roomId: PveInt64 | null = null;
+    private _fighting = false;
+    private _skip = false;
+    private _damage = 0;
+    /** 正在等待的动画时间 */
+    private _wait: { left: number; resolve: () => void } | null = null;
+
+    protected onLoad() {
+        const root = this.node;
+        const labelAt = (path: string) => root.getChildByPath(path)?.getComponent(Label) ?? null;
+        this.userInfo ??= root.getChildByName('user-wrap')?.getComponent(FightUserInfo) ?? null;
+        this.fightArea ??= root.getChildByName('fight-area');
+        this.beginBtn ??= root.getChildByName('begin-fight-btn')?.getComponent(Button) ?? null;
+        this.roundLabel ??= labelAt('fight-num/Label');
+        this.damageLabel ??= labelAt('footer/shanhai/Label');
+        this.speedBtn ??= root.getChildByPath('footer/beishu-btn');
+        this.skipBtn ??= root.getChildByPath('footer/skip-btn');
+
+        // 单位位置由脚本计算, 不用网格布局; 里面的「战斗区域」只是占位文字
+        const layout = this.fightArea?.getComponent(Layout);
+        if (layout) layout.enabled = false;
+        this.fightArea?.destroyAllChildren();
+        // 挡住下面的页面, 避免点穿
+        if (!this.getComponent(BlockInputEvents)) this.addComponent(BlockInputEvents);
+
+        this.beginBtn?.node.on(Button.EventType.CLICK, this.begin, this);
+        this.bindClick(this.speedBtn, this.toggleSpeed);
+        this.bindClick(this.skipBtn, this.onSkip);
+    }
+
+    /** skip-btn 上没有 Button 组件, 自动补上 */
+    private bindClick(node: Node | null, handler: () => void) {
+        if (!node) return;
+        if (!node.getComponent(Button)) node.addComponent(Button);
+        node.on(Button.EventType.CLICK, handler, this);
+    }
+
+    protected update(dt: number) {
+        const wait = this._wait;
+        if (!wait) return;
+        wait.left -= dt * FightPage.speed;
+        if (wait.left <= 0) this.endWait();
+    }
+
+    /** 显示战斗页, 节点原来是隐藏的也可以 */
+    show(data: FightPageData, handlers: FightPageHandlers = {}) {
+        this._data = data;
+        this._handlers = handlers;
+        this._roomId = null;
+        this._skip = false;
+        this._fighting = false;
+        this.node.active = true;    // 首次激活时会先执行 onLoad
+
+        const { detail } = data;
+        this.renderBg(data.level);
+        this.renderUsers(detail);
+        this.renderUnits(detail.playerFormation ?? [], detail.enemyFormation ?? []);
+        this.setRound(1);
+        this.setDamage(0);
+        this.applySpeed();
+        this.setBeginVisible(true);
+    }
+
+    hide() {
+        this._units.clear();
+        this.fightArea?.destroyAllChildren();
+        this.node.active = false;
+    }
+
+    private get alive(): boolean {
+        return isValid(this) && isValid(this.node);
+    }
+
+    // ================= 战斗流程 =================
+
+    private async begin() {
+        if (this._fighting || !this._data) return;
+        this._fighting = true;
+        this.setBeginVisible(false);
+        try {
+            const end = await this.fight(this._data);
+            if (end && this.alive) await this.showResult(end);
+        } catch (e: any) {
+            console.error('[FightPage]', e);
+            if (!this.alive) return;
+            this.toast(e?.message ?? String(e));
+            this._fighting = false;
+            this._skip = false;
+            this.setBeginVisible(true);     // 再点一次从中断处继续
+        }
+    }
+
+    /** 打完整场战斗, 返回结果; 页面已销毁时返回 null */
+    private async fight(data: FightPageData): Promise<PveBattleEnd | null> {
+        const entered = await this.enterRoom(data);
+        if (!this.alive) return null;
+        if (entered.end) return entered.end;
+
+        const room = entered.room!;
+        const { roomId } = room;
+        this.applyRoom(room);
+        if (room.winner !== PveWinner.None) return PveBattleServiceNet.settle(roomId);
+
+        for (let round = room.roundNumber + 1; ; round++) {
+            if (this._skip) return PveBattleServiceNet.quickFinish(roomId);
+            const push = await PveBattleServiceNet.nextRound(roomId, round);
+            if (!this.alive) return null;
+            if (push.end) return push.end;
+
+            await this.playRound(push.round!);
+            if (!this.alive) return null;
+            if (push.round!.winner !== PveWinner.None) return PveBattleServiceNet.waitEnd(roomId);
+        }
+    }
+
+    /** 创建房间并上阵; 上次中断的房间还在则继续用, 已打完则直接取结果 */
+    private async enterRoom({ detail, nftId }: FightPageData): Promise<{ room?: PveRoom; end?: PveBattleEnd }> {
+        if (this._roomId !== null) {
+            const resumed = await this.resumeRoom(this._roomId);
+            if (resumed) return resumed;
+        }
+        const { roomId } = await PveBattleServiceNet.createRoom(detail.stageId, nftId);
+        this._roomId = roomId;
+        return { room: await PveBattleServiceNet.joinRoom(roomId) };
+    }
+
+    private async resumeRoom(roomId: PveInt64): Promise<{ room?: PveRoom; end?: PveBattleEnd } | null> {
+        // 只有服务端明确说没有, 才放弃这个房间; 断网、超时要抛出, 否则可能重复开战
+        const orNull = (e: any): null => {
+            if (isPveServerError(e)) return null;
+            throw e;
+        };
+        const room = await PveBattleServiceNet.queryRoom(roomId).catch(orNull);
+        if (room) return { room: room.players?.length ? room : await PveBattleServiceNet.joinRoom(roomId) };
+        // 结算后房间会被清理, 结果仍可取回
+        const end = await PveBattleServiceNet.settle(roomId).catch(orNull);
+        return end ? { end } : null;
+    }
+
+    /** 以服务端房间数据为准刷新双方 */
+    private applyRoom(room: PveRoom) {
+        const players = room.players ?? [];
+        const enemies = room.bosses ?? [];
+        const fighters = [...players, ...enemies];
+        const same = fighters.length === this._units.size && fighters.every(f => {
+            const old = this._units.get(f.uid)?.slot.fighter;
+            return old && old.templateId === f.templateId && String(old.fighterId) === String(f.fighterId);
+        });
+        if (same) fighters.forEach(f => this._units.get(f.uid)!.setHp(f.hp, f.maxHp));
+        else this.renderUnits(players, enemies);
+        this.renderUsers(room);
+        this.setRound(Math.max(1, room.roundNumber));
+        this.setDamage(room.totalDamage);
+    }
+
+    private async showResult(end: PveBattleEnd) {
+        this.setDamage(end.totalDamage);
+        const win = end.winner === PveWinner.Player;
+        this._units.forEach(unit => {
+            if (!unit.isDead && unit.slot.isEnemy !== win) unit.loop('win_loop');
+        });
+        if (!this._skip) await this.wait(WIN_TIME);
+        if (!this.alive) return;
+
+        const popup = await FightResultPopup.open(this.node, this.stageTitle, end, {
+            onClose: () => this.exit(() => this._handlers.onClose?.(win)),
+            onNext: stageId => this.exit(() => this._handlers.onNext?.(stageId)),
+        });
+        if (!popup && this.alive) {
+            this.toast(win ? '战斗胜利' : '战斗失败');
+            this.exit(() => this._handlers.onClose?.(win));
+        }
+    }
+
+    private exit(callback: () => void) {
+        this.hide();
+        callback();
+    }
+
+    // ================= 播放回合 =================
+
+    private async playRound(round: PveRoundResult) {
+        this.setRound(round.round);
+        for (const event of round.events) {
+            if (event.eventType === PveEventType.Heal) await this.playHeal(event);
+            else await this.playAttack(event);
+            if (!this.alive) return;
+        }
+        this.setDamage(round.totalDamage);
+        await this.wait(ROUND_GAP);
+    }
+
+    private async playAttack(event: PveAttackEvent) {
+        const attacker = this._units.get(event.attackerUid);
+        const defender = this._units.get(event.defenderUid);
+        const animate = !this._skip && attacker && defender && attacker !== defender;
+        if (animate) {
+            const { slot } = attacker;
+            const home = new Vec3(slot.x, slot.y, 0);
+            const side = defender.slot.isEnemy ? -1 : 1;
+            attacker.node.setSiblingIndex(-1);      // 冲过去时不被挡住
+            await this.move(attacker.node, new Vec3(defender.slot.x + side * ATTACK_DISTANCE, defender.slot.y, 0));
+            if (!this.alive) return;
+
+            const action = ACTIONS[event.actionType] ?? 'attack';
+            const seconds = attacker.play(action, action === 'attack' ? ATTACK_MAX : SKILL_MAX);
+            await this.wait(seconds * HIT_POINT);
+            if (!this.alive) return;
+            this.applyAttack(event, attacker, defender);
+            await this.wait(Math.max(seconds * (1 - HIT_POINT), HIT_MAX));
+            if (!this.alive) return;
+            await this.move(attacker.node, home);
+            if (this.alive) this.sortUnits();
+        } else {
+            this.applyAttack(event, attacker, defender);
+        }
+    }
+
+    private applyAttack(event: PveAttackEvent, attacker?: PveUnit, defender?: PveUnit) {
+        if (attacker && !attacker.slot.isEnemy) this.setDamage(this._damage + Number(event.damage));
+        if (defender && !this._skip) {
+            if (event.dodged) {
+                this.showText(defender, '闪避', { r: 255, g: 255, b: 255 });
+            } else {
+                const tag = [
+                    event.crit ? '暴击' : '',
+                    event.blocked ? '格挡' : '',
+                    event.cohereType === 1 ? event.cohere : '',
+                ].filter(Boolean).join(' ');
+                this.showText(defender, `${tag} -${event.damage}`.trim(), { r: 255, g: event.crit ? 200 : 80, b: 60 });
+                defender.play('hit', HIT_MAX);
+            }
+        }
+        // 血量以服务端为准; 反弹等情况下攻击方也会变化
+        attacker?.setHp(event.attackerNewHp);
+        defender?.setHp(event.isDead ? 0 : event.defenderNewHp);
+    }
+
+    private async playHeal(event: PveAttackEvent) {
+        const target = this._units.get(event.defenderUid);
+        if (!target) return;
+        target.setHp(event.defenderNewHp);
+        if (this._skip) return;
+        this.showText(target, `+${event.heal ?? 0}`, { r: 80, g: 230, b: 120 });
+        await this.wait(HEAL_TIME);
+    }
+
+    private showText(unit: PveUnit, text: string, color: { r: number; g: number; b: number }) {
+        util.message.showUpMessage(unit.textRoot, text, { ...color, speed: FightPage.speed });
+    }
+
+    private async move(node: Node, position: Vec3) {
+        if (!this._skip) {
+            tween(node).to(MOVE_TIME / FightPage.speed, { position }).start();
+            await this.wait(MOVE_TIME);
+        }
+        if (!isValid(node)) return;
+        Tween.stopAllByTarget(node);
+        node.setPosition(position);
+    }
+
+    /** 等待 1 倍速下的秒数; 加速时按比例缩短, 跳过时立即结束 */
+    private wait(seconds: number): Promise<void> {
+        if (this._skip || seconds <= 0) return Promise.resolve();
+        return new Promise(resolve => { this._wait = { left: seconds, resolve }; });
+    }
+
+    private endWait() {
+        const wait = this._wait;
+        this._wait = null;
+        wait?.resolve();
+    }
+
+    // ================= 倍速 / 跳过 =================
+
+    private toggleSpeed() {
+        FightPage.speed = FightPage.speed === 1 ? FAST_SPEED : 1;
+        this.applySpeed();
+    }
+
+    private applySpeed() {
+        const label = this.speedBtn?.getChildByName('Label')?.getComponent(Label);
+        if (label) label.string = `x${FightPage.speed}`;
+        this._units.forEach(unit => unit.setSpeed(FightPage.speed));
+    }
+
+    /** 立即结束当前动画, 战斗流程会改为请求 12-5 */
+    private onSkip() {
+        if (!this._fighting || this._skip) return;
+        this._skip = true;
+        this.endWait();
+    }
+
+    // ================= 界面 =================
+
+    private get stageTitle(): string {
+        return this._data ? `主线${this._data.chapterNo}-${this._data.detail.stageNo}` : '';
+    }
+
+    /** 每张地图对应一张战斗背景, 加载失败保留预制体里的图 */
+    private renderBg(level: number) {
+        const map = getLevelMap(level);
+        if (map) void ImageLoader.setSprite(this.getComponent(Sprite), `${FIGHT_BG_DIR}/level-${map.start}-${map.end}-fight-bg/spriteFrame`);
+    }
+
+    private renderUsers(info: Pick<PveRoom, 'playerName' | 'playerAvatar' | 'enemyAvatar' | 'playerPower' | 'enemyPower'>) {
+        if (!this.userInfo) return;
+        const { meInfo, playerInfo } = this.userInfo;
+        this.userInfo.setData(
+            { nickName: info.playerName, power: Number(info.playerPower) || 0 },
+            { nickName: this.stageTitle, power: Number(info.enemyPower) || 0 },
+        );
+        // 头像可能是网络图片, 也可能是本地资源名, 加载失败保留默认头像
+        const setAvatar = (item: FightUserItem, avatar: string) => void ImageLoader.setSprite(item.avatarSprite, avatar);
+        setAvatar(meInfo, info.playerAvatar);
+        setAvatar(playerInfo, info.enemyAvatar);
+    }
+
+    private renderUnits(players: PveFighter[], enemies: PveFighter[]) {
+        const area = this.fightArea;
+        this._units.clear();
+        if (!area) return;
+        area.destroyAllChildren();
+        arrangeUnits(players, enemies, {
+            width: area.getComponent(UITransform)!.width,
+            rowGap: ROW_GAP,
+            centerY: CENTER_Y,
+            scale: this.unitScale,
+        }).forEach(slot => {
+            const unit = PveUnit.create(area, slot, true);
+            unit.setSpeed(FightPage.speed);
+            this._units.set(slot.fighter.uid, unit);
+        });
+    }
+
+    /** 恢复从后到前的层级, _units 就是按这个顺序保存的 */
+    private sortUnits() {
+        let index = 0;
+        this._units.forEach(unit => unit.node.setSiblingIndex(index++));
+    }
+
+    private setRound(round: number) {
+        if (this.roundLabel) this.roundLabel.string = `第${round}回合`;
+    }
+
+    private setDamage(damage: PveInt64) {
+        this._damage = Number(damage) || 0;
+        if (this.damageLabel) this.damageLabel.string = `伤害：${this._damage}`;
+    }
+
+    private setBeginVisible(visible: boolean) {
+        if (this.beginBtn) this.beginBtn.node.active = visible;
+    }
+
+    private toast(msg: string) {
+        util.message.showUpMessage(this.node, msg);
+    }
+}

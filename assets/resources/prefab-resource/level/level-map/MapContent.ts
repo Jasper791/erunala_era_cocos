@@ -1,3 +1,11 @@
+/*
+ * 【改动 2026-12-23】PVE 关卡
+ * - 新增 onMapShown：地图显示完成的回调
+ * - 新增 updateLevels()：局部更新关卡，不跳回当前关
+ * - 新增 getSeat()：取某一关的座位节点
+ * - 新增 getLevelMap()：取某一关所在的地图范围
+ * - 原有功能不变
+ */
 import {
     _decorator,
     Component,
@@ -32,6 +40,11 @@ const LEVEL_MAPS = [
     { start: 181, end: 200, image: 'map-181-200' },
 ];
 
+/** 某一关所在的地图, 超出范围返回 undefined */
+export function getLevelMap(level: number) {
+    return LEVEL_MAPS.find(m => level >= m.start && level <= m.end);
+}
+
 const MAP_IMAGE_DIR = 'ui-resource/level/levels-map';
 const SEAT_ITEM_PATH = 'prefab-resource/level/level-seat-item/level-seat-item';
 
@@ -57,6 +70,9 @@ export class MapContent extends Component {
 
     @property({ type: Node, displayName: '下一张地图按钮', tooltip: 'next-map' })
     nextBtn: Node | null = null;
+
+    /** 地图显示完成的回调 (包括点击上一张 / 下一张), 参数为这张地图的关卡范围 */
+    onMapShown: ((start: number, end: number) => void) | null = null;
 
     private _inited = false;
     /** 按关卡顺序排列的座位, 及其在预制体里的位置 */
@@ -93,6 +109,19 @@ export class MapContent extends Component {
         const current = levels.find(data => data.isCurrent);
         if (current) this.showLevel(current.level);
         else void this.showMap(Math.max(this._target, 0));
+    }
+
+    /** 补充或更新部分关卡数据, 停留在当前地图 */
+    updateLevels(levels: LevelSeatData[]) {
+        levels.forEach(data => this._levels.set(data.level, data));
+        if (this._index >= 0) this.renderSeats();
+    }
+
+    /** 某一关的座位节点, 不在当前地图上则返回 null */
+    getSeat(level: number): Node | null {
+        const map = LEVEL_MAPS[this._index];
+        if (!map || level < map.start || level > map.end) return null;
+        return this._seats[this._seats.length - 1 - (map.end - level)] ?? null;
     }
 
     /** 显示某一关所在的地图 */
@@ -155,6 +184,7 @@ export class MapContent extends Component {
         this.map.getComponent(UITransform)!.setContentSize(frame.originalSize);
         this.renderSeats();
         this.updateButtons();
+        this.onMapShown?.(LEVEL_MAPS[index].start, LEVEL_MAPS[index].end);
     }
 
     private renderSeats() {

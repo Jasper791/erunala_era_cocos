@@ -64,7 +64,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": -578.9590000000001,
+      "y": -584,
       "z": 0
     },
     "_lrot": {
@@ -1175,7 +1175,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -210,
+      "x": -190,
       "y": 0,
       "z": 0
     },
@@ -1693,7 +1693,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -110,
+      "x": -70,
       "y": -2.5119999999999365,
       "z": 0
     },
@@ -2213,7 +2213,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -10,
+      "x": 50,
       "y": 0,
       "z": 0
     },
@@ -2731,7 +2731,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 90,
+      "x": 170,
       "y": -2.0190000000000055,
       "z": 0
     },
@@ -3251,7 +3251,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 190,
+      "x": 290,
       "y": 0,
       "z": 0
     },
@@ -3781,7 +3781,7 @@
     "_left": 0,
     "_right": 0,
     "_top": 0,
-    "_bottom": 5.04099999999994,
+    "_bottom": 0,
     "_horizontalCenter": 0,
     "_verticalCenter": 0,
     "_isAbsLeft": true,
@@ -3793,7 +3793,7 @@
     "_originalWidth": 0,
     "_originalHeight": 0,
     "_alignMode": 2,
-    "_lockFlags": 40,
+    "_lockFlags": 44,
     "_id": ""
   },
   {
@@ -3869,7 +3869,7 @@
     "_paddingRight": 0,
     "_paddingTop": 0,
     "_paddingBottom": 0,
-    "_spacingX": 0,
+    "_spacingX": 20,
     "_spacingY": 0,
     "_verticalDirection": 1,
     "_horizontalDirection": 0,

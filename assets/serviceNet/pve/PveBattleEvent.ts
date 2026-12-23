@@ -1,115 +1,127 @@
+/*
+ * 【改动 2026-12-23】PVE 关卡
+ * - 按接口文档 17 重写战斗数据结构
+ * - 去掉了 PveBattleState 和原来的三个事件，改动前只有 PveBattleServiceNet 使用
+ * - 状态：未测试；属于战斗逻辑
+ */
 import { EventTarget } from "cc";
+import type { PveFighter } from "../PveStageServiceNet";
 
 /**
- * PVE 战斗全局事件与状态管理
+ * PVE 战斗的数据结构和事件（字段见接口文档 17）
  *
- * 服务端通过 WebSocket 主动推送（cmd=12）：
- *   subCmd=200 roundResultPush  每回合攻击结果（聚合该回合所有攻击事件）
- *   subCmd=201 battleEndPush    战斗结束（含奖励结算）
- *
- * 本模块提供：
- *   1. 全局事件总线 PveBattleEventBus（Cocos EventTarget）
- *   2. 战斗实时状态缓存 PveBattleState（供 UI 读取）
- *
- * UI 用法：
- *   PveBattleEventBus.on(PveBattleEventName.RoundResult, cb)
- *   PveBattleEventBus.on(PveBattleEventName.BattleEnd, cb)
- *   组件销毁时记得 PveBattleEventBus.off(...) 或 targetOff
+ * int64 字段超出 JS 安全整数范围时为字符串，计算前先 Number()
  */
+export type PveInt64 = number | string;
 
-/** 事件名 */
-export enum PveBattleEventName {
-  /** 每回合攻击结果 */
-  RoundResult = "pve-round-result",
-  /** 战斗结束 */
-  BattleEnd = "pve-battle-end",
-  /** 房间状态更新（创建/加入/查询房间返回） */
-  RoomUpdate = "pve-room-update",
+/** 0 未结束，1 玩家胜，2 敌方胜 */
+export enum PveWinner {
+  None = 0,
+  Player = 1,
+  Enemy = 2,
 }
 
-/** 单次攻击事件（对应服务端 roundResultPush 中 events 数组元素） */
+/** 12-0 / 12-1 / 12-4 房间 */
+export interface PveRoom {
+  roomId: PveInt64;
+  battleId: string;
+  stageId: number;
+  /** 已推进到的回合，初始为 0 */
+  roundNumber: number;
+  maxRound: number;
+  winner: PveWinner;
+  /** 敌方；boss 是首个元素的副本，不要重复渲染 */
+  bosses?: PveFighter[];
+  /** 己方，加入阵容前为空 */
+  players?: PveFighter[];
+  playerName: string;
+  playerAvatar: string;
+  enemyAvatar: string;
+  playerPower: PveInt64;
+  enemyPower: PveInt64;
+  totalDamage: PveInt64;
+}
+
+export enum PveEventType {
+  Attack = 1,
+  /** 恢复：只读 heal、defenderUid 和 defenderNewHp */
+  Heal = 2,
+}
+
+/** 12-200 的单个动作，按数组顺序播放 */
 export interface PveAttackEvent {
-  roomId: number;
-  round: number;
-  attackerFighterId: number;
-  attackerName: string;
-  defenderFighterId: number;
-  defenderName: string;
-  damage: number;
+  eventType: PveEventType;
+  attackerUid: string;
+  defenderUid: string;
+  damage: PveInt64;
+  heal?: PveInt64;
   dodged: boolean;
   crit: boolean;
   blocked: boolean;
-  cohere: number;
-  attackerNewHp: number;
-  defenderNewHp: number;
+  /** 五行克制描述，如「金克木」 */
+  cohere: string;
+  /** -1 被克制，0 普通，1 克制 */
+  cohereType: number;
+  attackerNewHp: PveInt64;
+  defenderNewHp: PveInt64;
+  /** 防守方是否阵亡 */
   isDead: boolean;
-  winner: number;
+  /** 动作表现编号 0、1、2 */
   actionType: number;
 }
 
-/** 回合结果推送（roundResultPush） */
+/** 12-200 回合推送 */
 export interface PveRoundResult {
-  roomId: number;
+  roomId: PveInt64;
   round: number;
-  winner: number; // 0=未结束, 1=玩家胜, 2=BOSS胜
+  /** 非 0 时不再请求下一回合，等待 12-201 */
+  winner: PveWinner;
   events: PveAttackEvent[];
+  roundDamage: PveInt64;
+  totalDamage: PveInt64;
 }
 
-/** 战斗结束推送（battleEndPush） */
+/** 奖励上链状态 */
+export enum PveChainStatus {
+  /** 战败，无交易 */
+  None = -1,
+  Queued = 0,
+  Signed = 1,
+  WaitScan = 2,
+  /** 已确认，只有这时奖励和下一关才有效 */
+  Confirmed = 3,
+  Reverted = 4,
+  /** 预执行异常，需人工核查 */
+  Abnormal = 5,
+}
+
+/** 12-201 战斗结束、12-202 到账、12-15 查询共用 */
 export interface PveBattleEnd {
-  roomId: number;
+  battleId: string;
+  roomId: PveInt64;
+  stageId: number;
+  chapterId: number;
+  winner: PveWinner;
   round: number;
-  winner: number; // 1=玩家胜, 2=BOSS胜
-  rewards: { gold?: number; exp?: number; [k: string]: any };
-  settleTime: number;
+  /** 本次星级 */
+  star: number;
+  totalDamage: PveInt64;
+  chainStatus: PveChainStatus;
+  txHash?: string;
+  /** 以下在 Confirmed 后才有效 */
+  bonusExp?: string;
+  rewardList?: Array<{ propId: string; amount: string }>;
+  hasNextStage?: boolean;
+  nextStageId?: number;
+  nextStageName?: string;
+  /** 有下一关时为 5，否则为 0 */
+  autoNextSeconds?: number;
 }
 
-/** 战斗实时状态（供 UI 读取展示） */
-class PveBattleStateHolder {
-  /** 当前房间 ID */
-  roomId: number = 0;
-  /** 当前回合数 */
-  round: number = 0;
-  /** 是否已结束 */
-  settled: boolean = false;
-  /** 胜者 0=未结束, 1=玩家胜, 2=BOSS胜 */
-  winner: number = 0;
-  /** 最新一回合结果 */
-  lastRoundResult: PveRoundResult | null = null;
-  /** 战斗结束数据 */
-  battleEnd: PveBattleEnd | null = null;
-  /** 房间最新快照（来自创建/加入/查询房间响应的原始 JSON） */
-  roomSnapshot: any = null;
-
-  /** 重置状态（新战斗开始时调用） */
-  reset(roomId: number): void {
-    this.roomId = roomId;
-    this.round = 0;
-    this.settled = false;
-    this.winner = 0;
-    this.lastRoundResult = null;
-    this.battleEnd = null;
-    this.roomSnapshot = null;
-  }
-
-  applyRoundResult(data: PveRoundResult): void {
-    this.roomId = data.roomId;
-    this.round = data.round;
-    this.winner = data.winner;
-    this.lastRoundResult = data;
-  }
-
-  applyBattleEnd(data: PveBattleEnd): void {
-    this.roomId = data.roomId;
-    this.round = data.round;
-    this.winner = data.winner;
-    this.settled = true;
-    this.battleEnd = data;
-  }
+export enum PveBattleEventName {
+  /** 12-202 奖励到账，参数 PveBattleEnd */
+  RewardConfirmed = "pve-reward-confirmed",
 }
 
-/** 战斗状态单例 */
-export const PveBattleState = new PveBattleStateHolder();
-
-/** 全局事件总线 */
+/** 组件销毁时记得 targetOff */
 export const PveBattleEventBus = new EventTarget();
