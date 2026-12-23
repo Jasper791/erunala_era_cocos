@@ -21,8 +21,8 @@ import { PropItem } from '../../prop/PropItem';
 
 const { ccclass } = _decorator;
 
-const SUCCESS_PREFAB = 'prefab-resource/level/success-pupop';
-const FAIL_PREFAB = 'prefab-resource/level/fail-pupop';
+const SUCCESS_PREFAB = 'prefab-resource/level/fight/success-pupop';
+const FAIL_PREFAB = 'prefab-resource/level/fight/fail-pupop';
 const PROP_PREFAB = 'prefab-resource/prop/PropItem';
 
 /** 奖励未确认时的查询间隔(秒) */

@@ -32,6 +32,7 @@ import { FightResultPopup } from './FightResultPopup';
 import { getLevelMap } from '../level-map/MapContent';
 import { arrangeUnits, PveUnit } from '../PveUnit';
 import type { PveUnitAnimation } from '../PveUnit';
+import { ToastManager } from '../../toast/ToastManager';
 
 const { ccclass, property } = _decorator;
 
@@ -204,7 +205,7 @@ export class FightPage extends Component {
         } catch (e: any) {
             console.error('[FightPage]', e);
             if (!this.alive) return;
-            this.toast(e?.message ?? String(e));
+            ToastManager.show(e?.message ?? String(e));
             this._fighting = false;
             this._skip = false;
             this.setBeginVisible(true);     // 再点一次从中断处继续
@@ -288,7 +289,7 @@ export class FightPage extends Component {
             onNext: stageId => this.exit(() => this._handlers.onNext?.(stageId)),
         });
         if (!popup && this.alive) {
-            this.toast(win ? '战斗胜利' : '战斗失败');
+            ToastManager.show(win ? '战斗胜利' : '战斗失败');
             this.exit(() => this._handlers.onClose?.(win));
         }
     }
@@ -471,9 +472,5 @@ export class FightPage extends Component {
 
     private setBeginVisible(visible: boolean) {
         if (this.beginBtn) this.beginBtn.node.active = visible;
-    }
-
-    private toast(msg: string) {
-        util.message.showUpMessage(this.node, msg);
     }
 }

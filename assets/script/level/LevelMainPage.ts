@@ -23,6 +23,7 @@ import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
 import PveStageServiceNet, { PveStageStatus, PveStageType } from '../../serviceNet/PveStageServiceNet';
 import type { PveChapter, PveStage } from '../../serviceNet/PveStageServiceNet';
 import { abbreviateString } from '../common/utils/text';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 
 const { ccclass, property } = _decorator;
 
@@ -193,7 +194,7 @@ export class LevelMainPage extends Component {
             if (this.alive) this.mapContent?.updateLevels(levels);
         } catch (e: any) {
             console.error('[LevelMainPage] 加载章节失败:', chapter.data.chapterId, e);
-            this.toast(e?.message ?? String(e));
+            ToastManager.show(e?.message ?? String(e));
         }
     }
 
@@ -220,20 +221,22 @@ export class LevelMainPage extends Component {
         const chapter = this._chapters.find(c => level >= c.start && level <= c.end);
         const stage = this._stages.get(level);
         if (!chapter || (!stage && chapter.state === 'loaded')) {
-            this.toast('关卡未开放');
+            console.log(`[LevelMainPage] 第 ${level} 关没有数据: 12-7 没有返回这一关`, this._chapters);
+            ToastManager.show('关卡未配置');
             return;
         }
         if (!stage) {
             if (chapter.state === 'none') void this.fillChapter(chapter);
-            this.toast('关卡加载中，请稍候');
+            ToastManager.show('关卡加载中，请稍候');
             return;
         }
         if (stage.status === PveStageStatus.Closed) {
-            this.toast('关卡未开放');
+            console.log(`[LevelMainPage] 第 ${level} 关 (stageId ${stage.stageId}) 服务端状态为 3: 已关闭或未同步`, stage);
+            ToastManager.show('关卡未开放');
             return;
         }
         if (stage.status === PveStageStatus.Locked) {
-            this.toast((!chapter.data.unlocked && chapter.data.unlockDesc) || '请先通关前面的关卡');
+            ToastManager.show((!chapter.data.unlocked && chapter.data.unlockDesc) || '请先通关前面的关卡');
             return;
         }
         void this.lock(() => this.openStage(level, chapter.no, stage.stageId));
@@ -315,17 +318,9 @@ export class LevelMainPage extends Component {
             await LoadingManager.run(task, '加载中');
         } catch (e: any) {
             console.error('[LevelMainPage]', e);
-            this.toast(e?.message ?? String(e));
+           ToastManager.show(e?.message ?? String(e));
         } finally {
             this._busy = false;
         }
-    }
-
-    private get toastRoot(): Node {
-        return find('Canvas') ?? this.node;
-    }
-
-    private toast(msg: string) {
-        if (this.alive) util.message.showUpMessage(this.toastRoot, msg);
     }
 }
