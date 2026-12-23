@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Prefab, instantiate, find } from 'cc';
+import { _decorator, Component, Node, Prefab, instantiate, find, view, UITransform } from 'cc';
 import { UserInfoComponent } from '../../resources/prefab-resource/userInfo/UserInfo';
 import { UserInfoDetail, UserInfoMode } from '../../resources/prefab-resource/friends/user-info-detail/UserInfoDetail';
 import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
@@ -39,7 +39,45 @@ export class Home extends Component {
         this.userInfo?.node.on(Node.EventType.TOUCH_END, this.onClickUserInfo, this);
     }
 
+    private adjustMapButtonsForScreen() {
+        const DESIGN_HEIGHT = 1280;
+        const canvasNode = find('Canvas');
+        const canvasUIT = canvasNode?.getComponent(UITransform);
+        const canvasHeight = canvasUIT?.contentSize.height || DESIGN_HEIGHT;
+        const ratioY = canvasHeight / DESIGN_HEIGHT;
+
+        console.log(`[Home] adapt check: canvasHeight=${canvasHeight}, designHeight=${DESIGN_HEIGHT}, ratioY=${ratioY.toFixed(3)}`);
+
+        if (Math.abs(ratioY - 1) < 0.01) {
+            console.log('[Home] ratioY≈1, skip adjust');
+            return;
+        }
+
+        const mapButtonNames = [
+            'MarketBtn', 'MiningBtn', 'BlindBoxBtn', 'BattleBtn',
+            'TeamBtn', 'MergeBtn', 'HatchBtn', 'StrongBtn',
+            'SkillBtn', 'AttackBtn',
+        ];
+
+        let adjusted = 0;
+        for (const name of mapButtonNames) {
+            const btn = this.node.getChildByName(name);
+            if (!btn) {
+                console.warn(`[Home] button not found: ${name}`);
+                continue;
+            }
+            const pos = btn.position;
+            btn.setPosition(pos.x, pos.y * ratioY, pos.z);
+            adjusted++;
+            console.log(`  ${name}: Y ${pos.y.toFixed(1)} -> ${(pos.y * ratioY).toFixed(1)}`);
+        }
+
+        console.log(`[Home] adjusted ${adjusted} buttons`);
+    }
+
     start() {
+        this.adjustMapButtonsForScreen();
+
         this.refreshUserInfo();
 
         // 两个弹窗是场景里常驻的,默认隐藏

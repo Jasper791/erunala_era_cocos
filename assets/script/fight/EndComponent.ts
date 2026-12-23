@@ -43,6 +43,9 @@ export class EndComponent extends Component {
         common.fightReward = new FightReward()
         // 清空数组
         common.rightCharacterQueue.length = 0
+        common.rightElvesQueue.length = 0
+        common.leftCharacterQueue.length = 0
+        common.leftElvesQueue.length = 0
         // 保存数据
         stockConfig()
         syncResourceToServer()

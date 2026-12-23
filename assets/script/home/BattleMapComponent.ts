@@ -5,6 +5,7 @@ import { getConfig } from '../../common/Config';
 import {CharacterEnum} from "../../common/game/character/CharacterEnum";
 import {ElvesEnum} from "../../common/game/elves/ElvesEnum";
 import { common } from '../../common/Common';
+import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
 const { ccclass, property } = _decorator;
 
 @ccclass('BattleMapComponent')
@@ -88,54 +89,79 @@ export class BattleMapComponent extends Component {
             return resultGold
         }
 
-        // 敌方 3X3 阵型：英雄前排 3 个（中间为 boss），精灵中排 3 个，id 均从客户端资源枚举随机
-        const heroKeys = Object.keys(CharacterEnum)
+        // 敌方 3X3 阵型：全部精灵，9只随机精灵，id 从客户端资源枚举随机
         const elvesKeys = Object.keys(ElvesEnum)
         const randOf = (keys: string[]) => keys[Math.floor(Math.random() * keys.length)] as any
-        common.rightCharacterQueue = [1, 2, 3].map(clo => ({
-            id: randOf(heroKeys) ,
-            clo ,
-            row: 1 ,
-            lv: bossLv ,
-            direction: "right" as const ,
-            isBoss: clo === 2 ,
-            star: 5 ,
-            extra: {
-                maxHp: 200 * bossLv / (bossLv + 20) * bossLv ,
-                defence: 15 * bossLv / (bossLv + 20)  * bossLv ,
-                attack: 15 * bossLv / (bossLv + 20)  * bossLv ,
-                curePercent: -0.4
-            } as any
-        }))
-        // 敌方精灵中排 3 个（比英雄略脆）
-        common.rightElvesQueue = [1, 2, 3].map(clo => ({
+        common.rightCharacterQueue = []
+        common.rightElvesQueue = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => ({
             id: randOf(elvesKeys) ,
-            clo ,
-            row: 2 ,
+            clo: ((i - 1) % 3) + 1 ,
+            row: Math.floor((i - 1) / 3) + 1 ,
             lv: bossLv ,
             direction: "right" as const ,
+            isBoss: i === 5 ,
             star: 5 ,
             extra: {
-                maxHp: 120 * bossLv / (bossLv + 20) * bossLv ,
-                defence: 10 * bossLv / (bossLv + 20) * bossLv ,
-                attack: 12 * bossLv / (bossLv + 20) * bossLv ,
+                maxHp: 150 * bossLv / (bossLv + 20) * bossLv ,
+                defence: 12 * bossLv / (bossLv + 20)  * bossLv ,
+                attack: 13 * bossLv / (bossLv + 20)  * bossLv ,
+                curePercent: -0.3
             } as any
         }))
+        const seededRandom = (seed: string) => {
+            let h = 0
+            for (let i = 0; i < seed.length; i++) {
+                h = ((h << 5) - h + seed.charCodeAt(i)) | 0
+            }
+            return () => {
+                h = (h * 9301 + 49297) % 233280
+                return h / 233280
+            }
+        }
+        const walletSeed = UserTokenManager.address || 'default_wallet'
+        const rand = seededRandom(walletSeed)
         const shuffle = <T,>(arr: T[]): T[] => {
             const a = arr.slice()
             for (let i = a.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1))
+                const j = Math.floor(rand() * (i + 1))
                 ;[a[i], a[j]] = [a[j], a[i]]
             }
             return a
         }
-        const isAvailable = (e: any) => !e.extra || e.extra.action == null || e.extra.action === 0
-        const heroSource = shuffle(config.userData.characters.filter(isAvailable)).slice(0, 3)
-        common.leftCharacterQueue = heroSource
-            .map((e, i) => ({ ...e, direction: "left" as const, row: 1, clo: i + 1 }))
-        const elvesSource = shuffle(config.userData.elves.filter(isAvailable)).slice(0, 6)
-        common.leftElvesQueue = elvesSource
-            .map((e, i) => ({ ...e, direction: "left" as const, row: i < 3 ? 2 : 3, clo: (i % 3) + 1 }))
+        const isAvailable = (e: any) => !!e && !!e.id && !!ElvesEnum[e.id] && (!e.extra || e.extra.action == null || e.extra.action === 0)
+        common.leftCharacterQueue = []
+        const allElves = config.userData.elves || []
+        const cleanElves = []
+        for (let i = 0; i < allElves.length; i++) {
+            if (isAvailable(allElves[i])) cleanElves.push(allElves[i])
+        }
+        config.userData.elves = cleanElves
+        const userElves = shuffle(cleanElves)
+        const leftMaxHp = 120 * bossLv / (bossLv + 20) * bossLv
+        const leftDefence = 10 * bossLv / (bossLv + 20) * bossLv
+        const leftAttack = 12 * bossLv / (bossLv + 20) * bossLv
+        const picked: any[] = []
+        for (let i = 0; i < 9; i++) {
+            const src = i < userElves.length ? userElves[i] : null
+            const baseExtra = src && src.extra ? { ...src.extra } : {}
+            if (!baseExtra.maxHp) baseExtra.maxHp = leftMaxHp
+            if (!baseExtra.attack) baseExtra.attack = leftAttack
+            if (!baseExtra.defence) baseExtra.defence = leftDefence
+            let elfId = src && src.id ? src.id : elvesKeys[Math.floor(rand() * elvesKeys.length)]
+            if (!elfId || !ElvesEnum[elfId]) {
+                console.warn(`[BattleMap] ⚠️ picked[${i}] 精灵 id 无效(id=${elfId}), 兜底为 "1", elvesKeys=${JSON.stringify(elvesKeys)}`)
+                elfId = "1"
+            }
+            picked.push({
+                id: elfId,
+                lv: bossLv,
+                star: src && src.star ? src.star : 1,
+                extra: baseExtra,
+            })
+        }
+        common.leftElvesQueue = picked
+            .map((e, i) => ({ ...e, direction: "left" as const, row: Math.floor(i / 3) + 1, clo: (i % 3) + 1 }))
+        console.log(`[BattleMap] leftElvesQueue ids: ${common.leftElvesQueue.map((q: any) => q.id).join(', ')}`)
         if (common.leftElvesQueue.length === 0 && common.leftCharacterQueue.length === 0) {
             util.message.showUpMessage(find("Canvas"), "请先出战至少一只精灵或英雄")
             return

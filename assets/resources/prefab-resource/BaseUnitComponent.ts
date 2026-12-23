@@ -120,11 +120,14 @@ export abstract class BaseUnitComponent extends Component {
             }
         }
         // 缩放程度
+        const spineScale = (unitCreateData.characterScale || 1) * 0.18 * unitMateData.animationScale
         this.node.getChildByName("DrangoNode").setScale(
-            (unitCreateData.characterScale || 1) * 0.22 * (this.$direction === "left" ? -1 : 1) * (unitMateData.animationDirection === "left" ? 1 : -1) * unitMateData.animationScale,
-            (unitCreateData.characterScale || 1) * 0.22 * unitMateData.animationScale,
-            (unitCreateData.characterScale || 1) * 0.22 * unitMateData.animationScale,
+            spineScale * (this.$direction === "left" ? -1 : 1) * (unitMateData.animationDirection === "left" ? 1 : -1),
+            spineScale,
+            spineScale,
         )
+        // 血条位置调小,贴近Spine动画
+        stateNode.setPosition(stateNode.position.x, stateNode.position.y * 0.7)
         // boss标志
         if (unitCreateData.isBoss) {
             stateNode.getChildByName("IsBoss").active = true
@@ -221,7 +224,7 @@ export abstract class BaseUnitComponent extends Component {
         const hpValueNode = stateNode.getChildByName("MaxHp").getChildByName("Value")
         const energyValueNode = stateNode.getChildByName("MaxEnerge").getChildByName("Value")
         // 数据合理化
-        if (this.$state.hp < 0) {
+        if (this.$state.hp <= 0) {
             this.$state.hp = 0
             // 死亡
             this.dead()
@@ -327,6 +330,10 @@ export abstract class BaseUnitComponent extends Component {
         complete: any = null
     ) {
         if (this.$fightMap && !this.$fightMap.playAnimation) return
+        if (!this.node.active) {
+            complete && complete()
+            return true
+        }
         if (this.$availableAnimations.length && !this.$availableAnimations.includes(name)) {
             complete && complete()
             return true
@@ -341,9 +348,25 @@ export abstract class BaseUnitComponent extends Component {
             } else if (this.$state.mateData.animationType === "Spine") {
                 animationControl =
                     this.node.getChildByName("DrangoNode").getComponent(sp.Skeleton);
+                if (!animationControl || !animationControl.enabled) {
+                    complete && complete()
+                    return true
+                }
                 const skData: any = animationControl?.skeletonData
                 if (!skData || !skData.skeletonJson) {
                     console.warn('[playCharacterAnimation] skeletonData not ready, skip:', name)
+                    complete && complete()
+                    return true
+                }
+                if (this.$availableAnimations.length && !this.$availableAnimations.includes(name)) {
+                    complete && complete()
+                    return true
+                }
+                try {
+                    (animationControl as any)._skeleton && (animationControl as any)._skeleton.data
+                } catch (e3) {
+                    console.warn('[playCharacterAnimation] wasm skeleton corrupted, disable:', name)
+                    try { (animationControl as any).enabled = false } catch {}
                     complete && complete()
                     return true
                 }
@@ -432,6 +455,8 @@ export abstract class BaseUnitComponent extends Component {
         hurt *= (target.$state.otherState.isCharm > 0 ? 0.8 : 1)
         // 睡眠醒来
         this.$state.otherState.isSleep = 0
+        // 眩晕醒来
+        this.$state.otherState.isDizziness = 0
         // 获取临时护甲和格挡率
         let block = this.$state.block
         let defence = this.$state.defence
@@ -739,26 +764,35 @@ export abstract class BaseUnitComponent extends Component {
         else this.$fightMap.rightQueuePopulation--
         this.getOwnDeadQueue(this.$fightMap).add(this)
         this.getOwnLiveQueue(this.$fightMap).delete(this)
-        const active = this.$fightMap.currentActiveCharacter
-        if (active) {
-            active.awaitQueue.push(
-                this.playCharacterAnimation(this.deadAnimation , 1 , true , async () => {
-                    this.node.active = false
-                    await this.state.onDead(this , null , this.$fightMap)
-                })
-            )
-        } else {
-            this.playCharacterAnimation(this.deadAnimation , 1 , false, () => {
-                this.node.active = false
-                this.state.onDead(this , null , this.$fightMap)
-            })
-        }
+        this.node.active = false
+        this.cleanupSkeleton()
+        this.state.onDead(this , null , this.$fightMap)
         return;
+    }
+
+    // 清理 Spine Skeleton,防止节点隐藏后渲染管理器访问已释放的 WASM 内存
+    // 调用前必须先 node.active = false，确保渲染管理器已跳过此节点
+    private cleanupSkeleton() {
+        try {
+            const drangoNode = this.node.getChildByName("DrangoNode")
+            if (!drangoNode) return
+            const skeleton = drangoNode.getComponent(sp.Skeleton)
+            if (!skeleton) return
+            skeleton.enabled = false
+            skeleton.clearTracks()
+        } catch {}
     }
 
     // 复活函数
     public async relife(target: BaseUnitComponent , cure: number = 1) {
         this.node.active = true
+        try {
+            const drangoNode = this.node.getChildByName("DrangoNode")
+            if (drangoNode) {
+                const skel = drangoNode.getComponent(sp.Skeleton)
+                if (skel) skel.enabled = true
+            }
+        } catch {}
         if (this.$direction === 'left') this.$fightMap.leftQueuePopulation++
         else this.$fightMap.rightQueuePopulation++
         this.getOwnLiveQueue(this.$fightMap).add(this)
@@ -876,15 +910,21 @@ export abstract class BaseUnitComponent extends Component {
                     skeleton.skeletonData = asset
             })
             await new Promise(res => this.scheduleOnce(res, 0))
-            this.$availableAnimations =
-                ((skeleton.skeletonData?.getRuntimeData() as any)?.animations || [])
-                    .map((a: any) => a?.name).filter(Boolean)
-            skeleton.clearTracks()
-            skeleton.setToSetupPose()
-            setTimeout(() => {
-                if (this.$fightMap && this.$fightMap.playAnimation)
-                    this.playCharacterAnimation(this.restAnimation)
-            }, Math.random() * 60)
+            if (!skeleton.skeletonData) {
+                console.warn('[initAnimation] Spine skeletonData 加载失败，禁用渲染:', unitCreateData.id)
+                skeleton.enabled = false
+                this.$availableAnimations = []
+            } else {
+                this.$availableAnimations =
+                    ((skeleton.skeletonData?.getRuntimeData() as any)?.animations || [])
+                        .map((a: any) => a?.name).filter(Boolean)
+                skeleton.clearTracks()
+                skeleton.setToSetupPose()
+                setTimeout(() => {
+                    if (this.$fightMap && this.$fightMap.playAnimation)
+                        this.playCharacterAnimation(this.restAnimation)
+                }, Math.random() * 60)
+            }
         }
         return this.updateUi()
     }

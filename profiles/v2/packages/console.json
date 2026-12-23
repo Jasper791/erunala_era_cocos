@@ -3,6 +3,7 @@
   "panel": {
     "filterTypes": [
       "error"
-    ]
+    ],
+    "filterType": "error"
   }
 }

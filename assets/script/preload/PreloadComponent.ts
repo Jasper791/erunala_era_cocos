@@ -1,10 +1,14 @@
-import { _decorator, Component, Prefab } from 'cc';
+import { _decorator, Component, Prefab, view, ResolutionPolicy } from 'cc';
 import { PreLoadingManager } from '../../resources/prefab-resource/pre-loading/PreLoadingManager';
 import { util } from '../../common/util/Util';
 const { ccclass } = _decorator;
 
 @ccclass('PreloadComponent')
 export class PreloadComponent extends Component {
+
+    onLoad() {
+        view.setDesignResolutionSize(720, 1280, ResolutionPolicy.FIXED_WIDTH);
+    }
 
     async start() {
         const loading = PreLoadingManager.instance;

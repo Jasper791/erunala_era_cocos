@@ -11,7 +11,7 @@
     "highQuality": false,
     "designResolution": {
       "fitWidth": true,
-      "fitHeight": true,
+      "fitHeight": false,
       "width": 720,
       "height": 1280
     },

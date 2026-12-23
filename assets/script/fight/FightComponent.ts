@@ -1,4 +1,4 @@
-import { _decorator, AudioClip, AudioSource, Button, Color, Component, dragonBones, error, find, Label, log, Node, Prefab, resources, Sprite, SpriteFrame, UITransform, Widget, EditBox } from 'cc';
+import { _decorator, AudioClip, AudioSource, Button, Color, Component, dragonBones, error, find, Label, log, Node, Prefab, resources, Sprite, SpriteFrame, sp, UITransform, Widget, EditBox } from 'cc';
 import { CharacterCreateData } from '../../common/game/character/CharacterCreateData';
 import { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
 import { CharacterComponent } from '../../resources/prefab-resource/CharacterComponent';
@@ -65,6 +65,7 @@ export class FightMapComponent extends Component {
 
     public animationTimeScale: number = 1
     private $skipped = false
+    private $replayFinalHps: number[] = []
 
     private $allCharacterQueue: Set<CharacterComponent> = new Set
     public get allCharacterQueue() { return this.$allCharacterQueue }
@@ -152,6 +153,30 @@ export class FightMapComponent extends Component {
             let heroProgress = 0.2, elfProgress = 0.5
             const onHeroStep = () => { heroProgress = Math.min(0.5, heroProgress + 0.3 / Math.max(common.leftCharacterQueue.length + common.rightCharacterQueue.length, 1)); loading.setProgress(heroProgress) }
             const onElfStep = () => { elfProgress = Math.min(0.7, elfProgress + 0.2 / Math.max(common.leftElvesQueue.length + common.rightElvesQueue.length, 1)); loading.setProgress(elfProgress) }
+            const elvesKeys = Object.keys(ElvesEnum)
+            const padQueue = (queue: any[], direction: string, target: number) => {
+                const valid = queue.filter((q: any) => q && q.id && ElvesEnum[q.id])
+                const dropped = queue.filter((q: any) => !(q && q.id && ElvesEnum[q.id]))
+                if (dropped.length > 0) {
+                    log(`[Fight] ⚠️ ${direction} 队列丢弃 ${dropped.length} 只无效精灵(id=${dropped.map((q: any) => q && q.id).join(',')})，已用随机精灵补足`)
+                }
+                while (valid.length < target) {
+                    const fallbackId = elvesKeys[Math.floor(Math.random() * elvesKeys.length)]
+                    const idx = valid.length
+                    valid.push({
+                        id: fallbackId,
+                        direction: direction as any,
+                        row: Math.floor(idx / 3) + 1,
+                        clo: (idx % 3) + 1,
+                        lv: 10,
+                        star: 1,
+                        extra: {},
+                    })
+                }
+                return valid.slice(0, target)
+            }
+            common.leftElvesQueue = padQueue(common.leftElvesQueue, "left", 9) as any
+            common.rightElvesQueue = padQueue(common.rightElvesQueue, "right", 9) as any
             const heroQueue = [ ...common.leftCharacterQueue , ...common.rightCharacterQueue ]
             const elfQueue = [ ...common.leftElvesQueue , ...common.rightElvesQueue ]
             log(`[Fight] heroQueue directions: ${heroQueue.map((q: any) => `${q.id}(dir=${q.direction})`).join(', ')}`)
@@ -368,6 +393,7 @@ export class FightMapComponent extends Component {
             row.logsData || ""
         );
         log('[Replay] steps=', resolved.steps.length, 'finalHps=', resolved.finalHps);
+        this.$replayFinalHps = resolved.finalHps || [];
         const fhStr = (resolved.finalHps || []).join(',');
         this.$replayLog('[Replay] 📋 共 ' + resolved.steps.length + ' 步, finalHps=[' + fhStr + ']  (来源: ' + resolved.source + ')');
 
@@ -379,7 +405,7 @@ export class FightMapComponent extends Component {
         for (let i = 0; i < resolved.steps.length; i++) {
             if (this.$skipped) {
                 log('[Replay] ⏭️ 跳过触发, 提前终止回放');
-                this.$replayLog('[Replay] ⏭️ 用户跳过回放');
+                this.$replayLog('[Replay] ⏭️ 用户跳过回放, 直接结算结果');
                 break;
             }
             const step = resolved.steps[i];
@@ -410,7 +436,21 @@ export class FightMapComponent extends Component {
         }
 
         await new Promise(res => setTimeout(res, 300));
-        const atkAlive = this.atkUnits.some(u => this.isUnitAlive(u));
+
+        if (this.$skipped && this.$replayFinalHps.length > 0) {
+            log('[Replay] ⏭️ 跳过结算: 应用最终HP');
+            this.$replayLog('[Replay] ⏭️ 跳过结算: 应用最终HP [' + this.$replayFinalHps.join(',') + ']');
+            for (let i = 0; i < this.atkUnits.length && i < this.$replayFinalHps.length; i++) {
+                this.atkUnits[i].state.hp = this.$replayFinalHps[i];
+                this.atkUnits[i].updateUi();
+            }
+            for (let i = 0; i < this.defUnits.length && (this.atkUnits.length + i) < this.$replayFinalHps.length; i++) {
+                this.defUnits[i].state.hp = this.$replayFinalHps[this.atkUnits.length + i];
+                this.defUnits[i].updateUi();
+            }
+        }
+
+        const atkAlive = this.atkUnits.some(u => this.isUnitAlive(u) && u.state.hp > 0);
         const result = atkAlive ? '攻方胜' : '守方胜';
         this.$replayLog('[Replay] 🏁 回放结束: ' + result + ' (DB fh=[' + row.finalHps + '])');
         if (atkAlive) this.fightSuccess(); else this.fightFailure();
@@ -566,16 +606,26 @@ export class FightMapComponent extends Component {
 
     private $unitDead(unit: BaseUnitComponent): Promise<void> {
         return new Promise((res) => {
+            if (!unit.getOwnLiveQueue(this).has(unit)) {
+                res()
+                return
+            }
             unit.getOwnLiveQueue(this).delete(unit);
             unit.direction === "left" ? this.leftQueuePopulation-- : this.rightQueuePopulation--;
 
-            unit.playCharacterAnimation("dead", 1, false, () => {
-                unit.node.active = false;
-                setTimeout(() => res(), 100);
-            }).catch(() => {
-                unit.node.active = false;
-                res();
-            });
+            unit.node.active = false;
+            try {
+                const drangoNode = unit.node.getChildByName("DrangoNode")
+                if (drangoNode) {
+                    const skel = drangoNode.getComponent(sp.Skeleton)
+                    if (skel) {
+                        skel.enabled = false
+                        skel.clearTracks()
+                    }
+                }
+            } catch {}
+            unit.state.onDead(unit, null, this);
+            res();
         });
     }
 
@@ -695,6 +745,12 @@ export class FightMapComponent extends Component {
                 const liveNow = this.getAllLiveUnits()
                 this.leftQueuePopulation = liveNow.filter(u => (u as any).direction === 'left').length
                 this.rightQueuePopulation = liveNow.filter(u => (u as any).direction === 'right').length
+                if (this.$skipped) {
+                    log('[Fight] ⏭️ 跳过触发, 终止当前回合');
+                    this.setPhase('finished')
+                    this.$winner = this.leftQueuePopulation > 0 && this.rightQueuePopulation <= 0 ? 'left' : 'right'
+                    return this.$winner === 'left'
+                }
                 if (this.leftQueuePopulation <= 0) { this.$winner = 'right'; this.setPhase('finished'); return false }
                 else if (this.rightQueuePopulation <= 0) { this.$winner = 'left'; this.setPhase('finished'); return true }
                 else if (this.$currentRound >= 150) { this.$winner = 'right'; this.setPhase('finished'); return false }
