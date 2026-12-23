@@ -1,11 +1,12 @@
 /*
  * 【新增 2026-12-23】PVE 关卡
- * - 战斗胜负弹窗：奖励结算状态、奖励展示、下一关倒计时
- * - 挂载：不用挂，由 FightPage 打开 success-pupop / fail-pupop
+ * - 战斗胜负弹窗（胜负共用）：双方信息、奖励结算状态、奖励展示、下一关
+ * - 挂载：result-pupop 预制体根节点，节点和图片在编辑器里拖；由 FightPage 打开
  * - 状态：未测试；属于战斗逻辑，暂不启用
  */
 import {
-    _decorator, Button, Component, instantiate, isValid, Label, Layout, Node, Prefab, UITransform,
+    _decorator, BlockInputEvents, Button, Component, instantiate, isValid, Label, Node, Prefab, RichText, Sprite,
+    SpriteFrame,
 } from 'cc';
 import { ImageLoader } from '../../../../common/util/resource/ImageLoader';
 import { util } from '../../../../common/util/Util';
@@ -17,52 +18,124 @@ import {
     PveWinner,
 } from '../../../../serviceNet/pve/PveBattleEvent';
 import type { PveBattleEnd } from '../../../../serviceNet/pve/PveBattleEvent';
+import { esliceText } from '../../../../script/common/utils/text';
+import { CircleAvatar } from '../../circle-avatar/CircleAvatar';
 import { PropItem } from '../../prop/PropItem';
 
-const { ccclass } = _decorator;
+const { ccclass, property } = _decorator;
 
-const SUCCESS_PREFAB = 'prefab-resource/level/fight/success-pupop';
-const FAIL_PREFAB = 'prefab-resource/level/fight/fail-pupop';
+const RESULT_PREFAB = 'prefab-resource/level/fight/result-pupop';
 const PROP_PREFAB = 'prefab-resource/prop/PropItem';
+const DEFAULT_AVATAR = 'ui-resource/level/default-avart/spriteFrame';
+const EXP_ICON = 'ui-resource/ui/resource_exprience/spriteFrame';
 
 /** 奖励未确认时的查询间隔(秒) */
 const POLL_INTERVAL = 5;
-/** 奖励格子: 每行个数和间距 */
-const ITEMS_PER_ROW = 4;
-const ITEM_GAP = 130;
+/** 昵称最多显示几个字 */
+const NAME_LENGTH = 6;
+/** 积分增加 / 减少的颜色 */
+const UP_COLOR = '#2ECC9A';
+const DOWN_COLOR = '#FF5A5A';
+
+/** 一方的展示数据; 有积分显示「积分:1000(+34)」, 没有则显示战力 */
+export interface FightResultUser {
+    nickname: string;
+    avatar?: string;
+    power?: number | string;
+    score?: number;
+    /** 本场积分变化, 可为负数 */
+    scoreChange?: number;
+}
+
+export interface FightResultData {
+    me: FightResultUser;
+    player: FightResultUser;
+    end: PveBattleEnd;
+}
 
 export interface FightResultHandlers {
     onClose?: () => void;
-    /** 点击下一关, 或倒计时结束 */
+    /** 点击下一关 */
     onNext?: (stageId: number) => void;
 }
 
+/** 一方的节点 (me / player) */
+@ccclass('FightResultUserItem')
+export class FightResultUserItem {
+    @property({ type: CircleAvatar, displayName: '头像', tooltip: 'CircleAvatar' })
+    avatar: CircleAvatar | null = null;
+
+    @property({ type: Label, displayName: '昵称', tooltip: 'nickname' })
+    nickname: Label | null = null;
+
+    @property({ type: RichText, displayName: '积分', tooltip: 'result-richtext' })
+    info: RichText | null = null;
+}
+
 /**
- * 战斗结果弹窗 (success-pupop / fail-pupop), 不用挂到预制体上, 用 FightResultPopup.open 打开
+ * 战斗结果弹窗, 胜负共用, 挂在 result-pupop 预制体根节点上, 用 FightResultPopup.open 打开
+ * 下面的节点和图片都要在编辑器里拖
  *
  * 胜利后奖励要等上链确认: 先显示「结算中」, 收到 12-202 或 12-15 查到已确认后, 才显示奖励和下一关
  */
 @ccclass('FightResultPopup')
 export class FightResultPopup extends Component {
+
+    @property({ type: Sprite, displayName: '结果图', tooltip: 'result-icon' })
+    resultIcon: Sprite | null = null;
+
+    @property({ type: SpriteFrame, displayName: '胜利图片', tooltip: 'icon-success' })
+    winIcon: SpriteFrame | null = null;
+
+    @property({ type: SpriteFrame, displayName: '失败图片', tooltip: 'icon-fail' })
+    failIcon: SpriteFrame | null = null;
+
+    @property({ type: Sprite, displayName: '文字背景', tooltip: 'text' })
+    textBg: Sprite | null = null;
+
+    @property({ type: SpriteFrame, displayName: '胜利文字背景', tooltip: 'bg-success-text' })
+    winTextBg: SpriteFrame | null = null;
+
+    @property({ type: SpriteFrame, displayName: '失败文字背景', tooltip: 'bg-fail-text' })
+    failTextBg: SpriteFrame | null = null;
+
+    @property({ type: Label, displayName: '文字', tooltip: 'text/Label' })
+    textLabel: Label | null = null;
+
+    @property({ type: FightResultUserItem, displayName: '我方', tooltip: 'user-wrap/me' })
+    me: FightResultUserItem = new FightResultUserItem();
+
+    @property({ type: FightResultUserItem, displayName: '对方', tooltip: 'user-wrap/player' })
+    player: FightResultUserItem = new FightResultUserItem();
+
+    @property({ type: Node, displayName: '奖励区域', tooltip: 'wrap, 奖励按它的 Layout 排列' })
+    wrap: Node | null = null;
+
+    @property({ type: Button, displayName: '关闭按钮', tooltip: 'btns/cancel-btn' })
+    closeBtn: Button | null = null;
+
+    @property({ type: Button, displayName: '下一关按钮', tooltip: 'btns/next-btn, 有下一关时才显示' })
+    nextBtn: Button | null = null;
+
     private _end: PveBattleEnd = null!;
     private _handlers: FightResultHandlers = {};
-    private _content: Node = null!;
-    private _nextBtn: Node | null = null;
-    private _tips: Node | null = null;
-    private _countdown = 0;
     private _closed = false;
 
-    /** title 如「主线2-4」; 预制体加载失败返回 null */
+    /** 预制体加载失败返回 null */
     static async open(
-        parent: Node, title: string, end: PveBattleEnd, handlers: FightResultHandlers,
+        parent: Node, data: FightResultData, handlers: FightResultHandlers = {},
     ): Promise<FightResultPopup | null> {
-        const path = end.winner === PveWinner.Player ? SUCCESS_PREFAB : FAIL_PREFAB;
-        const prefab = await util.resource.loadResource<Prefab>(path, Prefab);
+        const prefab = await util.resource.loadResource<Prefab>(RESULT_PREFAB, Prefab);
         if (!prefab || !isValid(parent)) return null;
         const node = instantiate(prefab);
         parent.addChild(node);
-        const popup = node.addComponent(FightResultPopup);
-        popup.init(title, end, handlers);
+        const popup = node.getComponent(FightResultPopup);
+        if (!popup) {
+            console.error(`[FightResultPopup] ${RESULT_PREFAB} 根节点上没有挂 FightResultPopup 脚本`);
+            node.destroy();
+            return null;
+        }
+        popup.init(data, handlers);
         return popup;
     }
 
@@ -70,24 +143,21 @@ export class FightResultPopup extends Component {
         PveBattleEventBus.targetOff(this);
     }
 
-    private init(title: string, end: PveBattleEnd, handlers: FightResultHandlers) {
+    private init({ me, player, end }: FightResultData, handlers: FightResultHandlers) {
         this._end = end;
         this._handlers = handlers;
-        const label = this.node.getChildByPath('changci/Label')?.getComponent(Label);
-        if (label) label.string = title;
+        this.checkNodes();
+        // 挡住下面的战斗页, 避免点穿
+        if (!this.getComponent(BlockInputEvents)) this.addComponent(BlockInputEvents);
 
-        // 奖励内容放在 wrap 里, 并对齐到屏幕中间
-        const wrap = this.node.getChildByName('wrap') ?? this.node;
-        this._content = this.createNode(wrap, 'content');
-        this._content.setPosition(-wrap.position.x, 0, 0);
+        const win = this.isWin;
+        if (this.resultIcon) this.resultIcon.spriteFrame = win ? this.winIcon : this.failIcon;
+        if (this.textBg) this.textBg.spriteFrame = win ? this.winTextBg : this.failTextBg;
+        this.renderUser(this.me, me);
+        this.renderUser(this.player, player);
 
-        this.node.getChildByPath('btns/cancel-btn')?.on(Button.EventType.CLICK, this.close, this);
-        this._nextBtn = this.node.getChildByPath('btns/next-btn');
-        this._nextBtn?.on(Button.EventType.CLICK, this.goNext, this);
-        this._tips = this.node.getChildByName('tips');
-        // 隐藏「下一关」时, 「关闭」要居中
-        const layout = this.node.getChildByName('btns')?.getComponent(Layout);
-        if (layout) layout.resizeMode = Layout.ResizeMode.CONTAINER;
+        this.closeBtn?.node.on(Button.EventType.CLICK, this.close, this);
+        this.nextBtn?.node.on(Button.EventType.CLICK, this.goNext, this);
 
         this.render();
         if (this.pending) {
@@ -96,10 +166,37 @@ export class FightResultPopup extends Component {
         }
     }
 
+    /** 漏拖时在控制台指出 */
+    private checkNodes() {
+        const nodes: Record<string, unknown> = {
+            结果图: this.resultIcon,
+            胜利图片: this.winIcon,
+            失败图片: this.failIcon,
+            文字背景: this.textBg,
+            胜利文字背景: this.winTextBg,
+            失败文字背景: this.failTextBg,
+            文字: this.textLabel,
+            奖励区域: this.wrap,
+            关闭按钮: this.closeBtn,
+            下一关按钮: this.nextBtn,
+        };
+        [{ name: '我方', item: this.me }, { name: '对方', item: this.player }].forEach(({ name, item }) => {
+            nodes[`${name}头像`] = item.avatar;
+            nodes[`${name}昵称`] = item.nickname;
+            nodes[`${name}积分`] = item.info;
+        });
+        const missing = Object.keys(nodes).filter(name => !nodes[name]);
+        if (missing.length) console.error(`[FightResultPopup] 没有拖: ${missing.join('、')}`);
+    }
+
+    private get isWin(): boolean {
+        return this._end.winner === PveWinner.Player;
+    }
+
     /** 胜利且奖励还没有最终结果 */
     private get pending(): boolean {
-        const { winner, chainStatus } = this._end;
-        return winner === PveWinner.Player
+        const { chainStatus } = this._end;
+        return this.isWin
             && chainStatus >= PveChainStatus.Queued && chainStatus <= PveChainStatus.WaitScan;
     }
 
@@ -129,83 +226,69 @@ export class FightResultPopup extends Component {
 
     private render() {
         const end = this._end;
-        const confirmed = end.winner === PveWinner.Player && end.chainStatus === PveChainStatus.Confirmed;
-        const hasNext = confirmed && !!end.hasNextStage && !!end.nextStageId;
-        if (this._nextBtn) this._nextBtn.active = hasNext;
-        if (this._tips) this._tips.active = false;
+        const confirmed = this.isWin && end.chainStatus === PveChainStatus.Confirmed;
+        if (this.nextBtn) this.nextBtn.node.active = confirmed && !!end.hasNextStage && !!end.nextStageId;
 
-        this._content.destroyAllChildren();
-        if (end.winner !== PveWinner.Player) return;
-
-        if (confirmed) void this.renderRewards();
-        else if (this.pending) this.addText('奖励结算中，请稍候...', 0);
-        else this.addText(`奖励发放异常，请联系客服\n战斗编号：${end.battleId}`, 0);
-
-        if (hasNext && end.autoNextSeconds) this.startCountdown(end.autoNextSeconds);
+        if (!this.isWin) this.setText('快通过以下方式提升实力吧！');
+        else if (this.pending) this.setText('奖励结算中');
+        else if (!confirmed) {
+            console.error('[FightResultPopup] 奖励发放异常, 状态', end.chainStatus, '战斗编号', end.battleId);
+            this.setText('奖励发放异常');
+        } else {
+            this.setText('获得奖励');
+            void this.renderRewards();
+        }
     }
 
+    private renderUser(item: FightResultUserItem, user: FightResultUser) {
+        if (item.nickname) item.nickname.string = esliceText(user.nickname, NAME_LENGTH);
+        if (item.info) item.info.string = this.infoText(user);
+        // CircleAvatar 预制体没有默认图, 没有头像或加载失败时用默认头像
+        const { avatar } = item;
+        if (avatar) {
+            void ImageLoader.load([user.avatar, DEFAULT_AVATAR]).then(frame => {
+                if (frame && isValid(avatar)) avatar.spriteFrame = frame;
+            });
+        }
+    }
+
+    private infoText({ score, scoreChange, power }: FightResultUser): string {
+        if (score === undefined) return `战力:${power ?? 0}`;
+        if (!scoreChange) return `积分:${score}`;
+        const up = scoreChange > 0;
+        return `积分:${score}(<color=${up ? UP_COLOR : DOWN_COLOR}>${up ? '+' : ''}${scoreChange}</color>)`;
+    }
+
+    /** 只会在奖励确认后执行一次; 经验和道具都放在奖励格子里 */
     private async renderRewards() {
         const { bonusExp, rewardList = [] } = this._end;
-        const hasExp = !!bonusExp && bonusExp !== '0';
-        if (hasExp) this.addText(`经验 +${bonusExp}`, 110);
-        if (rewardList.length === 0) {
-            if (!hasExp) this.addText('本次没有获得奖励', 0);
+        const rewards = rewardList.map(({ propId, amount }) => ({
+            id: propId, amount, icon: `item-resource/${propId}/icon/spriteFrame`,
+        }));
+        if (bonusExp && bonusExp !== '0') rewards.unshift({ id: 'exp', amount: bonusExp, icon: EXP_ICON });
+        if (rewards.length === 0) {
+            this.setText('没有获得奖励');
             return;
         }
 
-        const content = this._content;
         const [prefab, icons] = await Promise.all([
             util.resource.loadResource<Prefab>(PROP_PREFAB, Prefab),
-            Promise.all(rewardList.map(r => ImageLoader.load(`item-resource/${r.propId}/icon/spriteFrame`))),
+            Promise.all(rewards.map(reward => ImageLoader.load(reward.icon))),
         ]);
-        if (!prefab || !isValid(content)) return;
-        rewardList.forEach((reward, i) => {
+        const { wrap } = this;
+        if (!prefab || !isValid(wrap)) return;
+        rewards.forEach(({ id, amount }, i) => {
             const node = instantiate(prefab);
-            content.addChild(node);
-            const row = Math.floor(i / ITEMS_PER_ROW);
-            const count = Math.min(ITEMS_PER_ROW, rewardList.length - row * ITEMS_PER_ROW);
-            node.setPosition((i % ITEMS_PER_ROW - (count - 1) / 2) * ITEM_GAP, 20 - row * ITEM_GAP, 0);
-            node.getComponent(PropItem)?.setData({ id: reward.propId, icon: icons[i], countText: `x${reward.amount}` });
+            wrap!.addChild(node);
+            node.getComponent(PropItem)?.setData({ id, icon: icons[i], countText: `x${amount}` });
         });
     }
 
-    private addText(text: string, y: number) {
-        const node = this.createNode(this._content, 'text');
-        node.setPosition(0, y, 0);
-        const label = node.addComponent(Label);
-        label.string = text;
-        label.fontSize = 28;
-        label.lineHeight = 40;
-        label.horizontalAlign = Label.HorizontalAlign.CENTER;
-    }
-
-    private createNode(parent: Node, name: string): Node {
-        const node = new Node(name);
-        node.layer = this.node.layer;
-        node.addComponent(UITransform);
-        parent.addChild(node);
-        return node;
+    private setText(text: string) {
+        if (this.textLabel) this.textLabel.string = text;
     }
 
     // ================= 下一关 / 关闭 =================
-
-    private startCountdown(seconds: number) {
-        this._countdown = seconds;
-        if (this._tips) this._tips.active = true;
-        this.renderCountdown();
-        this.schedule(this.tick, 1);
-    }
-
-    private tick() {
-        this._countdown--;
-        this.renderCountdown();
-        if (this._countdown <= 0) this.goNext();
-    }
-
-    private renderCountdown() {
-        const label = this._tips?.getChildByName('num')?.getComponent(Label);
-        if (label) label.string = `${Math.max(0, this._countdown)}秒`;
-    }
 
     private goNext() {
         const stageId = this._end.nextStageId;
@@ -216,7 +299,7 @@ export class FightResultPopup extends Component {
         if (this.finish()) this._handlers.onClose?.();
     }
 
-    /** 只会成功一次, 避免倒计时和点击同时触发 */
+    /** 只会成功一次, 避免连续点击重复触发 */
     private finish(): boolean {
         if (this._closed) return false;
         this._closed = true;

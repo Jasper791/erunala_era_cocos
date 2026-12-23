@@ -29,6 +29,7 @@ import type { PveFighter, PveStageDetail } from '../../../../serviceNet/PveStage
 import { FightUserInfo } from '../../fight/fight-user-info/FightUserInfo';
 import type { FightUserItem } from '../../fight/fight-user-info/FightUserInfo';
 import { FightResultPopup } from './FightResultPopup';
+import type { FightResultUser } from './FightResultPopup';
 import { getLevelMap } from '../level-map/MapContent';
 import { arrangeUnits, PveUnit } from '../PveUnit';
 import type { PveUnitAnimation } from '../PveUnit';
@@ -124,6 +125,9 @@ export class FightPage extends Component {
     private _fighting = false;
     private _skip = false;
     private _damage = 0;
+    /** 双方信息, 结果弹窗也要用 */
+    private _me: FightResultUser = { nickname: '' };
+    private _enemy: FightResultUser = { nickname: '' };
     /** 正在等待的动画时间 */
     private _wait: { left: number; resolve: () => void } | null = null;
 
@@ -284,7 +288,7 @@ export class FightPage extends Component {
         if (!this._skip) await this.wait(WIN_TIME);
         if (!this.alive) return;
 
-        const popup = await FightResultPopup.open(this.node, this.stageTitle, end, {
+        const popup = await FightResultPopup.open(this.node, { me: this._me, player: this._enemy, end }, {
             onClose: () => this.exit(() => this._handlers.onClose?.(win)),
             onNext: stageId => this.exit(() => this._handlers.onNext?.(stageId)),
         });
@@ -426,6 +430,8 @@ export class FightPage extends Component {
     }
 
     private renderUsers(info: Pick<PveRoom, 'playerName' | 'playerAvatar' | 'enemyAvatar' | 'playerPower' | 'enemyPower'>) {
+        this._me = { nickname: info.playerName, avatar: info.playerAvatar, power: info.playerPower };
+        this._enemy = { nickname: this.stageTitle, avatar: info.enemyAvatar, power: info.enemyPower };
         if (!this.userInfo) return;
         const { meInfo, playerInfo } = this.userInfo;
         this.userInfo.setData(
