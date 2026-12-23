@@ -50,6 +50,8 @@ export interface MiningBagElves {
 /** 10-5 挖矿中的精灵 */
 export interface MiningPosition {
   tokenId: string;
+  /** 仓位编号，领取和停挖用它 */
+  stakingId: string;
   status: number;
   /** Unix 秒字符串 */
   startTime: string;
@@ -104,6 +106,10 @@ export interface MiningPool {
   miningCount: number;
   maxElves: number;
   rewardTokens: MiningRewardToken[];
+  /** 套餐编号：请求和钱包操作都用它 */
+  miningId: string;
+  /** false 为已关闭套餐，只能查询、领取、停挖 */
+  open: boolean;
 }
 
 /** 10-12 矿池详情 */
@@ -113,6 +119,9 @@ export interface MiningPoolDetail extends MiningCommon, MiningPool {
   cooldownSeconds: number;
   description?: string | null;
   elvesList: MiningPosition[];
+  maxBatch?: number | null;
+  /** 本次最多可质押只数，关闭的套餐为 0 */
+  maxStakeCount?: number | null;
 }
 
 export interface MiningPage<T> extends MiningCommon {
@@ -144,8 +153,10 @@ export type MiningAction = "STAKE" | "CLAIM" | "UNSTAKE";
 
 export interface MiningTxEvent {
   action: MiningAction;
-  /** 仅 STAKE、UNSTAKE */
+  /** STAKE 返回；套餐模式的 UNSTAKE 不返回 */
   tokenId?: string;
+  /** 套餐模式的 STAKE、UNSTAKE */
+  stakingId?: string;
   /** 仅 STAKE */
   power?: string;
   /** 仅 CLAIM */
@@ -180,6 +191,12 @@ interface PendingRequest {
 
 function isUint(value: unknown): value is string {
   return typeof value === "string" && /^(0|[1-9]\d*)$/.test(value);
+}
+
+/** 套餐接口的 Data，缺少有效 miningId 时服务端返回 400 */
+function planData(miningId: string, extra: Record<string, string> = {}): string {
+  if (!isUint(miningId) || miningId === "0") throw new Error("套餐编号无效");
+  return JSON.stringify({ miningId, ...extra });
 }
 
 function isAddress(value: unknown): value is string {
@@ -267,8 +284,10 @@ export default class MiningServiceNet extends ServiceNetBasic {
   // ================= 精灵挖矿接口 =================
 
   /** 10-10 合约配置：合约地址必须从这里动态读取 */
-  public static queryMiningContractInfo(): Promise<MiningContractInfo> {
-    return MiningServiceNet.request(MiningCmd.QueryMiningContractInfo, "挖矿合约配置").then((info) => {
+  public static async queryMiningContractInfo(miningId: string): Promise<MiningContractInfo> {
+    return MiningServiceNet.request(
+      MiningCmd.QueryMiningContractInfo, "挖矿合约配置", { data: planData(miningId) },
+    ).then((info) => {
       if (!isAddress(info.nftAddress) || !isAddress(info.owner) || typeof info.canStake !== "boolean") {
         throw new Error("挖矿合约配置格式错误");
       }
@@ -277,44 +296,47 @@ export default class MiningServiceNet extends ServiceNetBasic {
   }
 
   /** 10-4 精灵背包（分页） */
-  public static queryAvailableElves(pageNum = 1, pageSize = 20): Promise<MiningPage<MiningBagElves>> {
-    return MiningServiceNet.requestPage(MiningCmd.QueryAvailableElves, "精灵背包", pageNum, pageSize);
+  public static async queryAvailableElves(miningId: string, pageNum = 1, pageSize = 20): Promise<MiningPage<MiningBagElves>> {
+    return MiningServiceNet.requestPage(
+      MiningCmd.QueryAvailableElves, "精灵背包", pageNum, pageSize, planData(miningId));
   }
 
   /** 10-4 精灵背包（全部页） */
-  public static queryAllAvailableElves(): Promise<MiningBagElves[]> {
-    return MiningServiceNet.collectPages((n) => MiningServiceNet.queryAvailableElves(n, MAX_PAGE_SIZE));
+  public static queryAllAvailableElves(miningId: string): Promise<MiningBagElves[]> {
+    return MiningServiceNet.collectPages((n) => MiningServiceNet.queryAvailableElves(miningId, n, MAX_PAGE_SIZE));
   }
 
   /** 10-5 挖矿中（分页） */
-  public static queryMyElvesMining(pageNum = 1, pageSize = 20): Promise<MiningPage<MiningPosition>> {
-    return MiningServiceNet.requestPage(MiningCmd.QueryMyElvesMining, "我的精灵挖矿", pageNum, pageSize);
+  public static async queryMyElvesMining(miningId: string, pageNum = 1, pageSize = 20): Promise<MiningPage<MiningPosition>> {
+    return MiningServiceNet.requestPage(
+      MiningCmd.QueryMyElvesMining, "我的精灵挖矿", pageNum, pageSize, planData(miningId));
   }
 
   /** 10-5 挖矿中（全部页） */
-  public static queryAllMyElvesMining(): Promise<MiningPosition[]> {
-    return MiningServiceNet.collectPages((n) => MiningServiceNet.queryMyElvesMining(n, MAX_PAGE_SIZE));
+  public static queryAllMyElvesMining(miningId: string): Promise<MiningPosition[]> {
+    return MiningServiceNet.collectPages((n) => MiningServiceNet.queryMyElvesMining(miningId, n, MAX_PAGE_SIZE));
   }
 
   /** 10-6 钱包矿池待领取 */
-  public static queryMiningPendingReward(): Promise<MiningPendingReward> {
-    return MiningServiceNet.request(MiningCmd.QueryMiningPendingReward, "钱包矿池待领取");
+  public static async queryMiningPendingReward(miningId: string): Promise<MiningPendingReward> {
+    return MiningServiceNet.request(
+      MiningCmd.QueryMiningPendingReward, "钱包矿池待领取", { data: planData(miningId) });
   }
 
   /** 10-7 挖矿汇总 */
-  public static queryMiningSummary(): Promise<MiningSummary> {
-    return MiningServiceNet.request(MiningCmd.QueryMiningSummary, "挖矿汇总");
+  public static async queryMiningSummary(miningId: string): Promise<MiningSummary> {
+    return MiningServiceNet.request(MiningCmd.QueryMiningSummary, "挖矿汇总", { data: planData(miningId) });
   }
 
   /** 10-8 核验矿池交易（只传矿池交易哈希，不传授权交易哈希） */
-  public static queryMiningTxResult(txHash: string): Promise<MiningTxResult> {
+  public static async queryMiningTxResult(miningId: string, txHash: string): Promise<MiningTxResult> {
     if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
       return Promise.reject(new Error("挖矿交易哈希格式错误"));
     }
     return MiningServiceNet.request(
       MiningCmd.QueryMiningTxResult,
       "核验挖矿交易",
-      { data: JSON.stringify({ txHash }) },
+      { data: planData(miningId, { txHash }) },
     ).then((result) => {
       if (typeof result.status !== "string" || (result.status === "SUCCESS" && !Array.isArray(result.events))) {
         throw new Error("核验挖矿交易响应格式错误");
@@ -324,28 +346,35 @@ export default class MiningServiceNet extends ServiceNetBasic {
   }
 
   /** 10-9 历史流水 */
-  public static queryMiningHistory(pageNum = 1, pageSize = 20): Promise<MiningHistoryPage> {
-    return MiningServiceNet.request(MiningCmd.QueryMiningHistory, "挖矿历史流水", { pageNum, pageSize });
+  public static async queryMiningHistory(miningId: string, pageNum = 1, pageSize = 20): Promise<MiningHistoryPage> {
+    return MiningServiceNet.request(
+      MiningCmd.QueryMiningHistory, "挖矿历史流水", { data: planData(miningId), pageNum, pageSize });
   }
 
   /** 10-11 矿池首页 */
   public static queryMiningPoolList(): Promise<MiningPool[]> {
     return MiningServiceNet.request(MiningCmd.QueryMiningPoolList, "矿池首页").then((body) => {
       if (!Array.isArray(body.list)) throw new Error("矿池首页数据格式错误");
-      return body.list as MiningPool[];
+      // exitOnlyList 是已关闭但仍有持仓的套餐，排在开放套餐后面
+      const pools: MiningPool[] = [
+        ...body.list.map((p: any) => ({ ...p, open: true })),
+        ...(body.exitOnlyList || []).map((p: any) => ({ ...p, open: false })),
+      ];
+      if (!pools.every((p) => isUint(p.miningId))) throw new Error("矿池首页缺少套餐编号");
+      return pools;
     });
   }
 
-  /** 10-12 矿池详情，poolId 来自 10-11 */
-  public static queryMiningPoolDetail(poolId: number): Promise<MiningPoolDetail> {
+  /** 10-12 矿池详情，miningId 来自 10-11 */
+  public static async queryMiningPoolDetail(miningId: string): Promise<MiningPoolDetail> {
     return MiningServiceNet.request(
       MiningCmd.QueryMiningPoolDetail,
       "矿池详情",
-      { data: JSON.stringify({ poolId }) },
+      { data: planData(miningId) },
     ).then((detail) => {
       // 回包须与请求对应，避免显示成别的矿池
-      if (detail.poolId !== poolId || !Array.isArray(detail.elvesList) || !Array.isArray(detail.rewardTokens)
-        || !detail.elvesList.every((item: any) => isUint(item?.tokenId))) {
+      if (detail.miningId !== miningId || !Array.isArray(detail.elvesList) || !Array.isArray(detail.rewardTokens)
+        || !detail.elvesList.every((item: any) => isUint(item?.tokenId) && isUint(item?.stakingId))) {
         throw new Error("矿池详情数据格式错误");
       }
       return detail as MiningPoolDetail;
@@ -360,8 +389,10 @@ export default class MiningServiceNet extends ServiceNetBasic {
 
   // ================= 内部 =================
 
-  private static requestPage(subCmd: number, tag: string, pageNum: number, pageSize: number): Promise<any> {
-    return MiningServiceNet.request(subCmd, tag, { pageNum, pageSize }).then((page) => {
+  private static requestPage(
+    subCmd: number, tag: string, pageNum: number, pageSize: number, data?: string,
+  ): Promise<any> {
+    return MiningServiceNet.request(subCmd, tag, data ? { data, pageNum, pageSize } : { pageNum, pageSize }).then((page) => {
       if (!Array.isArray(page.list) || !Number.isSafeInteger(page.total)) {
         throw new Error(`${tag} 分页数据格式错误`);
       }

@@ -39,6 +39,8 @@ export interface PoolDetailCallbacks {
     onStop?: (pet: MiningPet) => void;
     /** 点击某只精灵的「收获」 */
     onHarvest?: (pet: MiningPet) => void;
+    /** 点击底部「一键停挖」 */
+    onStopAll?: (pets: MiningPet[]) => void;
     /** 点击底部「选择挖矿精灵」 */
     onChoose?: () => void;
 }
@@ -90,8 +92,11 @@ export class PoolDetailContent extends BaseListItem<PoolDetailData> {
     @property({ type: RichText, tooltip: '挖矿说明正文: description 下的 RichText' })
     descText: RichText | null = null;
 
-    @property({ type: Button, tooltip: '选择挖矿精灵按钮: footer-btn' })
+    @property({ type: Button, tooltip: '选择挖矿精灵按钮: footer/select-btn' })
     chooseBtn: Button | null = null;
+
+    @property({ type: Button, tooltip: '一键停挖按钮: footer/stop-btn' })
+    stopAllBtn: Button | null = null;
 
     @property({ tooltip: '列表每一项的间距' })
     itemSpacing = 10;
@@ -99,6 +104,7 @@ export class PoolDetailContent extends BaseListItem<PoolDetailData> {
     private _items: MiningItem[] = [];
     private _cbs: PoolDetailCallbacks = {};
     private _chooseText: string | null = null;     // 按钮在预制体里的文字
+    private _stopBound = false;
 
     protected onLoad() {
         // 每秒刷新挖矿时长, 节点隐藏时自动暂停
@@ -130,6 +136,7 @@ export class PoolDetailContent extends BaseListItem<PoolDetailData> {
         this.setPending(data.pending);
         this.renderDescription(count === 0, data.description);
         this.renderChooseBtn(data.maxCount !== undefined && count >= data.maxCount);
+        this.renderStopAllBtn(count > 0);
     }
 
     /** 单独刷新预计收益 (每小时) */
@@ -223,7 +230,7 @@ export class PoolDetailContent extends BaseListItem<PoolDetailData> {
     /** 精灵数量已满时置灰, 否则显示预制体里的文字 */
     private renderChooseBtn(full: boolean) {
         if (!this.chooseBtn) {
-            console.error('[PoolDetailContent] 未找到按钮 footer-btn, 或节点上没有 Button 组件');
+            console.error('[PoolDetailContent] 未找到按钮 footer/select-btn, 或节点上没有 Button 组件');
             return;
         }
         if (this._chooseText === null) {
@@ -232,6 +239,20 @@ export class PoolDetailContent extends BaseListItem<PoolDetailData> {
             this.chooseBtn.node.on(Button.EventType.CLICK, () => this._cbs.onChoose?.(), this);
         }
         setFooterButton(this.chooseBtn, !full, full ? '精灵数量已满' : this._chooseText);
+    }
+
+    /** 没有精灵在挖矿时隐藏「一键停挖」 */
+    private renderStopAllBtn(visible: boolean) {
+        const btn = this.stopAllBtn;
+        if (!btn) {
+            console.error('[PoolDetailContent] 未找到按钮 footer/stop-btn, 或节点上没有 Button 组件');
+            return;
+        }
+        if (!this._stopBound) {
+            this._stopBound = true;
+            btn.node.on(Button.EventType.CLICK, () => this._cbs.onStopAll?.(this._data.pets), this);
+        }
+        btn.node.active = visible;
     }
 
     /** 空矿池: 用「挖矿说明」代替列表和两行收益 */
@@ -268,6 +289,7 @@ export class PoolDetailContent extends BaseListItem<PoolDetailData> {
         this.harvestText ??= find('Awaiting-harvest-row/right/harvest-RichText')?.getComponent(RichText) ?? null;
         this.descNode ??= find('description');
         this.descText ??= this.descNode?.getComponentInChildren(RichText) ?? null;
-        this.chooseBtn ??= find('footer-btn')?.getComponent(Button) ?? null;
+        this.chooseBtn ??= find('footer/select-btn')?.getComponent(Button) ?? null;
+        this.stopAllBtn ??= find('footer/stop-btn')?.getComponent(Button) ?? null;
     }
 }

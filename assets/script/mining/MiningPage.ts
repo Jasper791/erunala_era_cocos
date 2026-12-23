@@ -28,6 +28,8 @@ const { ccclass, property } = _decorator;
 
 /** 详情打开时的刷新间隔(秒) */
 const DETAIL_INTERVAL = 15;
+/** 合约单次批量上限 (MAX_BATCH) */
+const MAX_BATCH = 20;
 
 /** resources 下的路径 */
 const DETAIL_PREFAB = 'prefab-resource/mining/pool-detail-content/pool-detail-content';
@@ -147,7 +149,7 @@ export class MiningPage extends Component {
             return;
         }
         item.setPool(pool, index);
-        item.onClick = () => this.openDetail(pool.poolId);
+        item.onClick = () => this.openDetail(pool.miningId);
     }
 
     private collectSlots(content: Node): Node[] {
@@ -164,11 +166,11 @@ export class MiningPage extends Component {
 
     // ================= 矿池详情 =================
 
-    private openDetail(poolId: number) {
+    private openDetail(miningId: string) {
         return this.lock('加载中', async () => {
             let detail: MiningPoolDetail;
             try {
-                detail = await MiningServiceNet.queryMiningPoolDetail(poolId);
+                detail = await MiningServiceNet.queryMiningPoolDetail(miningId);
             } catch (e) {
                 // 矿池可能已隐藏, 重新拉取首页
                 this.loadPools().catch(err => console.warn('[MiningPage] 刷新矿池失败:', err));
@@ -197,6 +199,7 @@ export class MiningPage extends Component {
         content.setData(this.toDetailData(detail), {
             onStop: pet => this.onStop(pet),
             onHarvest: pet => this.onHarvest(pet),
+            onStopAll: pets => this.onStopAll(pets),
             onChoose: () => this.openPicker(),
         });
     }
@@ -262,13 +265,22 @@ export class MiningPage extends Component {
     private openPicker() {
         return this.lock('加载中', async () => {
             if (!this.picker) throw new Error('SelectListPopup 上没有挂 MineElvesPicker 脚本');
-            await this.picker.open(pet => this.onStake(pet));
+            const d = this._detail;
+            if (!d) return;
+            if (!d.open) throw new Error('该套餐已关闭，只能停挖和领取');
+            const free = d.maxStakeCount ?? (d.maxElves ?? MAX_BATCH) - d.elvesList.length;
+            if (free <= 0) throw new Error('精灵数量已满');
+            const limit = Math.min(free, d.maxBatch ?? MAX_BATCH, MAX_BATCH);
+            await this.picker.open(d.miningId, pets => this.onStake(pets), limit);
         });
     }
 
     /** 质押选中的精灵: 成功后关闭选择弹窗回到详情, 否则刷新列表 */
-    private onStake(pet: SelectMinePet) {
-        return this.runTx(() => MiningContract.stake(pet.id, this.toastRoot), outcome => {
+    private onStake(pets: SelectMinePet[]) {
+        const miningId = this._detail?.miningId;
+        if (!miningId) return;
+        const tokenIds = pets.map(p => p.id);
+        return this.runTx(miningId, () => MiningContract.stakeBatch(miningId, tokenIds, this.toastRoot), outcome => {
             if (outcome.status === 'success') this.picker?.close();
             else this.picker?.reload();
         });
@@ -276,13 +288,13 @@ export class MiningPage extends Component {
 
     /** 详情打开时定时刷新收益 */
     private async pollDetail() {
-        const poolId = this._detail?.poolId;
-        if (poolId === undefined || this._polling || this._busy || this._popupOpen) return;
+        const miningId = this._detail?.miningId;
+        if (!miningId || this._polling || this._busy || this._popupOpen) return;
         this._polling = true;
         try {
-            const detail = await MiningServiceNet.queryMiningPoolDetail(poolId);
+            const detail = await MiningServiceNet.queryMiningPoolDetail(miningId);
             // 等待期间可能已关闭、换了矿池或开始交易
-            if (this.alive && !this._busy && this._detail?.poolId === poolId) this.applyDetail(detail);
+            if (this.alive && !this._busy && this._detail?.miningId === miningId) this.applyDetail(detail);
         } catch (e) {
             console.warn('[MiningPage] 刷新矿池详情失败, 保留上次的数据:', e);
         } finally {
@@ -293,13 +305,49 @@ export class MiningPage extends Component {
     // ================= 停挖 / 收获 =================
 
     private async onStop(pet: MiningPet) {
+        const miningId = this._detail?.miningId;
+        const stakingId = this.stakingIdOf(pet.id);
+        if (!miningId || !stakingId) return;
         const ok = await this.confirm('停止挖矿', STOP_TIP_PREFAB, '确认停止', '继续挖矿', node => {
             node.getComponent(StopMiningTip)?.setData({ name: pet.name });
         });
-        if (ok) await this.runTx(() => MiningContract.unstake(pet.id, this.toastRoot));
+        if (ok) await this.runTx(miningId, () => MiningContract.unstakeBatch(miningId, [{ stakingId, tokenId: pet.id }], this.toastRoot));
+    }
+
+    private async onStopAll(pets: MiningPet[]) {
+        const batch = pets.slice(0, MAX_BATCH);
+        const stakes: { stakingId: string; tokenId: string }[] = [];
+        for (const pet of batch) {
+            const stakingId = this.stakingIdOf(pet.id);
+            if (!stakingId) return;
+            stakes.push({ stakingId, tokenId: pet.id });
+        }
+        const miningId = this._detail?.miningId;
+        if (!miningId || stakes.length === 0) return;
+        const name = pets.length > MAX_BATCH ? `前 ${MAX_BATCH} 只精灵` : `全部 ${batch.length} 只精灵`;
+        const ok = await this.confirm('一键停挖', STOP_TIP_PREFAB, '确认停止', '继续挖矿', node => {
+            node.getComponent(StopMiningTip)?.setData({ name });
+        });
+        if (ok) await this.runTx(miningId, () => MiningContract.unstakeBatch(miningId, stakes, this.toastRoot));
+    }
+
+    /** 合约停挖 / 领取用的是质押记录 ID, 不是 tokenId */
+    private stakingIdOf(tokenId: string): string | undefined {
+        console.log('[MiningPage] stakingIdOf', tokenId, this._detail?.elvesList);
+        const position = this._detail?.elvesList.find(e => e.tokenId === tokenId) as
+            (MiningPosition & { stakingId?: string | number }) | undefined;
+        const id = position?.stakingId;
+        if (id === undefined || id === null || id === '') {
+            this.toast('缺少质押记录 ID，请刷新后重试');
+            return undefined;
+        }
+        return String(id);
     }
 
     private async onHarvest(pet: MiningPet) {
+        const miningId = this._detail?.miningId;
+        const stakingId = this.stakingIdOf(pet.id);
+        if (!miningId || !stakingId) return;
         const pending = this._detail?.elvesList.find(e => e.tokenId === pet.id)?.pendingAmount;
         if (pending && Number(pending) === 0) {
             this.toast('该精灵暂无可领取的收益');
@@ -314,7 +362,7 @@ export class MiningPage extends Component {
                 rewards: pending ? [{ key: 'ERA', amount: Number(truncateAmount(pending)), frame }] : [],
             });
         });
-        if (ok) await this.runTx(() => MiningContract.claim(pet.id, this.toastRoot));
+        if (ok) await this.runTx(miningId, () => MiningContract.claim(miningId, { stakingId, tokenId: pet.id }, this.toastRoot));
     }
 
     /** 打开确认框, 确认返回 true */
@@ -340,11 +388,11 @@ export class MiningPage extends Component {
     }
 
     /** 钱包签名 -> 核验 -> 刷新首页和详情 -> 提示; 取消签名时不调用 onDone */
-    private runTx(send: () => Promise<MiningTxOutcome>, onDone?: (outcome: MiningTxOutcome) => void) {
+    private runTx(miningId: string, send: () => Promise<MiningTxOutcome>, onDone?: (outcome: MiningTxOutcome) => void) {
         return this.lock('处理中', async () => {
             const outcome = await send();
             if (!this.alive) return;
-            const message = await this.outcomeText(outcome);
+            const message = await this.outcomeText(miningId, outcome);
             if (outcome.status !== 'cancelled') {
                 await this.refreshAll();
                 if (!this.alive) return;
@@ -354,11 +402,11 @@ export class MiningPage extends Component {
         });
     }
 
-    private async outcomeText(o: MiningTxOutcome): Promise<string> {
+    private async outcomeText(miningId: string, o: MiningTxOutcome): Promise<string> {
         if (o.status !== 'success' || !o.claimedRaw) return o.message;
         try {
             // 精度只能从 10-6 取, 未知时不显示金额
-            const { decimals, symbol } = await MiningServiceNet.queryMiningPendingReward();
+            const { decimals, symbol } = await MiningServiceNet.queryMiningPendingReward(miningId);
             const amount = formatTokenAmount(o.claimedRaw, decimals);
             return amount === '—' ? o.message : `${o.message}，到账 ${truncateAmount(amount)} ${symbol}`;
         } catch (e) {
@@ -369,15 +417,15 @@ export class MiningPage extends Component {
 
     /** 刷新首页; 详情开着时一并刷新。失败只提示, 保留原来的内容 */
     private async refreshAll() {
-        const poolId = this._detail?.poolId;
+        const miningId = this._detail?.miningId;
         try {
             const [pools, detail] = await Promise.all([
                 MiningServiceNet.queryMiningPoolList(),
-                poolId === undefined ? null : MiningServiceNet.queryMiningPoolDetail(poolId),
+                miningId ? MiningServiceNet.queryMiningPoolDetail(miningId) : null,
             ]);
             if (!this.alive) return;
             this.renderPools(pools);
-            if (detail && this._detail?.poolId === poolId) this.applyDetail(detail);
+            if (detail && this._detail?.miningId === miningId) this.applyDetail(detail);
         } catch (e: any) {
             console.warn('[MiningPage] 刷新失败:', e);
             this.toast(`刷新失败：${e?.message ?? e}`);

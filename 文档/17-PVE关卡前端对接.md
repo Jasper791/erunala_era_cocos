@@ -15,8 +15,8 @@ RequestProto.Data 为业务对象 JSON.stringify 一次的字符串，响应成�
 | method | int32 | 否 | 建议与请求 subCmd 相同。实际路由取自 WebSocket 消息头 |
 | id | int64 | 否 | 本模块不读取。房间、关卡、章节编号均放在 Data 内 |
 | address | string | 否 | 不用传钱包地址 |
-| pageNum | int32 | 否 | 不分页，省略 |
-| pageSize | int32 | 否 | 不分页，省略 |
+| pageNum | int32 | 否 | 外层省略，12-16 在 Data 内分页 |
+| pageSize | int32 | 否 | 外层省略，12-16 在 Data 内分页 |
 
 ### 响应及推送外层 ResponseProto
 
@@ -43,21 +43,11 @@ RequestProto.Data 为业务对象 JSON.stringify 一次的字符串，响应成�
 
 ## 调用顺序
 
-| 子指令 | Data 示例 | 用途 |
-|---|---|---|
-| 6 | `{}` | 章节选择页，读取 chapterList |
-| 7 | `{"chapterId":1}` | 关卡地图，读取 stageList |
-| 8 | `{"stageId":1001}` | BOSS、奖励和评分预览 |
-| 9 | `{}` | 首页继续挑战、进度和本地道具 |
-| 0 | `{"stageId":1001}` | 创建房间，返回 roomId、boss、bossLv、chapterId、stageId、maxRound |
-| 1 | `{"roomId":123,"heroIds":[1],"elvesIds":[]}` | 加入本人持有的阵容，同类编号不能重复 |
-| 2 | `{"roomId":123}` | 执行一回合，等待 200 推送 |
-| 5 | `{"roomId":123}` | 快速完成，等待 201 推送 |
-| 4 | `{"roomId":123}` | 恢复未过期房间，含双方单位及当前回合 |
-| 3 | `{"roomId":123}` | 已结束战斗重试结算，成功通过 201 回放本人回执 |
-
-先注册 200、201 监听再发起战斗。房间保存后有效期 60 秒，推进回合会续期。正常结束自动结算。
-重试收到同一 roomId 的 201 时只展示一次奖励。旧版只传 bossId 的自由挑战不会推进关卡或入账。
+1. 12-6 取章节，12-7 取地图，12-9 取进度和红点。地图节点按 status 和 isCurrent 渲染。
+2. 14-0 查询阵容，14-1 保存阵容。12-8 查看关卡，选好英雄或精灵 NFT 后用 12-14 校验。
+3. 12-0 建房，12-1 确认上阵。12-2 每次推进一回合，三倍速由客户端控制，跳过使用 12-5。
+4. 12-201 返回胜负。胜利后保留 battleId，监听 12-202，断线或未收到推送时用 12-15 查询。确认后再展示实际掉落和下一关。
+5. 主线只由后端调用 settleStageRewards。客户端不要再发 fightStage，该自助入口独立发经验，可能占用次数，不能代替主线胜利。
 
 ## 查询接口
 
@@ -126,88 +116,62 @@ RequestProto.Data 为业务对象 JSON.stringify 一次的字符串，响应成�
 | stageNo | int32 | 章内显示序号，例如 1-3 中的 3。不能代替 stageId |
 | stageName | string | 关卡名称 |
 | stageType | int32 | 1 普通，2 精英，3 BOSS |
-| status | int32 | 0 锁定，1 已解锁未通关，2 已通关可重打。锁定时禁用挑战按钮 |
+| status | int | 0 前置未通过，1 已解锁，2 已通关，3 已关闭或未同步。1、2 仍需校验凭证 |
+| isCurrent | bool | 仅地图列表返回，显示玩家头像 |
+| isOpen / isHero | bool | 后台开放开关、是否要求英雄 NFT。false 的 isHero 表示精灵 |
+| minLv / dailyLimit | int | 最低等级、每关每个 NFT 每日上限。0 次上限表示不限 |
+| expMin / expMax | number | 本次后台结算抽取钱包经验的闭区间 |
+| uri | string | 后台资源原值，可为 ipfs 地址 |
+| contractStageType / configBlock | number | 合约类型 0 普通、1 单体，及同步块高。单体按本地配置区分精英和 BOSS |
 | star | int32 | 历史最高星级，0 未通关，1～3 已通关 |
 | icon | string | 地图节点图标资源名 |
 | posX | int32 | 地图节点横坐标，使用项目地图坐标系 |
 | posY | int32 | 地图节点纵坐标 |
 | recommendPower | int64 | 建议战力，仅供展示，不参与建房校验 |
 
-```json
-{"chapterId":1,"chapterName":"迷雾森林","background":"map_01","currentStageId":1001,"stageList":[
-  {"stageId":1001,"stageNo":1,"stageName":"森林入口","stageType":1,"status":1,"star":0,"icon":"stage_normal","posX":120,"posY":180,"recommendPower":1000},
-  {"stageId":1002,"stageNo":2,"stageName":"巨木守卫","stageType":3,"status":0,"star":0,"icon":"stage_boss","posX":280,"posY":320,"recommendPower":2000}
-]}
-```
+未同步时链字段可能缺失。章节与地图都返回 sceneBackground（挑战背景）和 battleBackground（战斗背景），background 用于地图。章节另有 startStageId、endStageId。
 
-status 为 0 锁定、1 可挑战、2 已通关可重复挑战。stageType 为 1 普通、2 精英、3 BOSS。
-资源名和坐标由策划与 Cocos 约定。推荐战力仅供展示。
 
-### 12-8 详情
+### 12-8 详情与 12-14 预检
 
-| 请求字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| stageId | int32 | 是 | 取 12-7 的 stageList[].stageId，必须为正整数 |
+Data 示例 `{"stageId":1,"nftId":"42"}`。stageId 是必填正整数。nftId 为十进制字符串，12-8 可省略，12-14 必填。只预检，不扣次数。除 Stage 字段外返回下表内容。
 
-**返回**　包含完整的 Stage 字段及以下附加字段。锁定关卡可看详情，建房时会再次校验。
-
-| 字段 | 类型 | 说明 |
+| 字段 | 类型 | 含义 |
 |---|---|---|
-| description | string | 关卡介绍 |
-| background | string | 战斗场景背景资源名，与 12-7 地图背景用途不同 |
-| maxRound | int32 | 最大可战斗回合数，超过后判玩家失败 |
-| twoStarRound | int32 | 二星回合上限，含该回合 |
-| threeStarRound | int32 | 三星回合上限，含该回合。优先判三星 |
-| energyCost | int32 | 单次消耗体力，目前固定 0 |
-| dailyLimit | int32 | 每日次数上限，目前固定 0 表示不限 |
-| dailyCount | int32 | 预留的今日次数，目前固定 0 |
-| canChallenge | boolean | 章节和关卡前置条件均满足时为 true，阵容在 12-1 校验 |
-| firstPassed | boolean | 历史是否已通关。true 时仍返回首通奖励预览，前端应标记首通已完成，重打不再抽取 |
-| boss | Fighter | 见下文战斗单位字段。详情额外包含 bossId、bossName、adDef |
-| firstRewards | Reward[] | 首次胜利额外抽取的奖励预览，未配置时为 [] |
-| normalRewards | Reward[] | 每次胜利均抽取的奖励预览，含首通，未配置时为 [] |
-
-#### Reward 奖励预览字段
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| rewardType | int32 | 1 普通，2 首通 |
-| itemType | int32 | 1 金币，2 经验，3 游戏内道具 |
-| itemId | int32 | 道具业务编号。金币和经验为 0 |
-| amount | int64 | 这一条命中时的发放数量，正整数 |
-| probability | int32 | 0～10000，0 不掉落，3000 为 30%，10000 必得。每条独立抽取 |
-
-包含地图关卡字段，另有以下信息。实际 BOSS 属性以服务端按等级计算后的结果为准。
-
-```json
-{"stageId":1001,"description":"","background":"battle_forest","maxRound":150,
- "twoStarRound":20,"threeStarRound":10,"canChallenge":true,"firstPassed":false,
- "energyCost":0,"dailyLimit":0,"dailyCount":0,
- "boss":{"bossId":101,"bossName":"守卫","lv":10,"hp":5000,"ad":200,"attr":1,"speed":80},
- "firstRewards":[{"rewardType":2,"itemType":1,"itemId":0,"amount":500,"probability":10000}],
- "normalRewards":[{"rewardType":1,"itemType":1,"itemId":0,"amount":100,"probability":10000}]}
-```
-
-首次获胜同时抽取两组，重复获胜只抽普通组。每项独立判定，概率单位为万分之一。
-itemType 为 1 金币、2 经验、3 游戏内道具。第一期不扣体力，无每日次数限制。
+| stageTypeName / description / background | string | 类型标签、介绍、关卡背景 |
+| sceneBackground / battleBackground / enemyAvatar | string | 挑战、战斗、敌方头像资源 |
+| playerName / playerAvatar | string | 昵称与默认头像资源 |
+| playerFormation / enemyFormation | Fighter[] | 已保存的可用阵容和敌方单位，boss 为首个敌人 |
+| formationReady / maxFormationCount | bool / int | 有可用阵容、上阵上限 6。精灵凭证须在阵中 |
+| playerPower / enemyPower | number | 双方展示战力 |
+| maxRound / twoStarRound / threeStarRound | int | 回合上限、二星及三星的最大胜利回合 |
+| firstPassed / energyCost / healPerRound | bool / number / number | 是否已通关、体力消耗 0、每回合恢复量 |
+| normalMin / normalMax / normalCount | number | 普通敌方类型 ID 区间、数量，按区间循环选取 |
+| bossTypeId / bossHp / bossAtk / bossDef / bossSpd | number | 单体敌人类型、生命、攻击、防御、速度 |
+| chainId / storage | number / string | 网络编号和经验存储合约地址 |
+| dropRewards | array | 每项 propId、minAmount、maxAmount 为十进制字符串，dropRate 为万分比整数。仅预览 |
+| canChallenge / cannotChallengeReason | bool / string | 是否允许建房、不可用原因。选择凭证后刷新 |
+| challengeNft | object | 校验通过后含 nftId 字符串、lv 等级、isHero 类型 |
+| dailyCount / remainingCount | number | 链上今日已用和剩余次数，-1 表示剩余不限。校验失败可能缺失 |
 
 ### 12-9 进度
 
-**请求**　无业务参数。**返回**　共用进度字段及以下字段。
+无参。返回公共进度、lastPassedStageId（最近通关编号，默认 0）、walletExp（扫链钱包经验字符串）、pveItems（本地 itemId、amount 数组）、12-10 除 rewardList 外的字段及 onlineReward（同 12-12）。钱包经验可能存在扫链延迟。
 
-| 字段 | 类型 | 说明 |
+### 12-10 至 12-13 挑战和在线奖励
+
+| 指令 | Data | 返回 |
 |---|---|---|
-| lastPassedStageId | int32 | 最近一次获胜的关卡编号，含重复挑战。尚未通关为 0 |
-| pveItems | object[] | 当前玩家关卡道具余额，按 itemId 升序，无道具为 [] |
-| pveItems[].itemId | int32 | 本地道具业务编号，对应奖励预览中的 itemId |
-| pveItems[].amount | int64 | 当前持有总量，区别于 201 中的本次增量 |
+| 12-10 | {} | rewardList 每项含 stageId、stageName、remainingStageCount、status、rewards |
+| 12-11 | {"stageId":5} | 领取指定关卡礼包，返回刷新后的 12-10 和 stageId、status、rewards |
+| 12-12 | {} | 心跳及在线奖励列表，rewardList 每项含 rewardId、requiredSeconds、status、rewards |
+| 12-13 | {"rewardId":1} | 领取对应档位，返回刷新后的 12-12 和 rewardId、status、rewards |
 
-```json
-{"currentChapterId":1,"currentStageId":1002,"currentStageName":"巨木守卫","lastPassedStageId":1001,
- "passedStageCount":1,"totalStar":3,"allCompleted":false,"pveItems":[{"itemId":8,"amount":2}]}
-```
+两个领取编号均为必填正整数。status 为 0 未达成、1 可领、2 已领。rewards 数组每项含 itemType（1 本地金币、3 本地道具）、itemId、amount，可带 icon、quality。重复领取返回失败。礼包和链上掉落分开记账。
 
-pveItems 为关卡内道具余额，不计入链上 ERC1155 背包。lastPassedStageId 表示最近一次获胜的关卡。
+12-10 另含 claimableCount 可领数、hasClaimableReward 红点、maxPassedStageId 最高已过关编号、nextRewardStageId 下一目标、remainingStageCount 还差关数。无目标时为 0。
+
+12-12 每 20 秒请求一次。北京时间零点重置，间隔超过 60 秒不累计。serverTime 为毫秒时间戳，onlineSeconds 是累计秒数，nextRewardId 是首个未领档位，requiredSeconds 和 remainingSeconds 为门槛及剩余秒数，canReceive、allReceived 分别表示当前可领和全部领完。
 
 ## 战斗接口
 
@@ -216,34 +180,18 @@ pveItems 为关卡内道具余额，不计入链上 ERC1155 背包。lastPassedS
 | 请求字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | stageId | int32 | 关卡模式必填 | 正整数。传入后 BOSS 和等级由服务端决定，同时传 bossId、bossLv 无效 |
-| bossId | int64 | 仅旧版自由挑战必填 | 仅在省略 stageId 时使用。自由挑战不更新关卡进度 |
-| bossLv | int32 | 否 | 旧版自由挑战缩放等级，默认 10 |
+| nftId | string | 主线必填 | 预检所用 NFT 编号，按十进制传递 |
 
-| 返回字段 | 类型 | 说明 |
-|---|---|---|
-| roomId | int64 | 房间编号，后续 12-1～12-5 原样传回 |
-| chapterId | int32 | 本次挑战章节，自由挑战为 0 |
-| stageId | int32 | 本次挑战关卡，自由挑战为 0 |
-| boss | Fighter | BOSS 战斗单位，编号取 fighterId |
-| bossLv | int32 | 本次 BOSS 属性缩放使用的等级 |
-| maxRound | int32 | 房间最大战斗回合数 |
-
-建房成功示例（单位属性节选）
-
-```json
-{"roomId":123,"chapterId":1,"stageId":1001,"bossLv":10,"maxRound":150,
- "boss":{"fighterId":101,"name":"守卫","lv":10,"hp":5000,"maxHp":5000,"ad":200}}
-```
+主线成功返回下方房间对象，先保存 roomId 和 battleId。自由挑战仅返回 roomId、boss、bossLv、stageId、chapterId、maxRound，不发放主线奖励。
 
 ### 12-1 加入阵容、12-4 查询房间
 
 | 请求字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | roomId | int64 | 是 | 两个接口都传当前用户创建的房间编号 |
-| heroIds | int64[] | 12-1 二选一或同时传 | 英雄实例编号列表，省略视为空数组，同类编号不可重复 |
-| elvesIds | int64[] | 12-1 二选一或同时传 | 精灵实例编号列表，省略视为空数组，不可重复，最多 100 个 |
 
-12-1 至少选择一个可用单位，成功后不能重复加入。12-4 只传 roomId，查询不会续期。
+主线仅传 roomId，12-1 使用已保存的 1～6 只精灵。自由挑战可用 heroIds、elvesIds 数组。12-4 仅查询。房间保存后有效期 60 秒。
+
 两个指令均返回以下房间对象。
 
 | 返回字段 | 类型 | 说明 |
@@ -257,8 +205,12 @@ pveItems 为关卡内道具余额，不计入链上 ERC1155 背包。lastPassedS
 | settled | boolean | 房间结算标记。成功结算后房间会被清理，结果以 201 为准 |
 | winner | int32 | 房间胜负标记，0 未定，1 玩家胜，2 BOSS 胜 |
 | boss | Fighter | bosses 首个元素的副本，不要重复渲染。无敌人时省略 |
-| bosses | Fighter[] | 敌方阵容，当前一名 BOSS。无敌人时省略 |
-| players | Fighter[] | 己方阵容，先英雄后精灵。加入前为 [] |
+| bosses | Fighter[] | 敌方阵容，普通关 1～12 名，精英或 BOSS 一名。无敌人时省略 |
+| players | Fighter[] | 己方阵容，主线为精灵。加入前为 [] |
+| battleId / nftId | string | 战斗流水号及挑战凭证，避免 JS 整数精度损失 |
+| stageName / stageType / battleBackground | string / int / string | 标题、展示类型、战斗资源 |
+| playerName / playerAvatar / enemyAvatar | string | 双方展示信息 |
+| playerPower / enemyPower / totalDamage | number | 双方战力、己方累计伤害 |
 
 #### Fighter 战斗单位字段
 
@@ -266,6 +218,8 @@ pveItems 为关卡内道具余额，不计入链上 ERC1155 背包。lastPassedS
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| uid / unitId | string | 站位唯一键 P_1、E_1 等，以及业务编号字符串。重复模板按 uid 区分 |
+| position / row / col / unitType / power | number | 位置、行列、单位类别、战力 |
 | fighterId | int64 | BOSS、英雄或精灵的业务编号，对应回合事件中的攻守双方编号 |
 | templateId | string | 客户端单位模板编号，保留前导零 |
 | name | string | 单位显示名称 |
@@ -284,9 +238,6 @@ pveItems 为关卡内道具余额，不计入链上 ERC1155 背包。lastPassedS
 | block | int64 | 格挡属性值 |
 | curePercent | int64 | 治疗比例属性值 |
 | serverAttr | object | 客户端属性对象，子字段均为 int64，映射见下表 |
-| bossId | int64 | 仅 12-8 的 boss 对象提供，等于 fighterId |
-| bossName | string | 仅 12-8 提供，等于 name |
-| adDef | int64 | 仅 12-8 提供，原始防御配置，可缺省。战斗展示取 defenceGrowth |
 
 | serverAttr 子字段 | 对应 Fighter 字段 |
 |---|---|
@@ -338,65 +289,38 @@ pveItems 为关卡内道具余额，不计入链上 ERC1155 背包。lastPassedS
 | winner | int32 | 事件内固定为 0。回合胜负读外层 winner |
 | actionType | int32 | 动作表现编号 0、1、2，供前端选择动画 |
 
-```json
-{"roomId":123,"round":8,"winner":1,"events":[
-  {"roomId":123,"round":8,"attackerFighterId":1,"attackerName":"英雄",
-   "defenderFighterId":101,"defenderName":"守卫","damage":250,"dodged":false,
-   "crit":true,"blocked":false,"cohere":"金克木","attackerNewHp":800,
-   "defenderNewHp":0,"isDead":true,"winner":0,"actionType":1}
-]}
-```
 
-### 12-201 结算
+回合另含 roundDamage、totalDamage（本回合与累计伤害）。每个事件用 attackerUid、defenderUid 和 attackerPosition、defenderPosition 定位双方。eventType=1 为攻击，cohereType 为 -1 被克制、0 普通、1 克制。eventType=2 为恢复，只读 heal、目标及更新后的血量。
 
-服务端主动发送，无请求参数。下表为关卡模式完整返回字段。旧版自由挑战仅返回 roomId、round、winner、settleTime 和 rewards 中的 win、gold、exp。
+### 12-201 战斗结束、12-202 到账与 12-15 查询
 
-| 返回字段 | 类型 | 说明 |
+201 和 202 由服务端推送。12-15 传 `{"battleId":"100"}` 查询本人战斗，支持重连。按 battleId 去重，已确认状态优先。
+
+| 字段 | 类型 | 含义 |
 |---|---|---|
-| roomId | int64 | 本场房间编号。重试回放时保持不变 |
-| chapterId | int32 | 本场所在章节 |
-| stageId | int32 | 本场挑战的关卡 |
-| round | int32 | 结算回合号，超限判负时可能为 maxRound + 1 |
-| winner | int32 | 1 玩家胜，2 玩家败 |
-| star | int32 | 本次星级，失败为 0，胜利为 1～3 |
-| bestStar | int32 | 结算后历史最高星级，本次失败不降低 |
-| firstPass | boolean | 仅首次胜利为 true。与 12-8 的历史状态 firstPassed 区分 |
-| nextStageId | int32 | 全局推荐的未通关关卡，无推荐为 0。重打旧关时可能跨章，失败时可能仍是本关 |
-| unlockChapterId | int32 | 本次首通解锁的首个章节编号，无新增为 0。刷新 12-6 获取全部状态 |
-| settleTime | int64 | Unix 时间戳，毫秒 |
-| rewards | object | 本次实际奖励合计，已包含命中的首通奖励 |
-| rewards.win | boolean | 玩家是否获胜，等同 winner 为 1 |
-| rewards.gold | int64 | 本次获得金币数量，失败为 0 |
-| rewards.exp | int64 | 本次获得经验数量，失败为 0 |
-| rewards.items | object[] | 本次命中的道具明细，无掉落为 []。同一道具可能有多条 |
-| rewards.items[].itemType | int32 | 固定为 3，游戏内道具 |
-| rewards.items[].itemId | int32 | 道具业务编号 |
-| rewards.items[].amount | int64 | 本条实际发放数量，余额查询用 12-9 |
+| battleId / nftId | string | 战斗编号、凭证 |
+| roomId / stageId / chapterId | number | 房间、关卡、章节 |
+| stageName / stageType | string / int | 标题和展示类型 |
+| winner / round / star | int | 1 胜 2 负、结束回合、本次星级 |
+| totalDamage / settleTime | number | 累计伤害、战斗结束时间 |
+| chainStatus | int | -1 失败无交易，0 排队，1 已签名待确认，2 等扫链，3 已确认，4 交易回滚，5 预执行异常需人工核查 |
+| txHash | string | 交易哈希，签名前可能缺失 |
+| bonusExp / rewardList | string / array | 3 时展示实际钱包经验和掉落，每项 propId、amount 为字符串。未确认的空数组不代表零掉落 |
+| bestStar / firstPass | int / bool | 记录进度后返回最高星级、是否首次通关 |
+| unlockChapterId / currentStageId | int | 新解锁章节、当前推荐关卡，0 表示无 |
+| hasClaimableReward / allCompleted | bool | 挑战奖励红点、全部完成 |
+| hasNextStage / nextStageId / nextStageName | bool / int / string | 是否可进入下一关、编号、名称 |
+| autoNextSeconds | int | 有下一关时为 5，否则 0。关闭弹窗取消倒计时，进入下一关需重新选凭证预检 |
 
-```json
-{"roomId":123,"chapterId":1,"stageId":1001,"round":8,"winner":1,"star":3,"bestStar":3,
- "firstPass":true,"nextStageId":1002,"unlockChapterId":0,
- "rewards":{"win":true,"gold":600,"exp":0,"items":[]},"settleTime":1760000000000}
-```
+战败展示提升入口。胜利且状态 0～2 时显示结算中，每 5 秒查询一次。4、5 停止轮询并保留 battleId 供排查。只有 3 推进主线。自由挑战不使用主线交易状态。
 
-winner 为 1 胜利、2 失败。失败得 0 星，获胜按回合数小于等于三星、二星门槛依次判定，否则 1 星。
-bestStar 保留最高分。nextStageId 为当前推荐的新关卡，失败时可重试原关卡。
-unlockChapterId 仅在首通过程解锁新章节时非 0。收到成功回执后刷新地图和账户。
-结算报错时在房间过期前用 12-3 重试。
+### 12-16 记录
 
-## 服务端配置
+Data 传 `{"pageNum":1}`，页码默认 1。返回 pageNum、pageSize（固定 30），records 为本人的主线战斗结果，格式同 12-15。selfServiceRecords 独立分页，含 txHash、stageId、nftId、exp（经验字符串）、block（块高），来自自助挑战日志。
 
-先执行 [PostgreSQL 建表脚本](pve-stage.sql)。以下示例仅用于空测试库，先将 101、102 替换为 boss 表中有效的 boss_id。
-章节和关卡的 state 为 0 表示开放，前置编号为 0 表示无限制。跨章时将新章节的 pre_stage_id 指向上一章末关。
-每关只配置一个 BOSS，关卡奖励独立配置，不继承 boss 表的金币和经验。
+## 部署与联调
 
-```sql
-INSERT INTO pve_chapter(chapter_id,chapter_name,icon,background)
-VALUES (1,'迷雾森林','chapter_01','map_01');
-INSERT INTO pve_stage(stage_id,chapter_id,stage_no,stage_name,stage_type,boss_id,pre_stage_id,
-                      recommend_power,icon,background,pos_x,pos_y)
-VALUES (1001,1,1,'森林入口',1,101,0,1000,'stage_normal','battle_forest',120,180),
-       (1002,1,2,'巨木守卫',3,102,1001,2000,'stage_boss','battle_forest',280,320);
-INSERT INTO pve_stage_reward(stage_id,reward_type,item_type,item_id,amount)
-VALUES (1001,1,1,0,100),(1001,2,1,0,500),(1002,1,2,0,50),(1002,2,3,8,2);
-```
+1. 同链同库，先具备扫链基础表，再依次执行 pve-stage.sql、pve-stage-v2.sql、pve-chain.sql。已有基础表按版本增量执行。pve-stage-demo.sql 仅供空测试库生成 7 章 200 关示例，正式服需配置地图坐标、模板、资源和礼包。stage_id 与 exp_stage 对齐，缺少配置保持关闭。
+2. 扫链开启 scan.exp-stage.enabled，确认 exp_stage_battle、exp_stage_reward 和后台详情一致。核对服务、存储地址及最新同步块。若已有历史交易，按需回扫对应区块。
+3. 游戏服默认禁用发奖。测试网核实奖励账户 REWARDER_ROLE、经验服务的 OPERATOR_ROLE（经验存储）和 MINTER_ROLE（道具）后，配置 pve.reward.chain-id、pve.reward.service、pve.reward.max-gas-price-wei，安全注入专用账户环境变量 PVE_REWARD_PRIVATE_KEY，最后启用 pve.reward.enabled。默认确认数 12，轮询间隔 5000 毫秒。专用账户不要同时用于其他转账。
+4. 预执行由合约检查归属、闲置、次数与奖励。确认时校验网络、合约、交易、玩家、关卡、NFT 和掉落事件。订单卡住先检查签名、RPC、链上回执和扫链进度，避免重复发奖。
