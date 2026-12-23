@@ -1,7 +1,7 @@
 [
   {
     "__type__": "cc.SceneAsset",
-    "_name": "Level",
+    "_name": "LevelTemp",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_native": "",
@@ -56,7 +56,7 @@
     "_globals": {
       "__id__": 98
     },
-    "_id": "c6ea1d56-dbe4-4586-b67e-75cc83aa975a"
+    "_id": "d36f7e4d-de0b-43d4-8cbe-9d7d8aaab26e"
   },
   {
     "__type__": "cc.Node",
