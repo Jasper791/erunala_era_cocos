@@ -1,10 +1,11 @@
-import { _decorator, Component, Node, Label, Prefab, instantiate, Button, find } from 'cc';
-import { util } from '../../../../common/util/Util';
-import { cachedElvesIcon, elvesStarOf, loadElvesIcon, toElvesRaw, toElvesView } from '../../../../script/elves/ElvesView';
+import { _decorator, Component, Node, Label, Prefab, instantiate, Button } from 'cc';
+import { cachedElvesIcon, elvesStarOf, elvesStatusOf, loadElvesIcon, toElvesRaw, toElvesView } from '../../../../script/elves/ElvesView';
+import type { ElvesCreateData } from '../../../../common/game/elves/ElvesCreateData';
 import type { BagAsset } from '../../../../serviceNet/BagServiceNet';
 import ElvesServiceNet, { ElvesUseScene } from '../../../../serviceNet/ElvesServiceNet';
 import { LoadingManager } from '../../loading/LoadingManager';
 import { ListPopupManager } from '../../popup-summary/list-pupop/ListPopupManager';
+import { ToastManager } from '../../toast/ToastManager';
 import type { ElveData } from '../elves-item/ElveItem';
 import { EquipmentItem, EquipmentData } from '../../equipment/EquipmentItem';
 const { ccclass, property } = _decorator;
@@ -20,6 +21,10 @@ interface Slot {
     item: EquipmentItem | null;
 }
 
+/**
+ * 精灵详情「融合」面板。节点全部在编辑器里挂载。
+ * 上槽默认放当前精灵（空闲时），下槽选择另一只
+ */
 @ccclass('ElvesMerge')
 export class ElvesMerge extends Component {
     @property({ type: Node, tooltip: '上槽 "+" 按钮' })
@@ -40,15 +45,41 @@ export class ElvesMerge extends Component {
     @property({ type: Prefab, tooltip: '槽位里显示精灵用的 EquipmentItem 预制体' })
     slotItemPrefab: Prefab = null!;
 
-    @property({ type: [Label], tooltip: '当前属性：力量/血量/速度/攻击/防御' })
-    curLabels: Label[] = [];
+    @property({ type: Label, displayName: '力量-当前', tooltip: 'rows/Row-1/ExpImg/CurVal' })
+    curPower: Label | null = null;
 
-    @property({ type: [Label], tooltip: '融合后属性（箭头右边的 ??）' })
-    nextLabels: Label[] = [];
+    @property({ type: Label, displayName: '力量-融合后', tooltip: 'rows/Row-1/NextVal' })
+    nextPower: Label | null = null;
+
+    @property({ type: Label, displayName: '血量-当前', tooltip: 'rows/Row-2/AdImg/CurVal' })
+    curHp: Label | null = null;
+
+    @property({ type: Label, displayName: '血量-融合后', tooltip: 'rows/Row-2/NextVal' })
+    nextHp: Label | null = null;
+
+    @property({ type: Label, displayName: '速度-当前', tooltip: 'rows/Row-3/ApImg/CurVal' })
+    curSpeed: Label | null = null;
+
+    @property({ type: Label, displayName: '速度-融合后', tooltip: 'rows/Row-3/NextVal' })
+    nextSpeed: Label | null = null;
+
+    @property({ type: Label, displayName: '攻击-当前', tooltip: 'rows/Row-4/ApImg/CurVal' })
+    curAttack: Label | null = null;
+
+    @property({ type: Label, displayName: '攻击-融合后', tooltip: 'rows/Row-4/NextVal' })
+    nextAttack: Label | null = null;
+
+    @property({ type: Label, displayName: '防御-当前', tooltip: 'rows/Row-5/ApImg/CurVal' })
+    curDefence: Label | null = null;
+
+    @property({ type: Label, displayName: '防御-融合后', tooltip: 'rows/Row-5/NextVal' })
+    nextDefence: Label | null = null;
 
     private _slots: Slot[] = [];
     private _candidates = new Map<string, BagAsset>();   // 弹窗里已加载的候选
     private _opening = false;
+    private _currentId = '';                             // 详情页当前精灵的编号
+    private _current: BagAsset | null = null;            // 详情页当前的精灵，15-2 返回后才有
 
     protected onLoad() {
         this._slots = [
@@ -57,17 +88,35 @@ export class ElvesMerge extends Component {
         ];
         this._slots.forEach((s, i) => s.addBtn?.on(Node.EventType.TOUCH_END, () => this.openPicker(i), this));
         this.mergeBtn?.on(Node.EventType.TOUCH_END, this.onMerge, this);
-        this.bindLabels();
-    }
-
-    protected start() {
+        this.fillCurrent();
         this.refreshAll();
     }
 
-    protected onDestroy() {
-        // this._slots.forEach(s => s.addBtn?.targetOff?.(this));
-        //this.mergeBtn?.off(Node.EventType.TOUCH_END, this.onMerge, this);
-        // ListPopupManager.close();
+    /** 由 ElvesDetailScene 在切换精灵、详情返回时调用；换了精灵才清空槽位，刷新数据时保留已选的 */
+    setElf(data: { raw?: ElvesCreateData; asset?: BagAsset }) {
+        const id = String(data.raw?.serverId ?? '');
+        if (id !== this._currentId) {
+            this._currentId = id;
+            this._current = null;
+            this._slots.forEach(s => { s.elf = null; });
+        }
+        if (!this._current && data.asset) {
+            this._current = data.asset;
+            this.fillCurrent();
+        }
+        if (this._slots.length) this.refreshAll();   // 还没 onLoad 时由 onLoad 刷新
+    }
+
+    /** 上槽空着时放当前精灵；占用中的不能融合，留空由玩家选择 */
+    private fillCurrent() {
+        const [slot, other] = this._slots;
+        const vo = this._current;
+        if (!slot || !vo || slot.elf || other.elf?.assetId === vo.assetId || elvesStatusOf(vo)) return;
+        slot.elf = vo;
+        if (cachedElvesIcon(vo)) return;
+        void loadElvesIcon(vo).then(frame => {
+            if (frame && this.isValid && slot.elf === vo) this.refreshSlot(slot, 0);
+        });
     }
 
     // ---------------- 选择精灵弹窗 ----------------
@@ -136,11 +185,7 @@ export class ElvesMerge extends Component {
 
     private showError(e: unknown) {
         console.error('[ElvesMerge] 查询可融合精灵失败', e);
-        if (this.isValid) this.toast(`精灵加载失败：${e instanceof Error ? e.message : e}`);
-    }
-
-    private toast(msg: string) {
-        util.message.showUpMessage(find('Canvas') ?? this.node, msg);
+        if (this.isValid) ToastManager.show(`精灵加载失败：${e instanceof Error ? e.message : e}`);
     }
 
     /** 点击槽位里已选中的精灵，取消选择，恢复 "+" */
@@ -182,8 +227,10 @@ export class ElvesMerge extends Component {
     private refreshStats() {
         const elf = this._slots[0].elf;
         const cur = elf ? this.statsOf(elf) : [];
-        this.curLabels.forEach((l, i) => l && (l.string = String(cur[i] ?? '--')));
-        this.nextLabels.forEach(l => l && (l.string = '??'));
+        [this.curPower, this.curHp, this.curSpeed, this.curAttack, this.curDefence]
+            .forEach((l, i) => { if (l) l.string = String(cur[i] ?? '--'); });
+        [this.nextPower, this.nextHp, this.nextSpeed, this.nextAttack, this.nextDefence]
+            .forEach(l => { if (l) l.string = '??'; });
     }
 
     // ---------------- 数据 ----------------
@@ -205,17 +252,12 @@ export class ElvesMerge extends Component {
         };
     }
 
-    /** 预制体里没绑定属性文字时，按节点名查找 */
-    private bindLabels() {
-        const rows = [1, 2, 3, 4, 5].map(i => this.node.getChildByPath(`Info/rows/Row-${i}`)?.children[0]);
-        const labels = (name: string) => rows.map(row => row?.getChildByName(name)?.getComponent(Label) ?? null!);
-        if (!this.curLabels.length) this.curLabels = labels('CurVal');
-        if (!this.nextLabels.length) this.nextLabels = labels('NextVal');
-    }
-
     private onMerge() {
-        if (!this._slots.every(s => !!s.elf)) return;
+        if (!this._slots.every(s => !!s.elf)) {
+            ToastManager.show('请先选择两只精灵');
+            return;
+        }
         // TODO: 融合还没有服务端提交入口（文档 12），接入后提交并清空两个槽
-        this.toast('融合暂未开放');
+        ToastManager.show('融合暂未开放');
     }
 }

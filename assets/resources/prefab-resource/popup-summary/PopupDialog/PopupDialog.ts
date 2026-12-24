@@ -1,7 +1,8 @@
 import {
     _decorator, Component, Node, UITransform, ScrollView, Widget, Layout,
-    view, tween, Vec3, UIOpacity, Tween, Size,
+    view, Size,
 } from 'cc';
+import { PopupAnim } from '../PopupAnim';
 
 const { ccclass, property } = _decorator;
 
@@ -57,6 +58,7 @@ export class PopupDialog extends Component {
     onClosed: (() => void) | null = null;
 
     private _closing = false;
+    private _anim: PopupAnim | null = null;
 
     protected onLoad() {
         this.maskNode?.on(Node.EventType.TOUCH_END, this.onMaskClick, this);
@@ -67,6 +69,7 @@ export class PopupDialog extends Component {
     }
 
     protected onDestroy() {
+        this._anim?.stop();
         try { this.maskNode?.off(Node.EventType.TOUCH_END, this.onMaskClick, this); } catch (_) {}
         try { this.content?.off(Node.EventType.SIZE_CHANGED, this.refresh, this); } catch (_) {}
         try { this.content?.off(Node.EventType.CHILD_ADDED, this.scheduleRefresh, this); } catch (_) {}
@@ -92,15 +95,8 @@ export class PopupDialog extends Component {
             this.onClosed = null;
             this.node.destroy();
         };
-        if (this.useAnimation && this.panel) {
-            const op = this.getOpacity(this.panel);
-            Tween.stopAllByTarget(this.panel);
-            Tween.stopAllByTarget(op);
-            tween(this.panel).to(0.15, { scale: new Vec3(0.85, 0.85, 1) }).call(done).start();
-            tween(op).to(0.15, { opacity: 0 }).start();
-        } else {
-            done();
-        }
+        if (this.useAnimation && this._anim) this._anim.close(done);
+        else done();
     }
 
     /** 弹窗高度 = min(内容高 + 头尾, 屏幕可视高度 * maxHeightRatio) */
@@ -135,18 +131,9 @@ export class PopupDialog extends Component {
         if (this.closeOnMask) this.close();
     }
 
-    private getOpacity(node: Node): UIOpacity {
-        return node.getComponent(UIOpacity) || node.addComponent(UIOpacity);
-    }
-
     private playOpen() {
-        if (!this.useAnimation || !this.panel) return;
-        const op = this.getOpacity(this.panel);
-        Tween.stopAllByTarget(this.panel);
-        Tween.stopAllByTarget(op);
-        this.panel.setScale(0.85, 0.85, 1);
-        op.opacity = 0;
-        tween(this.panel).to(0.2, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
-        tween(op).to(0.2, { opacity: 255 }).start();
+        if (!this.useAnimation) return;
+        this._anim = this._anim ?? new PopupAnim(this.node, this.panel);
+        this._anim.open();
     }
 }

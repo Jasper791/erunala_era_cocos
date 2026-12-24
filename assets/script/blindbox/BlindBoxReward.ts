@@ -1,5 +1,6 @@
 import { assetManager, ImageAsset, SpriteFrame } from 'cc';
 import { getConfig } from '../../common/Config';
+import type { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
 import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
 import { util } from '../../common/util/Util';
 import { ElveData } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
@@ -7,8 +8,8 @@ import BlindBoxServiceNet from '../../serviceNet/BlindBoxServiceNet';
 import type { BlindBoxOpenReward } from '../../serviceNet/BlindBoxServiceNet';
 import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
 import { elvesAttrOf, elvesLevelOf, elvesStarOf } from '../elves/ElvesView';
-import { BlindBoxType } from './BlindBoxPopup';
-import type { BlindBoxRewardView } from './BlindBoxPopup';
+import { BlindBoxType } from './BlindBoxTypes';
+import type { BlindBoxRewardView } from './BlindBoxTypes';
 
 /** 9-8 返回但 BlindBoxOpenReward 里还没声明的字段 */
 type RewardDetail = BlindBoxOpenReward & {
@@ -141,7 +142,15 @@ async function toSpiritView(reward: RewardDetail): Promise<BlindBoxRewardView> {
         icon,
         isFight: false,
     };
-    return { type: BlindBoxType.SPIRIT, name: data.name, data };
+    // 还没同步到玩家精灵列表时，用开盒结果里已有的字段
+    const elves: ElvesCreateData = own ?? {
+        id: resourceId,
+        serverId: tokenId,
+        lv: data.num,
+        star: data.star,
+        extra: { name: data.name, attr: asset?.attr ?? undefined, rarityTier: asset?.rarityTier ?? undefined } as any,
+    };
+    return { type: BlindBoxType.SPIRIT, name: data.name, data, elves };
 }
 
 async function toRewardView(reward: RewardDetail, fallbackType: BlindBoxType): Promise<BlindBoxRewardView> {
@@ -153,6 +162,7 @@ async function toRewardView(reward: RewardDetail, fallbackType: BlindBoxType): P
     const name = String(asset?.name || reward.prizeName || reward.prizeTypeName
         || `奖励 ${reward.refIdText ?? reward.refId ?? ''}`);
     const id = Number(reward.tokenIdText ?? reward.refIdText ?? reward.refId) || 0;
+    const assetId = tokenIdOf(reward) || String(reward.refIdText ?? reward.refId ?? '');
 
     if (type === BlindBoxType.EQUIP) {
         const icon = await loadFirstIcon([asset?.image, reward.prizeImage, reward.resId]);
@@ -161,11 +171,20 @@ async function toRewardView(reward: RewardDetail, fallbackType: BlindBoxType): P
             name,
             icon,
             data: { id, icon, level: asset?.level ?? 1, stars: 0, checkable: false },
+            assetId,
+            rarity: asset?.rarityTier,
         };
     }
     if (type === BlindBoxType.PROP) {
         const icon = await loadFirstIcon([asset?.image, reward.prizeImage, reward.resId]);
-        return { type, name, icon, data: { id, quality: asset?.mintQuality || 1, count: amount } };
+        return {
+            type,
+            name,
+            icon,
+            data: { id, quality: asset?.mintQuality || 1, count: amount },
+            assetId,
+            count: amount,
+        };
     }
     // 英雄等没有卡片预制体的类型，弹窗显示名称
     return { type: null, name: amount > 1 ? `${name} ×${amount}` : name, data: null };

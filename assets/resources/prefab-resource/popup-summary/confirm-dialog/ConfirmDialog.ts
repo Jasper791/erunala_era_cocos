@@ -1,7 +1,8 @@
 import {
     _decorator, Component, Node, UITransform, ScrollView, Widget, Layout, Label,
-    view, tween, Vec3, UIOpacity, Tween, Size, Prefab, instantiate,
+    view, Size, Prefab, instantiate,
 } from 'cc';
+import { PopupAnim } from '../PopupAnim';
 
 const { ccclass, property } = _decorator;
 
@@ -91,6 +92,7 @@ export class ConfirmDialog extends Component {
 
     private _opts: ConfirmOptions = {};
     private _closing = false;
+    private _anim: PopupAnim | null = null;
     private _customNode: Node | null = null;
 
     // ───────────────── 生命周期 ─────────────────
@@ -111,6 +113,7 @@ export class ConfirmDialog extends Component {
     }
 
     protected onDestroy() {
+        this._anim?.stop();
         try { this.maskNode?.off(Node.EventType.TOUCH_END, this.onMaskClick, this); } catch (_) {}
         try { this.panel?.off(Node.EventType.TOUCH_START, this.stopPropagation, this); } catch (_) {}
         try { this.panel?.off(Node.EventType.TOUCH_END, this.stopPropagation, this); } catch (_) {}
@@ -166,15 +169,8 @@ export class ConfirmDialog extends Component {
             this.node.destroy();
         };
 
-        if (this.useAnimation && this.panel) {
-            const op = this.getOpacity(this.panel);
-            Tween.stopAllByTarget(this.panel);
-            Tween.stopAllByTarget(op);
-            tween(this.panel).to(0.15, { scale: new Vec3(0.85, 0.85, 1) }).call(done).start();
-            tween(op).to(0.15, { opacity: 0 }).start();
-        } else {
-            done();
-        }
+        if (this.useAnimation && this._anim) this._anim.close(done);
+        else done();
     }
 
     /** 运行时更新文本内容(弹窗已显示时也可调用) */
@@ -270,18 +266,9 @@ export class ConfirmDialog extends Component {
 
     // ───────────────── 动画 ─────────────────
 
-    private getOpacity(node: Node): UIOpacity {
-        return node.getComponent(UIOpacity) || node.addComponent(UIOpacity);
-    }
-
     private playOpen() {
-        if (!this.useAnimation || !this.panel) return;
-        const op = this.getOpacity(this.panel);
-        Tween.stopAllByTarget(this.panel);
-        Tween.stopAllByTarget(op);
-        this.panel.setScale(0.85, 0.85, 1);
-        op.opacity = 0;
-        tween(this.panel).to(0.2, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
-        tween(op).to(0.2, { opacity: 255 }).start();
+        if (!this.useAnimation) return;
+        this._anim = this._anim ?? new PopupAnim(this.node, this.panel);
+        this._anim.open();
     }
 }

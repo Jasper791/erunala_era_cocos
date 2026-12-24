@@ -63,7 +63,7 @@ export class DetailTabs extends Component {
 
     /** 选中指定页签 */
     select(index: number, force = false) {
-        if(!this.tabs)
+        console.log(`[DetailTabs] 点击页签 ${index}，当前 ${this._current}，已监听=${!!this.onTabChanged}`);   // TODO 排查用，定位后删除
         if (index < 0 || index >= this.tabs.length) return;
         if (!force && index === this._current) return;
 

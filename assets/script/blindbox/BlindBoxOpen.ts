@@ -2,7 +2,7 @@ import BlindBoxServiceNet from "../../serviceNet/BlindBoxServiceNet";
 import type { BlindBoxOpenResult, BlindBoxOpenReward } from "../../serviceNet/BlindBoxServiceNet";
 import ContractHelper, { abiMethod } from "../common/ContractHelper";
 import { compareUint, isUint, subtractUint } from "../common/utils/number";
-import { BlindBoxType } from "./BlindBoxPopup";
+import type { BlindBoxType, DrawCount } from "./BlindBoxTypes";
 
 const OPEN_BOX_ABI = [abiMethod("openBox", ["uint256", "uint8", "uint256"])];
 
@@ -39,6 +39,7 @@ function sleep(ms: number): Promise<void> {
 
 interface PendingOpen {
   type: BlindBoxType;
+  count: DrawCount;
   transactionHash: string;
   ownedAfter: string;
 }
@@ -64,9 +65,11 @@ export default class BlindBoxOpen {
     return this.pendingByBox.get(boxIdText)?.transactionHash;
   }
 
-  static getPendingTransactions(): Array<{ boxIdText: string; type: BlindBoxType; transactionHash: string }> {
+  static getPendingTransactions(): Array<{
+    boxIdText: string; type: BlindBoxType; count: DrawCount; transactionHash: string;
+  }> {
     return Array.from(this.pendingByBox.entries())
-      .map(([boxIdText, pending]) => ({ boxIdText, type: pending.type, transactionHash: pending.transactionHash }));
+      .map(([boxIdText, pending]) => ({ boxIdText, type: pending.type, count: pending.count, transactionHash: pending.transactionHash }));
   }
 
   /** 重新查询未完成的开盒交易，只查结果，不重发 */
@@ -88,7 +91,7 @@ export default class BlindBoxOpen {
   static async send(
     boxIdText: string,
     type: BlindBoxType,
-    count: number,
+    count: DrawCount,
     ownedCount: string,
   ): Promise<BlindBoxSent> {
     if (!isUint(boxIdText)) throw new Error("盲盒链上编号无效");
@@ -111,7 +114,7 @@ export default class BlindBoxOpen {
 
     // 广播后先记录，中途出错或玩家关闭进度弹窗也不会重复开盒
     const ownedAfter = subtractUint(ownedCount, String(count));
-    this.pendingByBox.set(boxIdText, { type, transactionHash: txHash, ownedAfter });
+    this.pendingByBox.set(boxIdText, { type, count, transactionHash: txHash, ownedAfter });
     return { boxIdText, transactionHash: txHash, ownedAfter, prizeTypeName };
   }
 
@@ -146,7 +149,7 @@ export default class BlindBoxOpen {
   static async open(
     boxIdText: string,
     type: BlindBoxType,
-    count: number,
+    count: DrawCount,
     ownedCount: string,
   ): Promise<BlindBoxOpenOutcome> {
     return this.waitResult(await this.send(boxIdText, type, count, ownedCount));

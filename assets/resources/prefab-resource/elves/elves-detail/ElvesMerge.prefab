@@ -1769,8 +1769,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 50,
-      "y": 0,
+      "x": 68.69400000000002,
+      "y": 2.842170943040401e-14,
       "z": 0
     },
     "_lrot": {
@@ -1895,7 +1895,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -100,
+      "x": -80,
       "y": 0,
       "z": 0
     },
@@ -2580,7 +2580,7 @@
     },
     "_alignFlags": 8,
     "_target": null,
-    "_left": 0,
+    "_left": 20,
     "_right": 0,
     "_top": 0,
     "_bottom": 0,
@@ -8064,8 +8064,8 @@
     },
     "_alignFlags": 40,
     "_target": null,
-    "_left": 130,
-    "_right": 30,
+    "_left": 148.69400000000002,
+    "_right": 11.305999999999983,
     "_top": 0,
     "_bottom": 0,
     "_horizontalCenter": 0,
@@ -8290,7 +8290,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": -173.10600000000002,
+      "y": -186.184,
       "z": 0
     },
     "_lrot": {
@@ -8724,7 +8724,7 @@
     "_left": 187,
     "_right": 187,
     "_top": 250,
-    "_bottom": 21.893999999999977,
+    "_bottom": 8.816000000000003,
     "_horizontalCenter": 0,
     "_verticalCenter": 0,
     "_isAbsLeft": true,
@@ -8834,7 +8834,7 @@
     "__prefab": {
       "__id__": 379
     },
-    "_alignFlags": 44,
+    "_alignFlags": 4,
     "_target": null,
     "_left": 20,
     "_right": 20,
@@ -8934,9 +8934,36 @@
       "__uuid__": "c9ca021c-4a15-45ab-b4aa-7047e2fb5226",
       "__expectedType__": "cc.Prefab"
     },
-    "curLabels": [],
-    "nextLabels": [],
-    "useMock": true,
+    "curPower": {
+      "__id__": 95
+    },
+    "nextPower": {
+      "__id__": 118
+    },
+    "curHp": {
+      "__id__": 151
+    },
+    "nextHp": {
+      "__id__": 172
+    },
+    "curSpeed": {
+      "__id__": 203
+    },
+    "nextSpeed": {
+      "__id__": 224
+    },
+    "curAttack": {
+      "__id__": 255
+    },
+    "nextAttack": {
+      "__id__": 276
+    },
+    "curDefence": {
+      "__id__": 307
+    },
+    "nextDefence": {
+      "__id__": 328
+    },
     "_id": ""
   },
   {

@@ -1,10 +1,10 @@
 import {
     _decorator, BlockInputEvents, Button, Component, EditBox, instantiate, Label, Layout,
-    Node, Prefab, ScrollView, Sprite, UITransform,
+    Node, Prefab, ScrollView, Sprite, Tween, tween, UIOpacity, UITransform, Vec3,
 } from 'cc';
 import { BlindboxItem } from '../blindbox-item/BlindboxItem';
 import { LoadingManager } from '../../loading/LoadingManager';
-import { util } from '../../../../common/util/Util';
+import { ToastManager } from '../../toast/ToastManager';
 import { formatBlindBoxAmount, loadBlindBoxPrice } from '../../../../script/blindbox/BlindBoxPrice';
 import type { BlindBoxPrice } from '../../../../script/blindbox/BlindBoxPrice';
 import BlindBoxPurchase from '../../../../script/blindbox/BlindBoxPurchase';
@@ -84,9 +84,16 @@ export class BlindboxBuyPop extends Component {
     private _buying = false;
     /** 每次打开或关闭时加一，用于丢弃过期的列表请求 */
     private _session = 0;
+    private _opacity: UIOpacity | null = null;
+    /** panel 在编辑器里的原始位置，动画以它为基准 */
+    private _panelPos = new Vec3();
+    /** 正在播放关闭动画 */
+    private _closing = false;
 
     onLoad() {
         this._bindNodes();
+        this._opacity = this.getComponent(UIOpacity) || this.addComponent(UIOpacity);
+        if (this.panel) this._panelPos.set(this.panel.position);
         this.mask?.on(Node.EventType.TOUCH_END, this.close, this);
         this.buyBtn?.node.on(Button.EventType.CLICK, this._onClickBuy, this);
         this.plusBtn?.node.on(Button.EventType.CLICK, () => this._setCount(this._count + 1), this);
@@ -96,6 +103,10 @@ export class BlindboxBuyPop extends Component {
         if (this.panel && !this.panel.getComponent(BlockInputEvents)) this.panel.addComponent(BlockInputEvents);
         // 清掉编辑器里预放的占位节点
         this.listView?.content?.destroyAllChildren();
+    }
+
+    onDestroy() {
+        this._stopTween();
     }
 
     /** 没拖引用的节点按路径查找 */
@@ -129,6 +140,7 @@ export class BlindboxBuyPop extends Component {
         this._boxes = [];
         this._renderList();
         this._select(null);
+        this._playOpen();
 
         try {
             const list = await LoadingManager.run(() => BlindBoxServiceNet.queryBoxList(), '加载中');
@@ -136,20 +148,20 @@ export class BlindboxBuyPop extends Component {
             this._boxes = list.filter(box => box.isOpen !== false);
             this._renderList();
             this._select(this._boxes.find(box => !isSoldOut(box)) ?? this._boxes[0] ?? null);
-            if (this._boxes.length === 0) this._toast('暂无可购买的盲盒');
+            if (this._boxes.length === 0) ToastManager.show('暂无可购买的盲盒');
         } catch (err) {
             console.error('[BlindboxBuyPop] 获取盲盒列表失败', err);
-            if (this.isValid && session === this._session) this._toast(`获取盲盒列表失败：${this._errorText(err)}`);
+            if (this.isValid && session === this._session) ToastManager.show(`获取盲盒列表失败：${this._errorText(err)}`);
         }
     }
 
     /** 关闭弹窗（购买进行中不允许关闭） */
     close() {
-        if (this._buying) return;
+        if (this._buying || this._closing) return;
         this._session++;
         this._selected = null;
         this._onPurchased = null;
-        this.node.active = false;
+        this._playClose(() => { this.node.active = false; });
     }
 
     // ================= 盲盒列表 =================
@@ -212,7 +224,7 @@ export class BlindboxBuyPop extends Component {
             void this._loadBalance(box, price);
         } catch (err) {
             console.warn('[BlindboxBuyPop] 盲盒价格加载失败', err);
-            if (this.isValid && box === this._selected) this._toast(`价格加载失败：${this._errorText(err)}`);
+            if (this.isValid && box === this._selected) ToastManager.show(`价格加载失败：${this._errorText(err)}`);
         }
     }
 
@@ -294,7 +306,7 @@ export class BlindboxBuyPop extends Component {
         this._buying = true;
         this._refreshBuyBtn();
         // 报价核对、授权、签名、等待结果和提示都在 purchase 里，不会抛错
-        const submitted = await BlindBoxPurchase.purchase(box, count, this.node.parent ?? this.node, price);
+        const submitted = await BlindBoxPurchase.purchase(box, count, price);
         if (!this.isValid) return;
         this._buying = false;
 
@@ -310,8 +322,37 @@ export class BlindboxBuyPop extends Component {
         void this._loadPrice(box);
     }
 
-    private _toast(message: string) {
-        util.message.showUpMessage(this.node.parent ?? this.node, message);
+    // ================= 动画（与质押、赎回弹窗一致） =================
+    // 只做淡入淡出和上下位移，不要缩放 panel：panel 上有 Widget，激活时缩放不为 1 会把宽度算错
+
+    private _stopTween() {
+        if (this.panel) Tween.stopAllByTarget(this.panel);
+        if (this._opacity) Tween.stopAllByTarget(this._opacity);
+    }
+
+    private _playOpen() {
+        this._closing = false;
+        if (!this._opacity || !this.panel) return;
+        this._stopTween();
+        const base = this._panelPos;
+        this.panel.setPosition(base.x, base.y - 40, base.z);
+        this._opacity.opacity = 0;
+        tween(this._opacity).to(0.18, { opacity: 255 }).start();
+        tween(this.panel).to(0.22, { position: new Vec3(base.x, base.y, base.z) }, { easing: 'backOut' }).start();
+    }
+
+    private _playClose(done: () => void) {
+        // 没显示时不用播动画，直接关闭
+        if (!this._opacity || !this.panel || !this.node.activeInHierarchy) return done();
+        this._closing = true;
+        this._stopTween();
+        const base = this._panelPos;
+        tween(this.panel).to(0.15, { position: new Vec3(base.x, base.y - 30, base.z) }).start();
+        tween(this._opacity).to(0.15, { opacity: 0 }).call(() => {
+            this._closing = false;
+            this.panel!.setPosition(base);
+            done();
+        }).start();
     }
 
     private _errorText(err: unknown): string {

@@ -52,7 +52,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": -395,
+      "y": 0,
       "z": 0
     },
     "_lrot": {
@@ -2461,7 +2461,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 149,
+      "x": 143,
       "y": 0,
       "z": 0
     },
@@ -3099,7 +3099,7 @@
     "__prefab": {
       "__id__": 121
     },
-    "_alignFlags": 32,
+    "_alignFlags": 0,
     "_target": null,
     "_left": 0,
     "_right": 10,
@@ -3224,7 +3224,7 @@
     "_paddingRight": 0,
     "_paddingTop": 0,
     "_paddingBottom": 0,
-    "_spacingX": 250,
+    "_spacingX": 20,
     "_spacingY": 0,
     "_verticalDirection": 1,
     "_horizontalDirection": 0,
@@ -4013,7 +4013,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 149,
+      "x": 143,
       "y": 0,
       "z": 0
     },
@@ -4651,7 +4651,7 @@
     "__prefab": {
       "__id__": 187
     },
-    "_alignFlags": 32,
+    "_alignFlags": 0,
     "_target": null,
     "_left": 0,
     "_right": 10,
@@ -4776,7 +4776,7 @@
     "_paddingRight": 0,
     "_paddingTop": 0,
     "_paddingBottom": 0,
-    "_spacingX": 250,
+    "_spacingX": 20,
     "_spacingY": 0,
     "_verticalDirection": 1,
     "_horizontalDirection": 0,
@@ -6164,8 +6164,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 0,
-      "y": -91.89000000000001,
+      "x": -1.8460000000000036,
+      "y": -101.11800000000005,
       "z": 0
     },
     "_lrot": {
@@ -7627,21 +7627,21 @@
     "__prefab": {
       "__id__": 323
     },
-    "_alignFlags": 44,
+    "_alignFlags": 0,
     "_target": null,
-    "_left": 20,
-    "_right": 20,
+    "_left": 40,
+    "_right": 0.4,
     "_top": 554.037,
-    "_bottom": 0,
+    "_bottom": 395,
     "_horizontalCenter": 0,
     "_verticalCenter": 0,
     "_isAbsLeft": true,
-    "_isAbsRight": true,
+    "_isAbsRight": false,
     "_isAbsTop": true,
     "_isAbsBottom": true,
     "_isAbsHorizontalCenter": true,
     "_isAbsVerticalCenter": true,
-    "_originalWidth": 400,
+    "_originalWidth": 580,
     "_originalHeight": 1711.926,
     "_alignMode": 2,
     "_lockFlags": 40,

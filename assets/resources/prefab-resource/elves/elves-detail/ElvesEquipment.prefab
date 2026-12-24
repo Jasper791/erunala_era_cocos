@@ -1490,7 +1490,7 @@
     "_originalWidth": 0,
     "_originalHeight": 0,
     "_alignMode": 2,
-    "_lockFlags": 0,
+    "_lockFlags": 32,
     "_id": ""
   },
   {
@@ -2207,7 +2207,7 @@
     "_originalWidth": 53.390625,
     "_originalHeight": 0,
     "_alignMode": 2,
-    "_lockFlags": 0,
+    "_lockFlags": 32,
     "_id": ""
   },
   {
@@ -2392,7 +2392,7 @@
     "_paddingRight": 0,
     "_paddingTop": 0,
     "_paddingBottom": 0,
-    "_spacingX": 250,
+    "_spacingX": 20,
     "_spacingY": 0,
     "_verticalDirection": 1,
     "_horizontalDirection": 0,
@@ -3048,7 +3048,7 @@
     "_originalWidth": 53.390625,
     "_originalHeight": 0,
     "_alignMode": 2,
-    "_lockFlags": 0,
+    "_lockFlags": 32,
     "_id": ""
   },
   {
@@ -3720,7 +3720,7 @@
     "_originalWidth": 0,
     "_originalHeight": 0,
     "_alignMode": 2,
-    "_lockFlags": 0,
+    "_lockFlags": 32,
     "_id": ""
   },
   {
@@ -3905,7 +3905,7 @@
     "_paddingRight": 0,
     "_paddingTop": 0,
     "_paddingBottom": 0,
-    "_spacingX": 250,
+    "_spacingX": 20,
     "_spacingY": 0,
     "_verticalDirection": 1,
     "_horizontalDirection": 0,
@@ -4558,7 +4558,7 @@
     "_originalWidth": 0,
     "_originalHeight": 0,
     "_alignMode": 2,
-    "_lockFlags": 0,
+    "_lockFlags": 32,
     "_id": ""
   },
   {
@@ -6531,7 +6531,7 @@
     "__prefab": {
       "__id__": 277
     },
-    "_alignFlags": 44,
+    "_alignFlags": 4,
     "_target": null,
     "_left": 20,
     "_right": 20,
@@ -6611,6 +6611,30 @@
     "_enabled": true,
     "__prefab": {
       "__id__": 281
+    },
+    "hpLabel": {
+      "__id__": 49
+    },
+    "defenceLabel": {
+      "__id__": 79
+    },
+    "attackLabel": {
+      "__id__": 115
+    },
+    "apdefLabel": {
+      "__id__": 143
+    },
+    "apLabel": {
+      "__id__": 179
+    },
+    "unwearBtn": {
+      "__id__": 236
+    },
+    "wearBtn": {
+      "__id__": 250
+    },
+    "repairBtn": {
+      "__id__": 264
     },
     "_id": ""
   },

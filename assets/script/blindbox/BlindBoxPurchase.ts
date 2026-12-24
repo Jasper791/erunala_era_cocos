@@ -1,6 +1,5 @@
-import { Node } from "cc";
-import { util } from "../../common/util/Util";
 import { LoadingManager } from "../../resources/prefab-resource/loading/LoadingManager";
+import { ToastManager } from "../../resources/prefab-resource/toast/ToastManager";
 import BlindBoxServiceNet from "../../serviceNet/BlindBoxServiceNet";
 import type { BlindBoxContractInfo } from "../../serviceNet/BlindBoxServiceNet";
 import ContractHelper, { abiMethod, sameAddress } from "../common/ContractHelper";
@@ -31,7 +30,6 @@ export default class BlindBoxPurchase {
   static async purchase(
     box: BlindBoxPurchaseItem,
     count: number,
-    parent: Node,
     shownPrice?: BlindBoxPrice,
   ): Promise<boolean> {
     let submitted = false;
@@ -42,7 +40,8 @@ export default class BlindBoxPurchase {
       console.error("[BlindBoxPurchase] purchase failed:", err);
       message = ContractHelper.isRejected(err) ? "已取消购买" : `购买失败：${err?.message ?? err}`;
     }
-    if (parent?.isValid) util.message.showUpMessage(parent, message);
+    // 带交易哈希的提示内容多，停留久一点
+    ToastManager.show(message, { duration: message.includes("交易哈希") ? 4 : 2 });
     return submitted;
   }
 

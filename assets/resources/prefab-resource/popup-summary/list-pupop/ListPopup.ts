@@ -1,5 +1,6 @@
 import { _decorator, Component, Node, Label, ScrollView, Prefab, instantiate, UITransform, Layout, Widget } from 'cc';
 import { BaseListItem } from './BaseListItem';
+import { PopupAnim } from '../PopupAnim';
 import { EmptyTip } from '../../empty-tip/EmptyTip';
 const { ccclass, property } = _decorator;
 
@@ -40,6 +41,7 @@ export class ListPopup extends Component {
     @property(ScrollView) scrollView: ScrollView = null!;
     @property({ type: Prefab, tooltip: 'item 预制体,根节点需挂继承 BaseListItem 的脚本' }) itemPrefab: Prefab = null!;
     @property({ type: Node, tooltip: '遮罩,点击关闭(可选)' }) mask: Node = null!;
+    @property({ type: Node, tooltip: '弹窗面板(contantiner),打开/关闭时上下移动; 不填按节点名查找' }) panel: Node = null!;
     @property({ type: Node, tooltip: '关闭按钮(可选)' }) btnClose: Node = null!;
     @property({ type: Node, tooltip: '底部容器(可选): show 传入 footer 时挂在这里, 一般拖 Footer 节点' }) footerRoot: Node = null!;
     @property({ type: EmptyTip, tooltip: '空列表提示(可选),不要放在 content 里面' }) emptyTip: EmptyTip = null!;
@@ -51,6 +53,9 @@ export class ListPopup extends Component {
     private _loading = false;
     private _hasMore = false;
     private _count = 0;
+    private _anim: PopupAnim | null = null;
+    private _opened = false;
+    private _closing = false;
 
     onLoad() {
         // 清掉编辑器里摆的示例 item
@@ -61,7 +66,14 @@ export class ListPopup extends Component {
         this.btnClose?.on(Node.EventType.TOUCH_END, this.close, this);
     }
 
+    onDisable() {
+        this._anim?.stop();
+        this._opened = false;
+        this._closing = false;
+    }
+
     onDestroy() {
+        this._anim?.stop();
         if (this.scrollView?.node?.isValid) this.scrollView.node.off(ScrollView.EventType.SCROLL_TO_BOTTOM, this.onScrollToBottom, this);
         // 节点销毁时子节点(mask / btnClose)可能已先被销毁, 先判断 isValid 再 off
         if (this.mask?.isValid) this.mask.off(Node.EventType.TOUCH_END, this.close, this);
@@ -71,6 +83,7 @@ export class ListPopup extends Component {
     /** 外部入口 */
     show<T = any>(opts: ListPopupOptions<T>) {
         this._opts = opts;
+        this._closing = false;
         this._hasMore = !!opts.onLoadMore;
         this._loading = false;
         if (this.titleLabel) this.titleLabel.string = opts.title;
@@ -90,10 +103,25 @@ export class ListPopup extends Component {
         this.appendItems(opts.items);
         this.updateEmpty();
         this.scheduleOnce(this.checkFill, 0);
+
+        // 已经打开时再 show 只是换数据(如切换页签),不重复播动画
+        if (this._opened) return;
+        this._opened = true;
+        this._anim = this._anim ?? new PopupAnim(this.node, this.panel ?? this.node.getChildByName('contantiner'));
+        this._anim.open();
     }
 
+    /** onClose 立即回调,节点等关闭动画播完再销毁/隐藏 */
     close() {
+        if (this._closing) return;
+        this._closing = true;
+        this._opened = false;
         this._opts?.onClose?.();
+        if (this._anim && this.node.activeInHierarchy) this._anim.close(() => this.finishClose());
+        else this.finishClose();
+    }
+
+    private finishClose() {
         if (this.destroyOnClose) {
             this.node.destroy();
         } else {
@@ -161,7 +189,9 @@ export class ListPopup extends Component {
                 node.destroy();
                 continue;
             }
-            item.init(data, this._count++, (d, n, idx) => this._opts?.onItemClick?.(d, n, this, idx));
+            item.init(data, this._count++, (d, n, idx) => {
+                if (!this._closing) this._opts?.onItemClick?.(d, n, this, idx);
+            });
             this._items.push(item);
         }
         content.getComponent(Layout)?.updateLayout();
@@ -191,7 +221,7 @@ export class ListPopup extends Component {
         this._loading = true;
         try {
             const list = await this._opts.onLoadMore();
-            if (!this.isValid) return; // 加载期间弹窗已被关闭
+            if (!this.isValid || this._closing) return; // 加载期间弹窗已被关闭
             if (!list || list.length === 0) {
                 this._hasMore = false;
             } else {
@@ -214,7 +244,7 @@ export class ListPopup extends Component {
 
     /** 内容不足一屏时无法滚动、也就触发不了加载更多,这里补一次 */
     private checkFill = () => {
-        if (!this._hasMore || this._loading) return;
+        if (!this._hasMore || this._loading || this._closing) return;
         const contentH = this.scrollView.content!.getComponent(UITransform)!.height;
         const viewH = this.scrollView.view!.height;
         if (contentH <= viewH) this.loadMore();

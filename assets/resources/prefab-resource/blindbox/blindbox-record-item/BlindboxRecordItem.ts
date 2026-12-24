@@ -1,5 +1,5 @@
 import { _decorator, Button, Component, Label, Sprite, SpriteFrame } from 'cc';
-import { BlindBoxType } from '../../../../script/blindbox/BlindBoxPopup';
+import { BlindBoxType } from '../../../../script/blindbox/BlindBoxTypes';
 import { loadFirstIcon } from '../../../../script/blindbox/BlindBoxReward';
 import type { BlindBoxOwnRecord } from '../../../../serviceNet/BlindBoxServiceNet';
 const { ccclass, property } = _decorator;

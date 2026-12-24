@@ -2,21 +2,27 @@ import {
     _decorator, Button, Color, Component, Enum, instantiate, isValid,
     Label, Node, Prefab, ScrollView, Sprite, SpriteFrame,
 } from 'cc';
-import { BlindBoxPopup, BlindBoxResult, BlindBoxType, DrawCount } from './BlindBoxPopup';
+import { BlindBoxType } from './BlindBoxTypes';
+import type { BlindBoxResult, DrawCount } from './BlindBoxTypes';
 import { BlindBoxOwnMap, canOpenPrize, fetchBlindBoxRecords, getPrizeTypes, loadPrizeTypes } from './BlindBoxApi';
 import BlindBoxOpen from './BlindBoxOpen';
-import type { BlindBoxOpenOutcome, BlindBoxSent } from './BlindBoxOpen';
-import { BlindeBoxProgress } from './BlindeBoxProgress';
+import type { BlindBoxOpenOutcome } from './BlindBoxOpen';
 import { buildRewardViews } from './BlindBoxReward';
 import BlindBoxServiceNet from '../../serviceNet/BlindBoxServiceNet';
 import type { BlindBoxOwnRecord } from '../../serviceNet/BlindBoxServiceNet';
-import { util } from '../../common/util/Util';
+import ContractHelper from '../common/ContractHelper';
 import { addUint, compareUint } from '../common/utils/number';
 import { BlindboxRecordItem } from '../../resources/prefab-resource/blindbox/blindbox-record-item/BlindboxRecordItem';
 import { BlindboxBuyPop } from '../../resources/prefab-resource/blindbox/buy-blindbox/BlindboxBuyPop';
+import { BlindBoxResultPage } from '../../resources/prefab-resource/blindbox/box-result/BlindBoxResultPage';
+import { BlindOpen } from '../../resources/prefab-resource/blindbox/open-box-pop/BlindOpen';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 
 const { ccclass, property } = _decorator;
+
+/** 带交易哈希的提示内容多，停留久一点 */
+const LONG_TOAST = { duration: 4 };
 
 const TYPE_NAMES: Record<number, string> = {
     [BlindBoxType.SPIRIT]: '精灵',
@@ -63,22 +69,21 @@ export class BlindBoxTab {
     @property({ type: SpriteFrame, displayName: '消耗品图标' })
     costIcon: SpriteFrame | null = null;
 
-    @property({ type: SpriteFrame, displayName: '拆盒弹窗-背景图', tooltip: '拆盒前显示，不配置则保留弹窗原图' })
-    background: SpriteFrame | null = null;
-
-    @property({ type: SpriteFrame, displayName: '开启进度-背景图', tooltip: '不配置则保留弹窗原图' })
+    @property({ type: SpriteFrame, displayName: '拆盒页面-背景图', tooltip: '不配置则用预制体原图' })
     progressBg: SpriteFrame | null = null;
 
-    @property({ type: SpriteFrame, displayName: '开启进度-盒子图', tooltip: '不配置则保留弹窗原图' })
+    @property({ type: SpriteFrame, displayName: '拆盒页面-盒子图', tooltip: '不配置则用预制体原图' })
     progressBox: SpriteFrame | null = null;
 
-    @property({ type: SpriteFrame, displayName: '开启进度-光图', tooltip: '不配置则保留弹窗原图' })
+    @property({ type: SpriteFrame, displayName: '拆盒页面-光图', tooltip: '不配置则用预制体原图' })
     progressGlow: SpriteFrame | null = null;
 }
 
 /**
  * 盲盒页面：进入后显示我的盲盒列表，点哪一行就拆哪个盲盒。
- * 列表、标题、数量、页签和两个弹窗没有拖引用时，会按场景里的节点名自动查找。
+ * 拆盒流程：点“拆盲盒” → 拆盒页面 blind-open（静止）→ 点拆1次 / 拆10次后播放动画
+ *   → 成功后显示结果页 blinde-box-result；取消或异常时停止动画，留在拆盒页面。
+ * 列表、标题、数量、页签和三个弹窗没有拖引用时，会按场景里的节点名自动查找。
  */
 @ccclass('BlindBox')
 export class BlindBox extends Component {
@@ -127,13 +132,13 @@ export class BlindBox extends Component {
     @property({ type: BlindboxBuyPop, displayName: '购买弹窗' })
     buyPop: BlindboxBuyPop | null = null;
 
-    @property({ type: BlindBoxPopup, displayName: '拆盒弹窗', tooltip: 'box-popup' })
-    popup: BlindBoxPopup | null = null;
+    @property({ type: BlindOpen, displayName: '拆盒页面', tooltip: '场景里的 blind-open' })
+    openPage: BlindOpen | null = null;
 
-    @property({ type: BlindeBoxProgress, displayName: '开启进度弹窗', tooltip: 'blind-progress-tip' })
-    progress: BlindeBoxProgress | null = null;
+    @property({ type: BlindBoxResultPage, displayName: '结果页', tooltip: '场景里的 blinde-box-result' })
+    resultPage: BlindBoxResultPage | null = null;
 
-    @property({ displayName: '进度弹窗最长等待(秒)', tooltip: '超时后关闭弹窗并提示交易仍在同步；0 表示一直等到玩家关闭' })
+    @property({ displayName: '拆盒最长等待(秒)', tooltip: '超时后关闭拆盒页面并提示交易仍在同步；0 表示一直等到玩家关闭' })
     progressTimeout: number = 300;
 
     private _items: Node[] = [];
@@ -146,6 +151,8 @@ export class BlindBox extends Component {
     private _myBoxes: BlindBoxOwnRecord[] = [];
     private _loading = false;
     private _drawing = false;
+    /** 正在等钱包签名；玩家此时可以关掉拆盒页面，但不能再发起一笔 */
+    private _sending = false;
 
     get currentIndex(): number {
         return this._index;
@@ -156,15 +163,15 @@ export class BlindBox extends Component {
     }
 
     private get _busy(): boolean {
-        return this._drawing || !!this.popup?.node.active || !!this.progress?.isShowing;
+        return this._drawing || this._sending || !!this.openPage?.isShowing || !!this.resultPage?.isShowing;
     }
 
     onLoad() {
         this._bindNodes();
         // 进入页面时只显示列表
-        if (this.popup) this.popup.node.active = false;
-        if (this.progress) this.progress.node.active = false;
         if (this.buyPop) this.buyPop.node.active = false;
+        if (this.openPage) this.openPage.node.active = false;
+        if (this.resultPage) this.resultPage.node.active = false;
 
         this.buyBtn?.node.on(Button.EventType.CLICK, this._onClickBuy, this);
     }
@@ -188,20 +195,15 @@ export class BlindBox extends Component {
         this.listView = this.listView || this.getComponentInChildren(ScrollView);
         this.titleLabel = this.titleLabel || (summary?.getChildByName('Label')?.getComponent(Label) ?? null);
         this.numLabel = this.numLabel || (summary?.getChildByName('Label-001')?.getComponent(Label) ?? null);
-        this.popup = this.popup || page.getComponentInChildren(BlindBoxPopup);
-        this.progress = this.progress || page.getComponentInChildren(BlindeBoxProgress);
         this.buyPop = this.buyPop || page.getComponentInChildren(BlindboxBuyPop);
+        this.openPage = this.openPage || page.getComponentInChildren(BlindOpen);
+        this.resultPage = this.resultPage || page.getComponentInChildren(BlindBoxResultPage);
 
         // 列表里预放的那一项只当模板用
         const placed = this.listView?.content?.getChildByName('blindbox-record-item') ?? null;
         placed?.removeFromParent();
         if (this.recordPrefab) placed?.destroy();
         else this._recordTemplate = placed;
-    }
-
-    private _toast(message: string) {
-        // 挂到 Canvas 上，避免被弹窗挡住
-        util.message.showUpMessage(this.node.parent ?? this.node, message);
     }
 
     private async _loadOwn() {
@@ -218,7 +220,7 @@ export class BlindBox extends Component {
             await this._recoverMissing();
         } catch (err) {
             console.error('[BlindBox] 获取我的盲盒失败', err);
-            if (isValid(this, true)) this._toast(`获取我的盲盒失败：${errorText(err)}`);
+            if (isValid(this, true)) ToastManager.show(`获取我的盲盒失败：${errorText(err)}`);
         } finally {
             this._loading = false;
         }
@@ -330,6 +332,7 @@ export class BlindBox extends Component {
 
     /** 点击列表里某个盲盒的“拆盲盒” */
     private async _onClickRecord(record: BlindBoxOwnRecord) {
+        if (this._sending) ToastManager.show('上一次拆盒还在等待钱包确认');
         if (this._busy) return;
         this._drawing = true;
         try {
@@ -341,10 +344,10 @@ export class BlindBox extends Component {
                 return;
             }
             const type = await this._resolveType(boxIdText);
-            if (type !== null && isValid(this, true)) this._openPopup(boxIdText, type);
+            if (type !== null && isValid(this, true)) this._showOpenPage(boxIdText, type);
         } catch (err) {
-            console.error('[BlindBox] 打开拆盒弹窗失败', err);
-            if (isValid(this, true)) this._toast(errorText(err));
+            console.error('[BlindBox] 打开拆盒页面失败', err);
+            if (isValid(this, true)) ToastManager.show(errorText(err));
         } finally {
             this._drawing = false;
         }
@@ -363,28 +366,28 @@ export class BlindBox extends Component {
         if (types.length === 0) throw new Error('没有查到该盲盒的奖品类型，请稍后重试');
         // 类型决定抽哪个奖池，不能替玩家选
         const names = types.map(type => TYPE_NAMES[type] ?? `类型${type}`).join('、');
-        if (isValid(this, true)) this._toast(`该盲盒可开出${names}，请切换到对应页签再拆`);
+        if (isValid(this, true)) ToastManager.show(`该盲盒可开出${names}，请切换到对应页签再拆`);
         return null;
     }
 
     /** 查询上次没等到结果的开盒交易；silent 时只在成功后显示结果 */
     private async _recover(
-        pending: { boxIdText: string; type: BlindBoxType; transactionHash: string },
+        pending: { boxIdText: string; type: BlindBoxType; count: DrawCount; transactionHash: string },
         silent = false,
     ) {
-        const { boxIdText, type, transactionHash } = pending;
+        const { boxIdText, type, count, transactionHash } = pending;
         const outcome = await LoadingManager.run(
             () => BlindBoxOpen.recheckPending(boxIdText), '正在查询上次开盒结果');
         if (!isValid(this, true)) return;
         if (outcome?.status === 'success') {
-            await this._showRecovered(boxIdText, outcome, type);
+            await this._showRecovered(boxIdText, outcome, type, count);
         } else if (silent) {
             console.warn('[BlindBox] 上次开盒还没有结果', transactionHash, outcome?.reason);
         } else if (outcome?.status === 'failed') {
-            this._toast(`${outcome.reason || '上次开盒交易失败'}，现在可以重新开盒。`);
+            ToastManager.show(`${outcome.reason || '上次开盒交易失败'}，现在可以重新开盒。`);
         } else {
             const reason = outcome?.reason ? `\n${outcome.reason}` : '';
-            this._toast(`上次开盒仍未完成同步，请勿重复开盒。${reason}\n交易哈希：${transactionHash}`);
+            ToastManager.show(`上次开盒仍未完成同步，请勿重复开盒。${reason}\n交易哈希：${transactionHash}`, LONG_TOAST);
         }
     }
 
@@ -403,80 +406,135 @@ export class BlindBox extends Component {
     }
 
     /** 上次开盒超时、这次查到已成功：刷新数量并补上开盒结果 */
-    private async _showRecovered(boxIdText: string, outcome: BlindBoxOpenOutcome, type: BlindBoxType) {
-        const ownedAfter = outcome.ownedAfter ?? '0';
-        const items = await LoadingManager.run(async () => {
-            await this._refreshAfterOpen(boxIdText, ownedAfter);
-            return buildRewardViews(outcome.rewards, outcome.transactionHash, type);
+    private async _showRecovered(boxIdText: string, outcome: BlindBoxOpenOutcome, type: BlindBoxType, count: DrawCount) {
+        await LoadingManager.run(async () => {
+            const result = await this._loadRewards(boxIdText, type, outcome);
+            if (isValid(this, true)) await this._showResult(boxIdText, type, count, result);
         }, '正在加载奖励');
-        if (!isValid(this, true)) return;
-        if (!this.popup || items.length === 0) {
-            this._toast('上次开盒已确认，盲盒数量已刷新。');
-            return;
-        }
-        this._openPopup(boxIdText, type, {
-            items,
-            own: this._own?.[boxIdText] ?? ownedAfter,
-        });
     }
 
-    /**
-     * 拆盒弹窗点“拆1次 / 拆10次”时调用：
-     * 钱包签名期间显示 Loading，拿到哈希后显示开启进度弹窗并轮询结果，查到奖励后关闭弹窗返回结果。
-     * 玩家关闭进度弹窗则停止轮询，交易留在待确认列表，下次点开盒时补查。
-     */
-    private async _draw(boxIdText: string, type: BlindBoxType, count: DrawCount): Promise<BlindBoxResult | null> {
-        const owned = this._own?.[boxIdText] ?? '0';
-        if (!hasEnough(owned, count)) return null;
+    // ================= 拆盒 =================
 
-        const sent = await LoadingManager.run(
-            () => BlindBoxOpen.send(boxIdText, type, count, owned), '开盒中，请在钱包中确认');
-        const outcome = await this._waitWithProgress(sent, type);
-        if (!isValid(this, true)) return null;
-
-        if (outcome.status === 'cancelled') {
-            this._toast('已停止等待，交易仍在链上执行。稍后再点击该盲盒即可查看本次结果。');
-            if (this.popup?.node.active) this.popup.close();
-            return null;
-        }
-        if (outcome.status !== 'success') {
-            const message = outcome.status === 'pending'
-                ? `交易已提交，开盒结果仍在同步，请勿重复开盒。\n交易哈希：${outcome.transactionHash}`
-                : `${outcome.reason || '开盒结果同步异常'}${outcome.status === 'error' ? '，请勿重复开盒' : ''}。\n交易哈希：${outcome.transactionHash}`;
-            this._toast(message);
-            if (outcome.status !== 'failed' && this.popup?.node.active) this.popup.close();
-            return null;
-        }
-
-        return LoadingManager.run(() => this._loadRewards(boxIdText, type, outcome), '正在加载奖励');
-    }
-
-    /** 显示开启进度弹窗并轮询开盒结果；弹窗背景和盒子按盲盒类型切换 */
-    private async _waitWithProgress(sent: BlindBoxSent, type: BlindBoxType): Promise<BlindBoxOpenOutcome> {
-        const progress = this.progress;
-        const timeout = this.progressTimeout > 0 ? this.progressTimeout * 1000 : 0;
-        if (!progress) {
-            console.warn('[BlindBox] 请配置开启进度弹窗，暂时用 Loading 代替');
-            return LoadingManager.run(() => BlindBoxOpen.waitResult(sent, { timeout: timeout || 60000 }), '等待链上确认');
-        }
-
+    /** 打开拆盒页面，盒子和光静止，等玩家点拆1次 / 拆10次 */
+    private _showOpenPage(boxIdText: string, type: BlindBoxType, fade = true) {
+        if (!this.openPage) throw new Error('场景里没有找到拆盒页面 blind-open');
         const tab = this._tabOf(type);
-        let closed = false;
-        progress.show({
+        this.openPage.open({
+            own: this._own?.[boxIdText] ?? '0',
             background: tab?.progressBg,
             box: tab?.progressBox,
             glow: tab?.progressGlow,
-            transactionHash: sent.transactionHash,
-            onClose: () => { closed = true; },
-            onCheckTask: hash => this._toast(`交易哈希：${hash}`),
+            costIcon: tab?.costIcon,
+            fade,
+            onDraw: count => { void this._draw(boxIdText, type, count); },
+            onCheckTask: hash => ToastManager.show(`交易哈希：${hash}`, LONG_TOAST),
         });
+    }
+
+    private async _showResult(boxIdText: string, type: BlindBoxType, count: DrawCount, result: BlindBoxResult) {
+        const page = this.resultPage;
+        if (!page) throw new Error('场景里没有找到结果页 blinde-box-result');
+        await page.prepare();
+        if (!isValid(this, true)) return;
+        await page.open({
+            result,
+            count,
+            type,
+            costIcon: this._tabOf(type)?.costIcon,
+            onAgain: again => { void this._drawAgain(boxIdText, type, again); },
+        });
+    }
+
+    /** 结果页点“再拆N次”：回到拆盒页面并直接开始 */
+    private async _drawAgain(boxIdText: string, type: BlindBoxType, count: DrawCount) {
         try {
-            return await BlindBoxOpen.waitResult(sent, {
-                isCancelled: () => closed || !isValid(this, true),
-                timeout,
+            // 从结果页直接切回来，淡入会露出下面的列表
+            this._showOpenPage(boxIdText, type, false);
+            await this._draw(boxIdText, type, count);
+        } catch (err) {
+            console.error('[BlindBox] 再次拆盒失败', err);
+            if (isValid(this, true)) ToastManager.show(errorText(err));
+        }
+    }
+
+    /**
+     * 拆盒页面点“拆1次 / 拆10次”：播放动画 → 钱包签名（显示 Loading）→ 轮询结果 → 加载奖励 → 显示结果页。
+     * 取消签名、交易失败或报错时停止动画，留在拆盒页面可以重试。
+     * 玩家中途关闭页面则停止等待，已广播的交易留在待确认列表，下次点该盲盒时补查。
+     */
+    private async _draw(boxIdText: string, type: BlindBoxType, count: DrawCount) {
+        const page = this.openPage;
+        const owned = this._own?.[boxIdText] ?? '0';
+        if (!page || this._sending || this._drawing || !hasEnough(owned, count)) return;
+
+        let closed = false;
+        let opened = false;   // 已确认开盒成功
+        const isClosed = () => closed || !isValid(this, true);
+        page.startDraw('请在钱包中确认开盒', () => { closed = true; });
+        try {
+            this._sending = true;
+            // 调用合约期间显示 Loading，拿到交易哈希后关闭，改由页面上的动画和提示表示进度
+            const sent = await LoadingManager.run(
+                () => BlindBoxOpen.send(boxIdText, type, count, owned), '开盒中，请在钱包中确认',
+            ).finally(() => { this._sending = false; });
+            if (!isClosed()) page.setTransaction(sent.transactionHash);
+
+            const outcome = await BlindBoxOpen.waitResult(sent, {
+                isCancelled: isClosed,
+                timeout: this.progressTimeout > 0 ? this.progressTimeout * 1000 : 0,
             });
-        } finally {
-            if (!closed && isValid(progress, true)) progress.hide();
+            if (!isValid(this, true)) return;
+            if (outcome.status !== 'success') {
+                this._onDrawFailed(page, outcome);
+                return;
+            }
+
+            opened = true;
+            // 结果已经拿到，加载奖励期间不让关闭，避免玩家看不到结果
+            page.setTip('正在加载奖励');
+            page.lockClose();
+            const result = await this._loadRewards(boxIdText, type, outcome);
+            if (!isValid(this, true)) return;
+            // 等结果页淡入完再关拆盒页面，避免露出下面的列表
+            await this._showResult(boxIdText, type, count, result);
+            page.hide();
+        } catch (err) {
+            console.error('[BlindBox] 开盒失败', err);
+            if (!isValid(this, true)) return;
+            if (opened) {
+                // 盲盒已经拆掉了，不能提示失败，否则玩家会重复拆
+                page.hide();
+                ToastManager.show('开盒成功，但奖励显示失败，请到背包查看');
+                return;
+            }
+            if (!closed) page.stopDraw();
+            // 关掉页面后再在钱包里取消，不用提示
+            if (ContractHelper.isRejected(err)) {
+                if (!closed) ToastManager.show('已取消开盒');
+            } else {
+                ToastManager.show(`开盒失败：${errorText(err)}`);
+            }
+        }
+    }
+
+    /** 没拿到奖励：交易失败可以重试；还在同步或结果异常时关闭页面，避免重复开盒 */
+    private _onDrawFailed(page: BlindOpen, outcome: BlindBoxOpenOutcome) {
+        const hash = `交易哈希：${outcome.transactionHash}`;
+        switch (outcome.status) {
+            case 'cancelled':
+                ToastManager.show('已停止等待，交易仍在链上执行。稍后再点击该盲盒即可查看本次结果。');
+                return;
+            case 'failed':
+                page.stopDraw();
+                ToastManager.show(`${outcome.reason || '开盒交易失败'}。\n${hash}`, LONG_TOAST);
+                return;
+            case 'pending':
+                page.hide();
+                ToastManager.show(`交易已提交，开盒结果仍在同步，请勿重复开盒。\n${hash}`, LONG_TOAST);
+                return;
+            default:
+                page.hide();
+                ToastManager.show(`${outcome.reason || '开盒结果同步异常'}，请勿重复开盒。\n${hash}`, LONG_TOAST);
         }
     }
 
@@ -505,22 +563,6 @@ export class BlindBox extends Component {
                 .filter(box => box.countText !== '0'));
             this._refresh();
         }
-    }
-
-    /** 打开拆盒弹窗；传 result 时直接显示结果 */
-    private _openPopup(boxIdText: string, type: BlindBoxType, result?: BlindBoxResult) {
-        if (!this.popup) {
-            console.warn('[BlindBox] 请配置拆盒弹窗');
-            return;
-        }
-        const tab = this._tabOf(type);
-        this.popup.open({
-            own: this._own?.[boxIdText] ?? '0',
-            background: tab?.background,
-            costIcon: tab?.costIcon,
-            result,
-            onOpen: count => this._draw(boxIdText, type, count),
-        });
     }
 
     private _buildTabs() {

@@ -1,4 +1,5 @@
 import { _decorator, Component, Label, Node, UITransform } from 'cc';
+import { BagAssetType } from '../../../../serviceNet/BagServiceNet';
 import type { BagAsset } from '../../../../serviceNet/BagServiceNet';
 import type { ElvesCreateData } from '../../../../common/game/elves/ElvesCreateData';
 import { ELVES_SEX_NAME, elvesAttrNameOf, elvesStarOf, elvesStatusOf } from '../../../../script/elves/ElvesView';
@@ -19,9 +20,10 @@ export class ElvesProperty extends Component {
 
     /** 由 ElvesDetailScene 在切换精灵、详情返回时调用 */
     setElf(data: { asset?: BagAsset; raw?: ElvesCreateData }) {
-        const vo = data.asset;
-        if (!vo) return;
+        if (!data.asset && !data.raw) return;
         const extra: any = data.raw?.extra ?? {};
+        // 15-2 还没返回或查询失败时，先用列表里的数据
+        const vo = data.asset ?? this.fromRaw(data.raw!);
 
         this.setText('info-sub/level-num', String(vo.lv ?? 1));
         this.setText('info-sub/sex', `性别:${ELVES_SEX_NAME[vo.sex ?? 0] ?? '未知'}`);
@@ -36,14 +38,33 @@ export class ElvesProperty extends Component {
         this.setText(`${rows}/Row-3/ApImg/Value`, textOf(extra.ap));
 
         const label = this.extraLabel(rows);
-        if (label) label.string = this.extraLines(vo).join('\n');
+        if (label) label.string = this.extraLines(vo, !!data.asset).join('\n');
     }
 
-    private extraLines(vo: BagAsset): string[] {
+    private fromRaw(raw: ElvesCreateData): BagAsset {
+        const extra: any = raw.extra ?? {};
+        return {
+            assetType: BagAssetType.Elves,
+            assetId: raw.serverId ?? '',
+            quantity: '1',
+            lv: raw.lv,
+            star: raw.star,
+            hp: extra.maxHp ?? extra.hp,
+            exp: extra.exp,
+            attr: extra.attr,
+            sex: extra.sex,
+            isShiny: extra.isShiny,
+            isFirstEdition: extra.isFirstEdition,
+            generation: extra.generation,
+        };
+    }
+
+    /** hasStatus：列表数据里没有状态，显示占位符，不能当成空闲 */
+    private extraLines(vo: BagAsset, hasStatus: boolean): string[] {
         const tags = [vo.isShiny === 1 ? '闪光' : '', vo.isFirstEdition === 1 ? '初版' : ''].filter(Boolean);
         const lines = [
             `五行：${elvesAttrNameOf(vo)}　　星级：${elvesStarOf(vo.star)} 星`,
-            `状态：${elvesStatusOf(vo)?.name ?? '空闲'}　　代数：${textOf(vo.generation)}`,
+            `状态：${hasStatus ? elvesStatusOf(vo)?.name ?? '空闲' : PLACEHOLDER}　　代数：${textOf(vo.generation)}`,
         ];
         if (tags.length) lines.push(`标记：${tags.join('、')}`);
         if (vo.description) lines.push(`介绍：${vo.description}`);
