@@ -3,6 +3,7 @@ import {
     resources, assetManager, ImageAsset, Texture2D, RichText,
 } from 'cc';
 import { NumberInput } from '../../number-input/NumberInput';
+import { PopupAnim } from '../../popup-summary/PopupAnim';
 const { ccclass, property } = _decorator;
 
 /** 一种支付方式 */
@@ -77,6 +78,8 @@ export class BuyPop extends Component {
     private _buying = false;
     private _iconToken = 0; // 防止异步加载的旧图标覆盖新图标
     private _defaultIcon: SpriteFrame | null = null;
+    private _anim: PopupAnim | null = null;
+    private _closing = false;
 
     get isShowing(): boolean {
         return this.node.active && !!this._onConfirm;
@@ -94,6 +97,11 @@ export class BuyPop extends Component {
         this.maxButton?.on(Node.EventType.TOUCH_END, this.onMax, this);
         this.buyButton?.on(Node.EventType.TOUCH_END, () => this.onBuy(0), this);
         this.secondBuyButton?.on(Node.EventType.TOUCH_END, () => this.onBuy(1), this);
+    }
+
+    onDisable() {
+        this._anim?.stop();
+        this._closing = false;
     }
 
     /** 打开弹窗 */
@@ -117,6 +125,11 @@ export class BuyPop extends Component {
         this.setButton(this.secondBuyButton, goods.options, 1);
         this.setBuying(false);
         this.content?.getComponent(Layout)?.updateLayout();
+
+        // 内容填完、高度确定后再播动画；关闭动画没播完时重新打开也从这里接上
+        this._closing = false;
+        this._anim = this._anim ?? new PopupAnim(this.node, this.content);
+        this._anim.open();
     }
 
     /** 可用余额，查到后再填 */
@@ -138,9 +151,14 @@ export class BuyPop extends Component {
 
     /** 关闭弹窗（购买请求进行中不允许关闭） */
     close() {
-        if (this._buying) return;
+        if (this._buying || this._closing) return;
         this._onConfirm = null;
-        this.node.active = false;
+        if (!this._anim || !this.node.activeInHierarchy) {
+            this.node.active = false;
+            return;
+        }
+        this._closing = true;
+        this._anim.close(() => { this.node.active = false; });
     }
 
     /** 有对应的支付方式才显示按钮；两种时按钮上标明币种 */
