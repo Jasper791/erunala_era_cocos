@@ -1,5 +1,5 @@
 import {
-    _decorator, Button, Node, Prefab, Label, RichText, ScrollView, Layout, UITransform, instantiate,
+    _decorator, Button, Node, Prefab, Label, RichText, ScrollView, Layout, UITransform, Widget, instantiate,
 } from 'cc';
 import { Coin, CoinType } from '../../coin/coin';
 import { MiningItem } from '../../../../script/mining/components/MiningItem';
@@ -8,6 +8,9 @@ import { setFooterButton } from '../../../../script/mining/components/FooterButt
 import { BaseListItem } from '../../popup-summary/list-pupop/BaseListItem';
 
 const { ccclass, property } = _decorator;
+
+/** 屏幕放不下时, 精灵列表最少保留的高度 (约一项) */
+const MIN_LIST_HEIGHT = 130;
 
 /** 一种币的数量 */
 export interface PoolAmount {
@@ -50,9 +53,12 @@ export interface PoolDetailCallbacks {
  *
  * 只需在编辑器里拖 coinPrefab / mineItemPrefab, 其余节点不拖时按节点名自动查找。
  *
- * 作为 ListPopup 的唯一一项显示 (见 MiningPage.openDetail):
- *   const popup = await ListPopupManager.show({ title: '矿池详情', items: [data], itemPrefabPath });
- *   (popup.getItems()[0] as PoolDetailContent).setData(data, { onStop, onHarvest, onChoose });
+ * 作为 PopupDialog 的内容显示 (见 MiningPage.openDetail):
+ *   PopupDialogManager.show({ title: '矿池详情', contentPrefabPath, fill: (node, popup) => {
+ *       const content = node.getComponent(PoolDetailContent)!;
+ *       content.setMaxHeight(popup.maxContentHeight);
+ *       content.setData(data, { onStop, onHarvest, onChoose });
+ *   } });
  */
 @ccclass('PoolDetailContent')
 export class PoolDetailContent extends BaseListItem<PoolDetailData> {
@@ -105,6 +111,8 @@ export class PoolDetailContent extends BaseListItem<PoolDetailData> {
     private _cbs: PoolDetailCallbacks = {};
     private _chooseText: string | null = null;     // 按钮在预制体里的文字
     private _stopBound = false;
+    private _maxHeight = 0;                        // 0 表示不限制
+    private _listHeight = 0;                       // 列表在预制体里的高度
 
     protected onLoad() {
         // 每秒刷新挖矿时长, 节点隐藏时自动暂停
@@ -112,6 +120,11 @@ export class PoolDetailContent extends BaseListItem<PoolDetailData> {
     }
 
     // ================= 对外接口 =================
+
+    /** 限制总高度: 放不下时缩短精灵列表, 保证底部按钮始终可见 */
+    setMaxHeight(height: number) {
+        this._maxHeight = height;
+    }
 
     /** 由 ListPopup 调用 */
     updateContent(data: PoolDetailData) {
@@ -137,6 +150,7 @@ export class PoolDetailContent extends BaseListItem<PoolDetailData> {
         this.renderDescription(count === 0, data.description);
         this.renderChooseBtn(data.maxCount !== undefined && count >= data.maxCount);
         this.renderStopAllBtn(count > 0);
+        this.fitList();
     }
 
     /** 单独刷新预计收益 (每小时) */
@@ -152,6 +166,24 @@ export class PoolDetailContent extends BaseListItem<PoolDetailData> {
     }
 
     // ================= 渲染 =================
+
+    private fitList() {
+        const list = this.scrollView;
+        const layout = this.getComponent(Layout);
+        if (!list || !layout || this._maxHeight <= 0 || !list.node.active) return;
+
+        const tf = list.getComponent(UITransform)!;
+        if (!this._listHeight) this._listHeight = tf.height;
+        const others = this.node.children.filter(n => n.active && n !== list.node);
+        const used = others.reduce((sum, n) => sum + n.getComponent(UITransform)!.height + layout.spacingY, 0);
+        const height = Math.min(this._listHeight, Math.max(MIN_LIST_HEIGHT, this._maxHeight - used));
+        if (Math.abs(height - tf.height) < 0.5) return;   // 没变就不动, 保留列表的滚动位置
+
+        tf.height = height;
+        list.view?.getComponent(Widget)?.updateAlignment();
+        list.content?.getComponent(Widget)?.updateAlignment();
+        layout.updateLayout();
+    }
 
     /** 币种: 先复用容器里已有的 coin, 不够再用预制体创建, 多余的隐藏 */
     private renderCoins(coins: CoinType[]) {

@@ -1,4 +1,4 @@
-import { _decorator, Button, Component, EventTouch, find, instantiate, Label, Layout, Node, Prefab, resources, ScrollView, Sprite, SpriteFrame, Vec3 } from 'cc';
+import { _decorator, Button, Component, EventTouch, find, instantiate, Label, Layout, Node, Prefab, resources, ScrollView, SpriteFrame, Vec3 } from 'cc';
 import { getConfig, stockConfig } from '../../common/Config';
 import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
 import type { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
@@ -10,6 +10,7 @@ import { EmptyTip } from '../../resources/prefab-resource/empty-tip/EmptyTip';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import FormationService from '../common/FormationService';
+import type { SavedFormation } from '../common/FormationService';
 import { elvesAttrOf } from '../elves/ElvesView';
 import FormationContract from './FormationContract';
 import type { FormationUnit } from './FormationContract';
@@ -66,7 +67,7 @@ function powerOf(raw: ElvesCreateData): number {
  * - 点格子里的精灵：下阵
  * - 拖格子里的精灵到另一个格子：移动 / 互换
  * - 点"保存布阵"：先写入布阵合约（钱包签名），上链成功后再同步本地和服务端
- * 进页面时以链上阵容为准，链上没有或读取失败时用服务端阵容
+ * 进页面时显示 14-2 已保存的阵容；链上阵容只用来判断要不要发交易，14-2 没有数据时才拿来显示
  */
 @ccclass('BattleFormationScene')
 export class BattleFormationScene extends Component {
@@ -98,6 +99,7 @@ export class BattleFormationScene extends Component {
     private cards: ListCard[] = [];
     private defaultIcon: SpriteFrame | null = null;
     private chainKey: string | null = null;   // 链上当前阵容的标识，null 表示未知
+    private saved: SavedFormation | null = null;   // 14-2 已保存的阵容，null 表示没查到
     private ready = false;
     private saving = false;
 
@@ -153,6 +155,7 @@ export class BattleFormationScene extends Component {
     public async reload() {
         this.ready = false;
         this.chainKey = null;
+        this.saved = null;
         let chainUnits: FormationUnit[] = [];
         try {
             await LoadingManager.run(async () => {
@@ -164,18 +167,27 @@ export class BattleFormationScene extends Component {
                 }
                 // 阵容按 serverId 对应精灵，必须先有精灵列表
                 const elvesOk = await ElvesServiceNet.queryElvesAll();
-                const formationOk = await FormationService.queryFormation();
-                let chainOk = true;
-                try {
-                    chainUnits = (await FormationContract.getElvesFormation()).units;
-                    this.chainKey = this.unitsKey(chainUnits);
-                } catch (e) {
-                    chainOk = false;
-                    console.warn('[BattleFormation] 读取链上阵容失败', e);
-                }
+                let savedError = '';
+                await Promise.all([
+                    // 14-0：更新本地的可出战阵容，供战斗等页面使用
+                    FormationService.queryFormation(),
+                    FormationService.querySavedFormation()
+                        .then(saved => { this.saved = saved; })
+                        .catch(e => {
+                            console.warn('[BattleFormation] 查询已保存布阵失败', e);
+                            savedError = e instanceof Error ? e.message : String(e);
+                        }),
+                    FormationContract.getElvesFormation()
+                        .then(({ units }) => {
+                            chainUnits = units;
+                            this.chainKey = this.unitsKey(units);
+                        })
+                        .catch(e => console.warn('[BattleFormation] 读取链上阵容失败', e)),
+                ]);
+                console.log('获取布阵数据', this.saved)
                 if (!this.isValid) return;   // 已离开页面，不再提示
                 if (!elvesOk) ToastManager.show('精灵加载失败，显示的是本地数据');
-                else if (!chainOk) ToastManager.show(`链上阵容读取失败，显示的是${formationOk ? '服务器' : '本地'}阵容`);
+                else if (savedError) ToastManager.show(`已保存的布阵加载失败：${savedError}`);
             }, '加载中');
         } catch (e) {
             console.error('[BattleFormation] 加载失败', e);
@@ -184,10 +196,9 @@ export class BattleFormationScene extends Component {
         }
         if (!this.isValid) return;
 
+        const units = this.unitsToShow(chainUnits);
         this.entries = getConfig().userData.elves.map(raw => this.toEntry(raw));
-        this.restorePlaced(chainUnits.length ? chainUnits : getConfig().userData.elvesQueue.map(q => ({
-            unitId: this.keyOf(q), row: Number(q.row), clo: Number(q.clo),
-        })));
+        this.restorePlaced(units);
         this.ready = true;
         this.refreshList();
         this.refreshSlots();
@@ -220,6 +231,27 @@ export class BattleFormationScene extends Component {
                 checkable: true,
             },
         };
+    }
+
+    /** 要显示的阵容：14-2 → 查询失败时保留页面原有的 → 链上 → 本地 */
+    private unitsToShow(chainUnits: FormationUnit[]): FormationUnit[] {
+        // 14-2 查到了但没有阵容：可能刚在链上设置还没同步，链上也没有就是空阵容
+        if (this.saved) return this.saved.elves.length ? this.saved.elves : chainUnits;
+        const current = this.placedUnits();
+        if (current.length) return current;
+        if (chainUnits.length) return chainUnits;
+        return getConfig().userData.elvesQueue.map(q => ({
+            unitId: this.keyOf(q), row: Number(q.row), clo: Number(q.clo),
+        }));
+    }
+
+    /** 页面格子上当前的阵容 */
+    private placedUnits(): FormationUnit[] {
+        const units: FormationUnit[] = [];
+        this.placed.forEach((entry, i) => {
+            if (entry) units.push({ unitId: entry.key, row: Math.floor(i / COLS) + 1, clo: i % COLS + 1 });
+        });
+        return units;
     }
 
     /** 阵容标识，用来判断和链上是否一致（与顺序无关） */
@@ -349,18 +381,12 @@ export class BattleFormationScene extends Component {
                 if (!content) return;
                 this.contents[i] = content;
             }
-            const view = content;
-            view.node.active = true;
-            view.init({
-                icon: iconCache.get(entry.raw.id) ?? null,
+            content.node.active = true;
+            content.init({
+                elveId: String(entry.raw.id),
                 attr: entry.view.attr,
                 power: entry.view.num,   // 与列表卡片右上角的数值一致
             }, i);
-            if (!iconCache.has(entry.raw.id)) {
-                this.loadIcon(entry, frame => {
-                    if (view.isValid && this.placed[i] === entry) view.setIcon(frame);
-                });
-            }
         });
 
         if (this.powerLabel) {
@@ -375,9 +401,6 @@ export class BattleFormationScene extends Component {
         const content = node.getComponent(FormationItemContent) ?? node.addComponent(FormationItemContent);
         node.parent = slot.getChildByName('formation-item-wrap') ?? slot;
         node.setPosition(0, 0, 0);
-        // 头像原图约 295×298，固定为节点尺寸，否则会撑出格子
-        const sprite = content.icon ?? node.getChildByName('icon')?.getComponent(Sprite);
-        if (sprite) sprite.sizeMode = Sprite.SizeMode.CUSTOM;
         return content;
     }
 
@@ -461,7 +484,7 @@ export class BattleFormationScene extends Component {
             return;
         }
 
-        const units: FormationUnit[] = queue.map(q => ({ unitId: this.keyOf(q), row: q.row!, clo: q.clo! }));
+        const units = this.placedUnits();
         const key = this.unitsKey(units);
         this.saving = true;
         try {
@@ -474,7 +497,7 @@ export class BattleFormationScene extends Component {
                 // 已经上链，本地和服务端都跟着更新
                 getConfig().userData.elvesQueue = queue;
                 stockConfig();
-                return FormationService.saveFormation();
+                return FormationService.saveFormation(this.savePayload());
             }, '保存中');
             ToastManager.show(synced ? '布阵已保存' : '布阵已上链，服务器同步失败，请再点一次保存');
         } catch (e) {
@@ -484,6 +507,19 @@ export class BattleFormationScene extends Component {
         } finally {
             this.saving = false;
         }
+    }
+
+    /** 14-1 会整体覆盖，这里只改精灵，英雄沿用 14-2 已保存的站位，避免把英雄阵容清掉 */
+    private savePayload(): any {
+        const payload = FormationService.buildFormationPayload();
+        const heroes = this.saved?.heroes;
+        if (!payload || !heroes) return payload;
+        return {
+            ...payload,
+            heroIds: heroes.map(h => h.unitId),
+            heroRows: heroes.map(h => h.row),
+            heroClos: heroes.map(h => h.clo),
+        };
     }
 
     // ================= 工具 =================

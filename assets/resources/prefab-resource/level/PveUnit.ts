@@ -74,7 +74,7 @@ export function arrangeUnits(players: PveFighter[], enemies: PveFighter[], optio
 }
 
 /** 骨骼文件: elves-resource/1/001 */
-function loadSkeleton(id: string): Promise<sp.SkeletonData | null> {
+export function loadSkeleton(id: string): Promise<sp.SkeletonData | null> {
     const path = `elves-resource/${id}/${`00${id}`.slice(-3)}`;
     return new Promise(resolve => {
         resources.load(path, sp.SkeletonData, (err, data) => {

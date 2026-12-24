@@ -147,15 +147,17 @@ export class MineElvesPicker extends Component {
         if (missing) throw new Error(`选择精灵弹窗缺少 ${missing}`);
     }
 
-    /** 矿池详情在 ListPopupRoot 里, 运行时会被置顶; 打开时排到它上面, 其余弹层顺序不变 */
+    /** 矿池详情在 PopupDialogRoot 里, 运行时会被置顶; 打开时排到这些弹窗上面, 其余弹层顺序不变 */
     private bringToFront() {
         const parent = this.node.parent;
-        const root = parent?.getChildByName('ListPopupRoot');
-        if (!root) return;
-        const self = this.node.getSiblingIndex();
-        const target = root.getSiblingIndex();
-        // 自己原本在前面时, 移走后 root 会前移一位
-        if (self < target) this.node.setSiblingIndex(target);
+        for (const name of ['ListPopupRoot', 'PopupDialogRoot']) {
+            const root = parent?.getChildByName(name);
+            if (!root) continue;
+            const self = this.node.getSiblingIndex();
+            const target = root.getSiblingIndex();
+            // 自己原本在前面时, 移走后 root 会前移一位
+            if (self < target) this.node.setSiblingIndex(target);
+        }
     }
 
     private switchTab(tab: PickerTab) {

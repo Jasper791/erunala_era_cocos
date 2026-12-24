@@ -209,8 +209,8 @@
         "progress": 1,
         "state": "success",
         "stage": "build",
-        "message": "2026-12-24 15:43:53 build success in 33 s!",
-        "detailMessage": "Output asset in bundles success, progress: 24%\r",
+        "message": "2026-12-24 17:24:04 build success in 35 s!",
+        "detailMessage": "// ---- build task 整理部分构建选项内数据到 settings.json ----\r",
         "options": {
           "name": "erunala_era_cocos",
           "server": "",
@@ -387,12 +387,12 @@
           "__version__": "1.3.8",
           "__version": "1.3.8",
           "buildMode": "normal",
-          "__builderUiTaskNavigation": "my1elilx-d5s9oaodugc:3",
-          "__builderUiTaskTime": 1798107200256,
+          "__builderUiTaskNavigation": "my1i6dg8-27cb9o9bg69:3",
+          "__builderUiTaskTime": 1798113209674,
           "logDest": "project://temp/builder/log/web-mobile2026-12-16 10-06.log",
           "taskId": "1797386791782"
         },
-        "time": "2026-12-24 15:43:20",
+        "time": "2026-12-24 17:23:29",
         "dirty": false
       }
     }

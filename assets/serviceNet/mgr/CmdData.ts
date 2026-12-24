@@ -182,6 +182,8 @@ export enum SystemCmd {
 export enum FormationCmd {
   QueryFormation = 0,
   SaveFormation = 1,
+  /** 已保存的布阵（只读），保留暂时无法出战的精灵 */
+  QuerySavedFormation = 2,
 }
 
 /** 统一背包（只读） */

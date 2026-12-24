@@ -1,19 +1,26 @@
-import { _decorator, Button, Enum, Label, Node, Sprite, SpriteFrame } from 'cc';
+import { _decorator, Button, Enum, Label, Node, sp, Sprite } from 'cc';
+import { ElvesEnum } from '../../../common/game/elves/ElvesEnum';
 import { BaseListItem } from '../popup-summary/list-pupop/BaseListItem';
 import { ElveAttr, elveAttrImage, ElveAttrStyle, showSpriteImage } from '../elves/elves-item/ElveItem';
+import { loadSkeleton } from '../level/PveUnit';
 const { ccclass, property } = _decorator;
+
+/** 与战斗场景一致的骨骼基础缩放 (BaseUnitComponent) */
+const SPINE_SCALE = 0.18;
+/** 待机动作 */
+const STANDBY = 'standby_loop';
 
 // 用法
 // const item = node.getComponent(FormationItemContent)!;
-// item.init({ icon: frame, attr: ElveAttr.FIRE, power: 1200 }, 0);
+// item.init({ elveId: '1', attr: ElveAttr.FIRE, power: 1200 }, 0);
 // // 单独更新
 // item.attr = ElveAttr.WATER;
 // item.setPower(1500);
-// item.setIcon(frame);
+// item.setElve('2');
 
 /** 布阵格子内容数据 */
 export interface FormationItemData {
-    icon?: SpriteFrame | null;   // 头像(icon)，图片异步加载时可先不传，加载完再调 setIcon
+    elveId: string;              // 精灵资源编号(elves-resource 下的目录名)，决定显示哪只 spine
     attr: ElveAttr | null;       // 属性：决定 属性图标(shuxing-icon)，null 则隐藏图标
     power: number;               // 战力(power-num)
 }
@@ -31,8 +38,11 @@ function makeAttrStyle(attr: ElveAttr): ElveAttrStyle {
 @ccclass('FormationItemContent')
 export class FormationItemContent extends BaseListItem<FormationItemData> {
 
-    @property({ type: Sprite, tooltip: '头像 icon，不挂则按节点名查找' })
-    icon: Sprite | null = null;
+    @property({ type: sp.Skeleton, tooltip: '精灵动画：icon 节点上的 sp.Skeleton，SkeletonData 留空，由代码按精灵加载' })
+    spine: sp.Skeleton | null = null;
+
+    @property({ tooltip: '精灵大小，1 与战斗场景的基础大小一致；站立位置直接调 icon 节点的 Position' })
+    spineScale = 1.2;
 
     @property({ type: Sprite, tooltip: '属性图标 power/shuxing-icon，不挂则按节点名查找' })
     shuxingIcon: Sprite | null = null;
@@ -61,9 +71,16 @@ export class FormationItemContent extends BaseListItem<FormationItemData> {
         this.updateAttrIcon();
     }
 
+    private _elveId = '';   // 正在显示或加载的精灵
+
     onLoad() {
         // 根节点挂了 Button 才会触发点击
         this.node.on(Button.EventType.CLICK, this.emitClick, this);
+    }
+
+    onEnable() {
+        // 格子清空再上阵时节点会重新显示，从头播放待机
+        this.playStandby();
     }
 
     onDestroy() {
@@ -72,16 +89,44 @@ export class FormationItemContent extends BaseListItem<FormationItemData> {
 
     updateContent(data: FormationItemData) {
         if (!data) return;
-        this.setIcon(data.icon ?? null);
+        void this.setElve(data.elveId);
         this.attr = data.attr;
         this.setPower(data.power);
     }
 
-    /** 设置头像，null 清空 */
-    setIcon(frame: SpriteFrame | null) {
-        if (this._data) this._data.icon = frame;
+    /** 切换精灵，加载完循环播放待机动作；同一只不会重新加载 */
+    async setElve(elveId: string) {
+        if (this._data) this._data.elveId = elveId;
         this.bindNodes();
-        if (this.icon) this.icon.spriteFrame = frame;
+        const spine = this.spine;
+        if (!spine) {
+            console.error('[FormationItemContent] 没有挂载 spine，请在 icon 节点上添加 sp.Skeleton 并拖到脚本的 Spine 属性');
+            return;
+        }
+        if (elveId === this._elveId) return;
+        this._elveId = elveId;
+        spine.node.active = false;   // 加载期间不显示上一只
+
+        const mate = ElvesEnum[elveId];
+        const data = mate ? await loadSkeleton(elveId) : null;
+        // 加载期间节点已销毁，或又换了别的精灵
+        if (!this.isValid || !spine.isValid || elveId !== this._elveId) return;
+        if (!data) {
+            console.warn('[FormationItemContent] 没有精灵的 spine 资源：', elveId);
+            this._elveId = '';   // 下次刷新时重试
+            return;
+        }
+        // 朝向与战斗里的我方一致（朝右）
+        const scale = SPINE_SCALE * mate.animationScale * this.spineScale;
+        spine.node.setScale(mate.animationDirection === 'right' ? scale : -scale, scale, 1);
+        spine.node.active = true;
+        spine.skeletonData = data;
+        this.playStandby();
+    }
+
+    private playStandby() {
+        const spine = this.spine;
+        if (spine?.skeletonData && spine.findAnimation(STANDBY)) spine.setAnimation(0, STANDBY, true);
     }
 
     /** 设置战力 */
@@ -107,7 +152,7 @@ export class FormationItemContent extends BaseListItem<FormationItemData> {
     /** 没挂载的节点按名字补上；节点还没执行 onLoad 时调用 init 也能生效 */
     private bindNodes() {
         const find = (path: string): Node | null => this.node.getChildByPath(path);
-        if (!this.icon) this.icon = find('icon')?.getComponent(Sprite) ?? null;
+        if (!this.spine) this.spine = find('icon')?.getComponent(sp.Skeleton) ?? null;
         if (!this.shuxingIcon) this.shuxingIcon = find('power/shuxing-icon')?.getComponent(Sprite) ?? null;
         if (!this.powerLabel) this.powerLabel = find('power/power-num')?.getComponent(Label) ?? null;
     }

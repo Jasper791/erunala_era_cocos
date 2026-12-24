@@ -518,8 +518,6 @@ export class ElvesDetailScene extends Component {
         this._nodes.forEach((n, i) => {
             if (n && n.isValid) n.active = i === index;
         });
-        const p = this._nodes[index]!;   // TODO 排查用，定位后删除
-        console.log(`[ElvesDetail] 显示面板 ${index} ${p.name}，可见=${p.activeInHierarchy}，位置=${p.worldPosition}`);
     }
 
     private onChallenge() {

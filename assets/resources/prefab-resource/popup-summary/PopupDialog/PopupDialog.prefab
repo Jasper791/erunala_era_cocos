@@ -2087,10 +2087,13 @@
     "content": {
       "__id__": 57
     },
-    "maxHeightRatio": 0.7,
+    "titleLabel": {
+      "__id__": 25
+    },
+    "maxHeightRatio": 0.85,
     "headerHeight": 80,
     "footerHeight": 40,
-    "minHeight": 200,
+    "minHeight": 400,
     "closeOnMask": true,
     "useAnimation": true,
     "_id": ""

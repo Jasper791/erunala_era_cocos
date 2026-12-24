@@ -5,8 +5,7 @@ import { CoinType } from '../../resources/prefab-resource/coin/coin';
 import { MiningPoolItem } from '../../resources/prefab-resource/mining/MiningPoolItem';
 import { PoolDetailContent } from '../../resources/prefab-resource/mining/pool-detail-content/PoolDetailContent';
 import type { PoolAmount, PoolDetailData } from '../../resources/prefab-resource/mining/pool-detail-content/PoolDetailContent';
-import { ListPopupManager } from '../../resources/prefab-resource/popup-summary/list-pupop/ListPopupManager';
-import type { ListPopup } from '../../resources/prefab-resource/popup-summary/list-pupop/ListPopup';
+import { PopupDialogManager } from '../../resources/prefab-resource/popup-summary/PopupDialog/PopupDialogManager';
 import { DialogManager } from '../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 import MiningServiceNet from '../../serviceNet/MiningServiceNet';
@@ -66,7 +65,7 @@ export class MiningPage extends Component {
     private _popupOpen = false;                     // 确认框打开中
     private _polling = false;
     private _detail: MiningPoolDetail | null = null;
-    private _popup: ListPopup | null = null;
+    private _content: PoolDetailContent | null = null;     // 打开中的矿池详情
 
     protected onLoad() {
         this.scrollView ??= find('Canvas/mainPage/ScrollView')?.getComponent(ScrollView) ?? null;
@@ -178,22 +177,34 @@ export class MiningPage extends Component {
             }
             if (!this.alive) return;
 
-            const popup = await ListPopupManager.show<PoolDetailData>({
+            let content: PoolDetailContent | null = null;
+            const clear = () => {
+                if (this._content !== content) return;   // 已经打开了另一个矿池
+                this._content = null;
+                this._detail = null;
+            };
+            const popup = await PopupDialogManager.show({
                 title: '矿池详情',
-                items: [this.toDetailData(detail)],
-                itemPrefabPath: DETAIL_PREFAB,
-                onClose: () => { this._popup = null; this._detail = null; },
+                contentPrefabPath: DETAIL_PREFAB,
+                paddingTop: 20,
+                fill: (node, dialog) => {
+                    content = node.getComponent(PoolDetailContent);
+                    if (!content) throw new Error('pool-detail-content 根节点没有挂 PoolDetailContent');
+                    content.setMaxHeight(dialog.maxContentHeight);
+                    this._content = content;
+                    this.applyDetail(detail);
+                },
+                onClose: clear,
             });
-            if (!popup) throw new Error('打开矿池详情失败');
-            // 只有一项内容, 关掉外层滚动, 避免和里面的精灵列表抢手势
-            popup.scrollView.enabled = false;
-            this._popup = popup;
-            this.applyDetail(detail);
+            if (!popup) {
+                clear();
+                throw new Error('打开矿池详情失败');
+            }
         });
     }
 
     private applyDetail(detail: MiningPoolDetail) {
-        const content = this._popup?.getItems()[0] as PoolDetailContent | undefined;
+        const content = this._content;
         if (!content || !isValid(content)) return;
         this._detail = detail;
         content.setData(this.toDetailData(detail), {
