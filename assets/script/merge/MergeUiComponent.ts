@@ -7,6 +7,8 @@ import { getConfig } from '../../common/Config';
 import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
 import ChainBizManager from '../../serviceNet/chain/ChainBizManager';
 import { BaseTeamCharacterComponent } from '../common/BaseTeamCharacterComponent';
+import { CategoryFilters } from '../../resources/prefab-resource/category-filters/CategoryFilters';
+import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
 
 const { ccclass, property } = _decorator;
 
@@ -18,6 +20,16 @@ const ACTION_CHALLENGE = 4;
 const ACTION_STATIONED = 5;
 const ACTION_BREEDING = 6;
 const ACTION_CHAIN_PENDING = 10;
+
+/** 阵营文案 → CategoryFilters.keys 里的 key（与 ElvesScene 保持一致） */
+const CAMP_TO_KEY: Record<string, string> = {
+    '普通 ORDINARY': 'ordinary',
+    '神圣 SACRED': 'sacred',
+    '深渊 ABYSS': 'abyss',
+    '机械 MACHINE': 'machine',
+    '自然 NATURE': 'nature',
+    '暗夜 DARK': 'dark',
+};
 
 function extraAction(extra: any): number {
     if (!extra) return ACTION_AVAILABLE;
@@ -47,6 +59,7 @@ interface PoolEntry {
     avatarNode: Node;
     itemComp: ElveItem;
     pending: boolean;
+    category: string;
     seatCloneNode?: Node;
     seatCloneComp?: ElveItem;
     inSeat: boolean;
@@ -99,10 +112,13 @@ export class MergeUiComponent extends Component {
     @property(Node) mergeBtnNode: Node = null!;
     @property(Label) mergeBtnLabel: Label = null!;
     @property(Node) cancelBtnNode: Node = null!;
+    @property({ type: CategoryFilters, tooltip: 'category-filters 节点（挂 CategoryFilters 脚本）' })
+    categoryFilters: CategoryFilters | null = null;
 
     private poolContent: Node = null!;
     private poolLayout: Layout = null!;
     private poolEntries: Map<string, PoolEntry> = new Map();
+    private _currentFilterKey = 'all';
 
     private seat1Entry: PoolEntry | null = null;
     private seat2Entry: PoolEntry | null = null;
@@ -118,6 +134,13 @@ export class MergeUiComponent extends Component {
         this.bindSceneNodes();
         this.bindSeatClick();
         this.bindButtons();
+
+        // 订阅分类过滤事件
+        if (this.categoryFilters) {
+            this._currentFilterKey = this.categoryFilters.currentKey || 'all';
+            this.categoryFilters.events.on(CategoryFilters.EVENT_CHANGE, this.onCategoryChange, this);
+            console.log('[MergeUi] categoryFilters 已绑定，当前 key=' + this._currentFilterKey);
+        }
 
         const loading = PreLoadingManager.instance;
         (async () => {
@@ -136,6 +159,10 @@ export class MergeUiComponent extends Component {
             }
             this.updateMergeBtn();
         })();
+    }
+
+    protected onDestroy() {
+        this.categoryFilters?.events?.off(CategoryFilters.EVENT_CHANGE, this.onCategoryChange, this);
     }
 
     private _findDescendant(root: Node, name: string): Node | null {
@@ -210,6 +237,17 @@ export class MergeUiComponent extends Component {
 
         const lblNode = this.mergeBtnNode?.getChildByName('Label');
         if (lblNode) this.mergeBtnLabel = lblNode.getComponent(Label) ?? lblNode.addComponent(Label);
+
+        // 自动查找 category-filters 节点
+        if (!this.categoryFilters) {
+            const filtersNode = find('Canvas/category-filters')
+                ?? find('category-filters')
+                ?? this._findDescendant(this.node, 'category-filters');
+            if (filtersNode) {
+                this.categoryFilters = filtersNode.getComponent(CategoryFilters);
+                if (this.categoryFilters) console.log('[MergeUi] categoryFilters OK');
+            }
+        }
     }
 
     private bindSeatClick() {
@@ -257,7 +295,12 @@ export class MergeUiComponent extends Component {
                 itemComp.init(elveData);
             }
 
-            const entry: PoolEntry = { elves, avatarNode, itemComp: itemComp, pending: false };
+            // 计算精灵阵营 category
+            const mateData = ElvesEnum[elves.id];
+            const camp: string = mateData?.camp || '';
+            const category = CAMP_TO_KEY[camp] || 'all';
+
+            const entry: PoolEntry = { elves, avatarNode, itemComp: itemComp, pending: false, category };
             this.poolEntries.set(serverId, entry);
 
             avatarNode.on(NodeEventType.TOUCH_END, () => {
@@ -267,7 +310,27 @@ export class MergeUiComponent extends Component {
             this.applyEntryVisual(entry);
         }
 
+        // 初始应用过滤
+        this.applyFilter();
         this.poolLayout?.updateLayout();
+    }
+
+    /** 按当前分类 key 显示/隐藏精灵卡片 */
+    private applyFilter() {
+        if (!this.poolContent?.isValid) return;
+        this.poolEntries.forEach((entry) => {
+            if (!entry.avatarNode?.isValid) return;
+            const visible = this._currentFilterKey === 'all' || entry.category === this._currentFilterKey;
+            entry.avatarNode.active = visible;
+        });
+        this.poolLayout?.updateLayout();
+    }
+
+    /** category-filters 选中变化 */
+    private onCategoryChange(_index: number, key: string) {
+        this._currentFilterKey = key;
+        console.log('[MergeUi] 切换分类：' + key);
+        this.applyFilter();
     }
 
     private async _toElveData(elves: any): Promise<ElveData> {

@@ -166,8 +166,8 @@ export class FightMapComponent extends Component {
                     valid.push({
                         id: fallbackId,
                         direction: direction as any,
-                        row: Math.floor(idx / 3) + 1,
-                        clo: (idx % 3) + 1,
+                        row: Math.floor(idx / 2) + 1,
+                        clo: (idx % 2) + 1,
                         lv: 10,
                         star: 1,
                         extra: {},
@@ -175,8 +175,8 @@ export class FightMapComponent extends Component {
                 }
                 return valid.slice(0, target)
             }
-            common.leftElvesQueue = padQueue(common.leftElvesQueue, "left", 9) as any
-            common.rightElvesQueue = padQueue(common.rightElvesQueue, "right", 9) as any
+            common.leftElvesQueue = padQueue(common.leftElvesQueue, "left", 6) as any
+            common.rightElvesQueue = padQueue(common.rightElvesQueue, "right", 6) as any
             const heroQueue = [ ...common.leftCharacterQueue , ...common.rightCharacterQueue ]
             const elfQueue = [ ...common.leftElvesQueue , ...common.rightElvesQueue ]
             log(`[Fight] heroQueue directions: ${heroQueue.map((q: any) => `${q.id}(dir=${q.direction})`).join(', ')}`)

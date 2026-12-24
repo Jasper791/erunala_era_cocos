@@ -83,7 +83,8 @@ export class FightEntry extends Component {
         this.levelLabel ??= root.getChildByPath('level-num-tip/Label')?.getComponent(Label) ?? null;
         this.fightersRoot ??= root.getChildByName('duizhan-wrap');
         this.challengeBtn ??= root.getChildByName('tiaozhan-btn')?.getComponent(Button) ?? null;
-        this.closeBtn ??= root.getChildByName('close-btn')?.getComponent(Button) ?? null;
+        this.closeBtn ??= root.getChildByName('GoBack')?.getComponent(Button)
+            ?? root.getChildByName('close-btn')?.getComponent(Button) ?? null;
         this.userInfo ??= root.getChildByPath('UserInfoUi/UserInfo')?.getComponent(UserInfoComponent) ?? null;
 
         // 单位位置由脚本计算, 不用网格布局

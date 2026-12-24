@@ -84,7 +84,7 @@ export abstract class BaseUnitComponent extends Component {
     // 初始化单位
     public async initCharacter(unitCreateData: UnitCreateData , fightMap: FightMapComponent) {
         unitCreateData.row = Math.max(1, Math.min(3, unitCreateData.row ?? 1))
-        unitCreateData.clo = Math.max(1, Math.min(3, unitCreateData.clo ?? 1))
+        unitCreateData.clo = Math.max(1, Math.min(2, unitCreateData.clo ?? 1))
         unitCreateData.direction = unitCreateData.direction ?? "left"
         unitCreateData.extra = unitCreateData.extra || {}
         // 元数据

@@ -22,11 +22,13 @@ type RewardDetail = BlindBoxOpenReward & {
         level?: number | null;
         mintQuality?: number | null;
         rarityTier?: number | null;
+        attr?: number | null;
+        attrName?: string | null;
     } | null;
 };
 
 /** 等待新精灵资产同步：最多重查次数与间隔 */
-const ASSET_RETRY = 5;
+const ASSET_RETRY = 10;
 const ASSET_INTERVAL = 2000;
 const LOAD_TIMEOUT = 5000;
 
@@ -111,7 +113,10 @@ async function toSpiritView(reward: RewardDetail): Promise<BlindBoxRewardView> {
     const asset = reward.assetInfo;
     const tokenId = tokenIdOf(reward);
     const refId = String(reward.refIdText ?? reward.refId ?? '0');
-    const resourceId = own ? String(own.id) : mapElvesResourceId(tokenId);
+    // resourceId 优先级：链上已同步 own.id > 奖品配置 refId > 临时映射
+    const resourceId = own
+        ? String(own.id)
+        : (refId !== '0' ? refId : mapElvesResourceId(tokenId));
     const enumName = resourceId ? (ElvesEnum as any)[resourceId]?.name : undefined;
 
     const name = asset?.name
@@ -130,7 +135,7 @@ async function toSpiritView(reward: RewardDetail): Promise<BlindBoxRewardView> {
         id: tokenId,
         name: String(name),
         level: elvesLevelOf(own?.extra?.rarityTier ?? asset?.rarityTier),
-        attr: elvesAttrOf(own?.extra?.attr),
+        attr: elvesAttrOf(own?.extra?.attr ?? asset?.attr),
         star: elvesStarOf(own?.star),
         num: Number(own?.lv ?? asset?.level ?? 1),
         icon,

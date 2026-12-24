@@ -67,15 +67,9 @@ export default class ElvesServiceNet extends ServiceNetBasic {
       (data: Uint8Array) => {
         try {
           const res = decodeResponseProto(data)
-          console.log('[ElvesServiceNet] raw ResponseProto:', JSON.stringify(res).substring(0, 500))
           if (res.success) {
             const page = typeof res.data === "string" ? JSON.parse(res.data) : res.data
             const arr: any[] = Array.isArray(page) ? page : (page?.elvesProtoList || page?.list || [])
-            console.log(`[ElvesServiceNet] parsed page type=${typeof page} isArray=${Array.isArray(page)} listLen=${arr.length}`)
-            if (arr.length > 0) {
-              console.log('[ElvesServiceNet] FIRST ELF RAW KEYS:', Object.keys(arr[0]).join(','))
-              console.log('[ElvesServiceNet] FIRST ELF RAW:', JSON.stringify(arr[0]).substring(0, 600))
-            }
             ElvesServiceNet.applyElvesPage(page)
           }
           const pending = ElvesServiceNet.pendingQueryElvesAll.slice()
@@ -119,17 +113,6 @@ export default class ElvesServiceNet extends ServiceNetBasic {
     const serverIdToNewElves: Record<string, ElvesCreateData> = {}
     // 精灵状态，见 ElvesStatus：0 空闲、1 出战，大于 1 为挖矿、出售等占用中；旧数据没有该字段
     const statusById: Record<string, number | null | undefined> = {}
-    console.log('======== 所有精灵关键字段 ========')
-    list.forEach((e, idx) => {
-      const rawKeys = Object.keys(e)
-      const serverIdRaw = e.elvesId ?? e.elves_id
-      const serverId = serverIdRaw != null ? String(serverIdRaw) : `NULL_${idx}`
-      const elvesType = e.elvesType ?? e.elves_type
-      const name = e.name
-      const image = e.image
-      console.log(`  #${idx} serverId=${serverId} elvesType=${elvesType} name="${name}" image="${image}"`)
-    })
-    console.log('==================================')
     list.forEach((e, idx) => {
       const rawKeys = Object.keys(e)
       const serverIdRaw = e.elvesId ?? e.elves_id

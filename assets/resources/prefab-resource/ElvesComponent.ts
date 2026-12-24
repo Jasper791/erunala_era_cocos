@@ -34,4 +34,15 @@ export class ElvesComponent extends BaseUnitComponent {
 
     protected getOwnDeadQueue(fightMap: FightMapComponent): Set<any> { return fightMap.allDeadElvesQueue }
 
+    public async initCharacter(unitCreateData: UnitCreateData, fightMap: FightMapComponent) {
+        const ok = await super.initCharacter(unitCreateData, fightMap)
+        if (!ok) return false
+        const drango = this.node.getChildByName("DrangoNode")
+        if (drango) {
+            const BIG = 1.35
+            drango.setScale(drango.scale.x * BIG, drango.scale.y * BIG, drango.scale.z * BIG)
+        }
+        return true
+    }
+
 }

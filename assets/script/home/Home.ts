@@ -46,10 +46,7 @@ export class Home extends Component {
         const canvasHeight = canvasUIT?.contentSize.height || DESIGN_HEIGHT;
         const ratioY = canvasHeight / DESIGN_HEIGHT;
 
-        console.log(`[Home] adapt check: canvasHeight=${canvasHeight}, designHeight=${DESIGN_HEIGHT}, ratioY=${ratioY.toFixed(3)}`);
-
         if (Math.abs(ratioY - 1) < 0.01) {
-            console.log('[Home] ratioY≈1, skip adjust');
             return;
         }
 
@@ -59,20 +56,12 @@ export class Home extends Component {
             'SkillBtn', 'AttackBtn',
         ];
 
-        let adjusted = 0;
         for (const name of mapButtonNames) {
             const btn = this.node.getChildByName(name);
-            if (!btn) {
-                console.warn(`[Home] button not found: ${name}`);
-                continue;
-            }
+            if (!btn) continue;
             const pos = btn.position;
             btn.setPosition(pos.x, pos.y * ratioY, pos.z);
-            adjusted++;
-            console.log(`  ${name}: Y ${pos.y.toFixed(1)} -> ${(pos.y * ratioY).toFixed(1)}`);
         }
-
-        console.log(`[Home] adjusted ${adjusted} buttons`);
     }
 
     start() {

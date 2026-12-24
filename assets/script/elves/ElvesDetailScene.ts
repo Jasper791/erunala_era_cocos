@@ -10,6 +10,7 @@ import { util } from '../../common/util/Util';
 import { SceneNavigator } from '../common/SceneNavigator';
 import { SceneNavigatorManager } from '../common/sceneNavigator/SceneNavigatorManager';
 import { loadElvesIcon } from './ElvesView';
+import { ElvesComponent } from '../../resources/prefab-resource/ElvesComponent';
 const { ccclass, property } = _decorator;
 
 export enum DetailTab {
@@ -78,7 +79,10 @@ export class ElvesDetailScene extends Component {
     @property({ type: Sprite, tooltip: '精灵头像/立绘 Sprite' })
     avatarSprite: Sprite | null = null;
 
-    @property({ type: [ElveLevelStyle], tooltip: '等级映射表' })
+    @property({ type: Node, tooltip: 'Spine 动画显示节点 ElvesNode' })
+    elvesNode: Node | null = null;
+
+    @property({ type: ElveLevelStyle, tooltip: '等级映射表' })
     levelStyles: ElveLevelStyle[] = [];
 
     @property({ type: [ElveAttrStyle], tooltip: '属性映射表' })
@@ -98,6 +102,7 @@ export class ElvesDetailScene extends Component {
     private _index = -1;
     private _overlay = true;
     private _originPosition: Vec3 | null = null;
+    private currentElvesComponent: ElvesComponent | null = null;
 
     get current(): ElvesDetailEntry | null {
         return this._index >= 0 && this._index < this._list.length ? this._list[this._index] : null;
@@ -140,6 +145,10 @@ export class ElvesDetailScene extends Component {
     protected onDestroy() {
         if (this.detailTabs) this.detailTabs.onTabChanged = null;
         this._nodes = [null, null, null];
+        if (this.currentElvesComponent && this.currentElvesComponent.node && this.currentElvesComponent.node.isValid) {
+            this.currentElvesComponent.node.destroy();
+        }
+        this.currentElvesComponent = null;
     }
 
     private playEnterAnimation() {
@@ -271,6 +280,77 @@ export class ElvesDetailScene extends Component {
             if (view.icon) this.avatarSprite.spriteFrame = view.icon;
             else this.loadAvatar(entry);
         }
+
+        this.initElvesAnimation(entry);
+    }
+
+    private async initElvesAnimation(entry: ElvesDetailEntry) {
+        if (!this.elvesNode) return;
+
+        if (this.currentElvesComponent && this.currentElvesComponent.node && this.currentElvesComponent.node.isValid) {
+            this.currentElvesComponent.node.destroy();
+        }
+        this.currentElvesComponent = null;
+
+        try {
+            const elvesPrefab = await util.resource.loadResource("prefab-resource/Elves", Prefab);
+            const elvesNode = await util.resource.createNodeByPrefab(elvesPrefab);
+
+            // 隐藏战斗 UI（血条、等级、Buff 等），参考 HeroDetailCharacterComponent 的处理
+            const stateNode = elvesNode.getChildByName("State");
+            if (stateNode) stateNode.active = false;
+            const energeMaxEffect = elvesNode.getChildByName("EnergeMaxEffect");
+            if (energeMaxEffect) energeMaxEffect.active = false;
+
+            // 添加到 ElvesNode 下
+            this.elvesNode.addChild(elvesNode);
+            elvesNode.setSiblingIndex(this.elvesNode.children.length - 1);
+
+            const initResult = await elvesNode.getComponent(ElvesComponent).initCharacter({
+                id: String(entry.raw.id),
+                serverId: entry.raw.serverId,
+                lv: entry.raw.lv,
+                uuid: entry.raw.uuid,
+                star: entry.raw.star,
+                direction: "left",
+                characterScale: 1.3,
+                extra: entry.raw.extra,
+            }, null);
+
+            if (!initResult) {
+                console.error("[ElvesDetailScene] initCharacter failed");
+                elvesNode.destroy();
+                return;
+            }
+
+            // 关键：覆盖基类自动设置的战斗坐标，将精灵居中到 ElvesNode 原点
+            elvesNode.setPosition(0, 0, 0);
+
+            this.currentElvesComponent = elvesNode.getComponent(ElvesComponent);
+
+            // 等待 Spine wasm skeleton 初始化完成
+            const drangoNode = elvesNode.getChildByName("DrangoNode");
+            const spineComp = drangoNode?.getComponent("sp.Skeleton") as any;
+
+            let spineReady = false;
+            for (let retry = 0; retry < 15; retry++) {
+                if (!this.isValid) break;
+                if (spineComp && spineComp.skeletonData && spineComp._skeleton && spineComp._skeleton.data) {
+                    spineReady = true;
+                    break;
+                }
+                await new Promise<void>(resolve => this.scheduleOnce(() => resolve(), 0.05));
+            }
+
+            if (spineReady) {
+                const availableAnims = (this.currentElvesComponent as any).$availableAnimations || [];
+                if (availableAnims.includes("standby_loop")) {
+                    spineComp.setAnimation(0, "standby_loop", true);
+                }
+            }
+        } catch (e) {
+            console.error("[ElvesDetailScene] initElvesAnimation error:", e);
+        }
     }
 
     private async loadAvatar(entry: ElvesDetailEntry) {
@@ -401,5 +481,6 @@ export class ElvesDetailScene extends Component {
         if (!this.qualitySprite) this.qualitySprite = comp('Sprite', Sprite, 'quality');
         if (!this.starSprite) this.starSprite = comp('start', Sprite);
         if (!this.attrSprite) this.attrSprite = comp('shuxing-icon', Sprite);
+        if (!this.elvesNode) this.elvesNode = byName('ElvesNode');
     }
 }

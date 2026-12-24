@@ -35,13 +35,31 @@ export class EquipmentAvatarComponent extends Component {
     // 设置装备
     async setEquipment(e: EquipmentCreateData) {
         this.$equipment = e
-        // 设置图片
-        const spriteFrame = await util.resource.loadResource(
-            "equipment-resource/" + e.id + "/icon/spriteFrame" ,
-            SpriteFrame
-        )
-        this.node.getChildByName("Sprite").getComponent(Sprite)
-            .spriteFrame = spriteFrame
+        // 设置图片：优先旧图标目录，回退到新 arms 头像目录
+        let spriteFrame: SpriteFrame | null = null
+        try {
+            spriteFrame = await util.resource.loadResource(
+                "equipment-resource/" + e.id + "/icon/spriteFrame",
+                SpriteFrame
+            )
+        } catch (err) {
+            console.warn(`[EquipmentAvatar] equipment-resource/${e.id}/icon 加载失败`, err)
+        }
+        if (!spriteFrame) {
+            try {
+                spriteFrame = await util.resource.loadResource(
+                    "arms-resource/" + e.id + "/avatar/spriteFrame",
+                    SpriteFrame
+                )
+                console.log(`[EquipmentAvatar] 回退使用 arms-resource/${e.id}/avatar`)
+            } catch (err) {
+                console.warn(`[EquipmentAvatar] arms-resource/${e.id}/avatar 加载失败`, err)
+            }
+        }
+        if (spriteFrame) {
+            this.node.getChildByName("Sprite").getComponent(Sprite)
+                .spriteFrame = spriteFrame
+        }
         // 设置等级
         this.node.getChildByName("Lv").getComponent(Label).string =""+ e.lv
 
@@ -50,5 +68,3 @@ export class EquipmentAvatarComponent extends Component {
     }
 
 }
-
-
