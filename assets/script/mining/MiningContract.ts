@@ -178,18 +178,9 @@ export default class MiningContract {
         && tokenIds.every(id => previous.tokenIds.indexOf(id) >= 0);
       if (outcome.status === "success" && previous.action === action && sameTokens) return outcome;
       if (outcome.status === "pending") {
-        // 先收起 Loading，避免挡住确认框
-        LoadingManager.hide();
-        let abandon = false;
-        try {
-          abandon = await util.message.confirmData(parent, {
-            title: "上一笔交易未确认",
-            message: `上一笔${ACTION_TEXT[previous.action]}交易仍未确认，重复操作可能多付网络费用。`
-              + `请先在钱包核对：\n${previous.txHash}\n确定不再等待并重新操作吗？`,
-          });
-        } finally {
-          LoadingManager.show("处理中");
-        }
+        const abandon = await this.confirm(parent, "上一笔交易未确认",
+          `上一笔${ACTION_TEXT[previous.action]}交易仍未确认，重复操作可能多付网络费用。`
+          + `请先在钱包核对：\n${previous.txHash}\n确定不再等待并重新操作吗？`);
         if (!abandon) return outcome;
         this.removePending(previous.txHash);
       }
@@ -204,9 +195,16 @@ export default class MiningContract {
         if (sameAddress(owner, poolAddress)) throw new Error(`精灵 #${tokenId} 已在挖矿中，请刷新列表`);
         if (!sameAddress(owner, wallet)) throw new Error(`当前钱包不是精灵 #${tokenId} 的持有人`);
       }
-      // 逐只授权，已授权的由 ContractHelper 处理
-      for (const tokenId of tokenIds) {
-        await ContractHelper.approveNft(nftAddress, tokenId, wallet, poolAddress);
+      if (tokenIds.length === 1) {
+        await ContractHelper.approveNft(nftAddress, tokenIds[0], wallet, poolAddress);
+      } else if (!await ContractHelper.isNftApproved(nftAddress, tokenIds, wallet, poolAddress)) {
+        // 多只时一次授权全部精灵，不用每只签一次
+        const agreed = await this.confirm(parent, "授权全部精灵",
+          "质押多只精灵需要先授权矿池合约管理您钱包中的全部精灵（包括以后获得的），"
+          + "授权后再次质押无需重复授权。\n如只想授权单只，请取消后每次选择 1 只。");
+        if (!agreed) return { status: "cancelled", message: "已取消授权" };
+        await ContractHelper.verify(wallet, chainId);
+        await ContractHelper.approveAllNft(nftAddress, wallet, poolAddress);
       }
     }
 
@@ -227,6 +225,16 @@ export default class MiningContract {
       return current.status === "pending" ? null : current;
     }, POLL_INTERVAL);
     return outcome ?? this.pendingOutcome(pending);
+  }
+
+  /** 弹确认框；期间收起 Loading，避免挡住 */
+  private static async confirm(parent: Node, title: string, message: string): Promise<boolean> {
+    LoadingManager.hide();
+    try {
+      return await util.message.confirmData(parent, { title, message });
+    } finally {
+      LoadingManager.show("处理中");
+    }
   }
 
   // ================= 结果核验 =================

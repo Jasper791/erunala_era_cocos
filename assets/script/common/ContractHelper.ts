@@ -38,6 +38,7 @@ const ERC721_ABI = [
   abiMethod("getApproved", ["uint256"], ["address"]),
   abiMethod("isApprovedForAll", ["address", "address"], ["bool"]),
   abiMethod("approve", ["address", "uint256"]),
+  abiMethod("setApprovalForAll", ["address", "bool"]),
 ];
 
 const REJECTED_CODE = 4001;
@@ -225,6 +226,37 @@ export default class ContractHelper {
       contract, method: "approve", args: [spender, tokenId], from: wallet,
       loadingText: "第 1 步：请在钱包中授权", waitReceipt: true,
     });
+  }
+
+  /** 这些 NFT 是否都已授权给 spender（全部授权或逐个授权都算） */
+  static async isNftApproved(nft: string, tokenIds: string[], wallet: string, spender: string): Promise<boolean> {
+    const contract = this.contract(ERC721_ABI, nft, "NFT 合约");
+    if (await contract.methods.isApprovedForAll(wallet, spender).call()) return true;
+    for (const tokenId of tokenIds) {
+      if (!sameAddress(await contract.methods.getApproved(tokenId).call(), spender)) return false;
+    }
+    return true;
+  }
+
+  /**
+   * 把钱包在该 NFT 合约下的全部 NFT（包括以后获得的）授权给 spender；已授权则跳过。
+   * 权限比 approveNft 大，调用前要让玩家知道授权范围。
+   */
+  static async approveAllNft(nft: string, wallet: string, spender: string): Promise<void> {
+    const contract = this.contract(ERC721_ABI, nft, "NFT 合约");
+    assertAddress(spender, "授权目标");
+    const approved = () => contract.methods.isApprovedForAll(wallet, spender).call();
+    if (await approved()) return;
+    await this.send({
+      contract, method: "setApprovalForAll", args: [spender, true], from: wallet,
+      loadingText: "第 1 步：请在钱包中授权全部精灵", waitReceipt: true,
+    });
+    // 节点读到新授权可能有延迟，只重查，不重复发起授权
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (await approved()) return;
+      await sleep(1000);
+    }
+    throw new Error("授权还未生效，请稍后重试");
   }
 
   // ================= 内部 =================

@@ -1,7 +1,7 @@
 import { _decorator, Button, Component, Game, game, isValid, Layout, UITransform } from 'cc';
 import { ListPopup } from '../../../resources/prefab-resource/popup-summary/list-pupop/ListPopup';
 import { TabsType1 } from '../../../resources/prefab-resource/tabs-type1/TabsType1';
-import { util } from '../../../common/util/Util';
+import { ToastManager } from '../../../resources/prefab-resource/toast/ToastManager';
 import MiningServiceNet from '../../../serviceNet/MiningServiceNet';
 import { setFooterButton } from './FooterButton';
 import { coolingPet, idlePet, miningPet } from './MinePets';
@@ -207,7 +207,7 @@ export class MineElvesPicker extends Component {
             this._selected.add(item.data.id);
         } else {
             item.setChecked(false);
-            util.message.showUpMessage(this.node.parent!, `最多选择 ${this._limit} 只精灵`);
+            ToastManager.show(`最多选择 ${this._limit} 只精灵`);
         }
         setFooterButton(this.confirmBtn, this._selected.size > 0);
     }

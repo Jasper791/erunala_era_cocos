@@ -8,6 +8,7 @@ import type { PoolAmount, PoolDetailData } from '../../resources/prefab-resource
 import { PopupDialogManager } from '../../resources/prefab-resource/popup-summary/PopupDialog/PopupDialogManager';
 import { DialogManager } from '../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import MiningServiceNet from '../../serviceNet/MiningServiceNet';
 import type { MiningPool, MiningPoolDetail, MiningPosition, MiningRewardToken } from '../../serviceNet/MiningServiceNet';
 import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
@@ -81,7 +82,7 @@ export class MiningPage extends Component {
 
     protected async start() {
         if (!UserTokenManager.hasToken) {
-            this.toast('请先登录钱包');
+            ToastManager.show('请先登录钱包');
             return;
         }
         await this.lock('加载中', () => this.loadPools());
@@ -91,7 +92,7 @@ export class MiningPage extends Component {
         // 恢复上次未确认的交易: 只查结果, 不重发
         const outcomes = await MiningContract.resumePending();
         if (!this.alive || outcomes.length === 0) return;
-        outcomes.forEach(o => this.toast(`上次的交易: ${o.message}`));
+        outcomes.forEach(o => ToastManager.show(`上次的交易: ${o.message}`));
         await this.refreshAll();
     }
 
@@ -106,7 +107,7 @@ export class MiningPage extends Component {
         const pools = await MiningServiceNet.queryMiningPoolList();
         if (!this.alive) return;
         this.renderPools(pools);
-        if (pools.length === 0) this.toast('暂无开放的矿池');
+        if (pools.length === 0) ToastManager.show('暂无开放的矿池');
     }
 
     private renderPools(pools: MiningPool[]) {
@@ -291,7 +292,7 @@ export class MiningPage extends Component {
         const miningId = this._detail?.miningId;
         if (!miningId) return;
         const tokenIds = pets.map(p => p.id);
-        return this.runTx(miningId, () => MiningContract.stakeBatch(miningId, tokenIds, this.toastRoot), outcome => {
+        return this.runTx(miningId, () => MiningContract.stakeBatch(miningId, tokenIds, this.popupParent), outcome => {
             if (outcome.status === 'success') this.picker?.close();
             else this.picker?.reload();
         });
@@ -322,7 +323,7 @@ export class MiningPage extends Component {
         const ok = await this.confirm('停止挖矿', STOP_TIP_PREFAB, '确认停止', '继续挖矿', node => {
             node.getComponent(StopMiningTip)?.setData({ name: pet.name });
         });
-        if (ok) await this.runTx(miningId, () => MiningContract.unstakeBatch(miningId, [{ stakingId, tokenId: pet.id }], this.toastRoot));
+        if (ok) await this.runTx(miningId, () => MiningContract.unstakeBatch(miningId, [{ stakingId, tokenId: pet.id }], this.popupParent));
     }
 
     private async onStopAll(pets: MiningPet[]) {
@@ -339,7 +340,7 @@ export class MiningPage extends Component {
         const ok = await this.confirm('一键停挖', STOP_TIP_PREFAB, '确认停止', '继续挖矿', node => {
             node.getComponent(StopMiningTip)?.setData({ name });
         });
-        if (ok) await this.runTx(miningId, () => MiningContract.unstakeBatch(miningId, stakes, this.toastRoot));
+        if (ok) await this.runTx(miningId, () => MiningContract.unstakeBatch(miningId, stakes, this.popupParent));
     }
 
     /** 合约停挖 / 领取用的是质押记录 ID, 不是 tokenId */
@@ -349,7 +350,7 @@ export class MiningPage extends Component {
             (MiningPosition & { stakingId?: string | number }) | undefined;
         const id = position?.stakingId;
         if (id === undefined || id === null || id === '') {
-            this.toast('缺少质押记录 ID，请刷新后重试');
+            ToastManager.show('缺少质押记录 ID，请刷新后重试');
             return undefined;
         }
         return String(id);
@@ -361,7 +362,7 @@ export class MiningPage extends Component {
         if (!miningId || !stakingId) return;
         const pending = this._detail?.elvesList.find(e => e.tokenId === pet.id)?.pendingAmount;
         if (pending && Number(pending) === 0) {
-            this.toast('该精灵暂无可领取的收益');
+            ToastManager.show('该精灵暂无可领取的收益');
             return;
         }
         const frame = await ImageLoader.load(ERA_ICON);
@@ -373,7 +374,7 @@ export class MiningPage extends Component {
                 rewards: pending ? [{ key: 'ERA', amount: Number(truncateAmount(pending)), frame }] : [],
             });
         });
-        if (ok) await this.runTx(miningId, () => MiningContract.claim(miningId, { stakingId, tokenId: pet.id }, this.toastRoot));
+        if (ok) await this.runTx(miningId, () => MiningContract.claim(miningId, { stakingId, tokenId: pet.id }, this.popupParent));
     }
 
     /** 打开确认框, 确认返回 true */
@@ -386,7 +387,7 @@ export class MiningPage extends Component {
             const prefab = await util.resource.loadResource<Prefab>(prefabPath, Prefab);
             if (!this.alive) return false;
             if (!prefab) {
-                this.toast('弹窗加载失败，请重试');
+                ToastManager.show('弹窗加载失败，请重试');
                 return false;
             }
             const contentNode = instantiate(prefab);
@@ -409,7 +410,7 @@ export class MiningPage extends Component {
                 if (!this.alive) return;
                 onDone?.(outcome);
             }
-            this.toast(message);
+            if (this.alive) ToastManager.show(message);
         });
     }
 
@@ -439,7 +440,7 @@ export class MiningPage extends Component {
             if (detail && this._detail?.miningId === miningId) this.applyDetail(detail);
         } catch (e: any) {
             console.warn('[MiningPage] 刷新失败:', e);
-            this.toast(`刷新失败：${e?.message ?? e}`);
+            if (this.alive) ToastManager.show(`刷新失败：${e?.message ?? e}`);
         }
     }
 
@@ -453,17 +454,14 @@ export class MiningPage extends Component {
             await LoadingManager.run(task, text);
         } catch (e: any) {
             console.error('[MiningPage]', e);
-            this.toast(e?.message ?? String(e));
+            if (this.alive) ToastManager.show(e?.message ?? String(e));
         } finally {
             this._busy = false;
         }
     }
 
-    private get toastRoot(): Node {
+    /** 合约确认框的父节点 */
+    private get popupParent(): Node {
         return find('Canvas') ?? this.node;
-    }
-
-    private toast(msg: string) {
-        if (this.alive) util.message.showUpMessage(this.toastRoot, msg);
     }
 }

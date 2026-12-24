@@ -21,6 +21,7 @@ import { truncateAmount as shortAmount } from '../common/utils/number';
 import { util } from '../../common/util/Util';
 import { ImageLoader } from '../../common/util/resource/ImageLoader';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { EmptyTip } from '../../resources/prefab-resource/empty-tip/EmptyTip';
 import { GainPop, GainType } from '../../resources/prefab-resource/gain-pop/GainPop';
 
@@ -109,7 +110,7 @@ export class MiningView extends Component {
         this.switchTab('mining');
 
         if (!UserTokenManager.hasToken) {
-            this.toast('请先登录钱包');
+            ToastManager.show('请先登录钱包');
             return;
         }
         this._busy = true;
@@ -122,7 +123,7 @@ export class MiningView extends Component {
             const outcomes = await MiningContract.resumePending();
             if (!this.alive) return;
             if (outcomes.length > 0) {
-                outcomes.forEach(o => this.toast(`上次的交易: ${this.outcomeText(o)}`));
+                outcomes.forEach(o => ToastManager.show(`上次的交易: ${this.outcomeText(o)}`));
                 await this.loadData();
                 if (!this.alive) return;
                 this.refreshList();
@@ -194,7 +195,7 @@ export class MiningView extends Component {
             this.applyPending(summary);
             this.renderSummary(summary);
         }
-        if (errors.length > 0) this.toast(`挖矿数据加载失败：${errors[0]}`);
+        if (errors.length > 0) ToastManager.show(`挖矿数据加载失败：${errors[0]}`);
     }
 
     /** 冷却到期 / 切回前台: 重查 10-13 和 10-4, 失败时保留原来的数据 */
@@ -301,7 +302,7 @@ export class MiningView extends Component {
             // 只有空闲中的可以勾选, 其它两个列表只展示
             item.setData(pet, this._selectedIds.has(pet.id), this._tab === 'select' ? {
                 onCheckedChange: (it, checked) => this.onCheckedChange(it, checked),
-                onDisabledClick: () => this.toast(pet.reason || '暂不可质押'),
+                onDisabledClick: () => ToastManager.show(pet.reason || '暂不可质押'),
             } : {});
             this._items.push(item);
         }
@@ -352,23 +353,23 @@ export class MiningView extends Component {
     private async onStartMining() {
         if (this._busy || this._popupOpen) return;
         if (this._selectedIds.size === 0) {
-            this.toast('请先选择要挖矿的精灵');
+            ToastManager.show('请先选择要挖矿的精灵');
             return;
         }
 
         const pets = this._bagPets.filter(p => this._selectedIds.has(p.id));
         if (pets.length !== MAX_STAKE_COUNT) {
-            this.toast(pets.length === 0 ? '选中的精灵数据异常' : '目前一次只能质押一个');
+            ToastManager.show(pets.length === 0 ? '选中的精灵数据异常' : '目前一次只能质押一个');
             return;
         }
         const pet = pets[0];
         if (!pet.canStake) {
-            this.toast(pet.reason || '暂不可质押');
+            ToastManager.show(pet.reason || '暂不可质押');
             return;
         }
         // 不再弹「确认挖矿」弹窗, 直接调用合约质押
         await this.runTx(
-            () => MiningContract.stake(pet.id, this.toastRoot),
+            () => MiningContract.stake(pet.id, this.popupParent),
             () => {
                 this._selectedIds.clear();
                 if (this._tab === 'mining') this.refreshList();
@@ -384,14 +385,14 @@ export class MiningView extends Component {
         const raw = await this.queryPending(() => MiningContract.getUserPendingRewards());
         if (raw === null || !this.alive) return;
         if (raw === '0') {
-            this.toast('暂无可领取的收益');
+            ToastManager.show('暂无可领取的收益');
             return;
         }
 
         const ok = await this.showHarvestPopup('全部NFT', await this.eraRewards(raw), '收获后收益将转入钱包，所有NFT将继续保持挖矿状态');
         if (!ok || !this.alive) return;
 
-        await this.runTx(() => MiningContract.claimAll(this.toastRoot), undefined, o => this.showClaimResult(o));
+        await this.runTx(() => MiningContract.claimAll(this.popupParent), undefined, o => this.showClaimResult(o));
     }
 
     /** 合约查询待领取(最小单位); 失败时提示并返回 null。精度 / 币种来自服务端 10-7, 还没拿到时补查一次 */
@@ -409,7 +410,7 @@ export class MiningView extends Component {
             }, '正在查询收益');
         } catch (e: any) {
             console.warn('[MiningView] 合约查询待领取收益失败:', e);
-            if (this.alive) this.toast(`查询待领取收益失败：${e?.message ?? e}`);
+            if (this.alive) ToastManager.show(`查询待领取收益失败：${e?.message ?? e}`);
             return null;
         } finally {
             this._busy = false;
@@ -435,7 +436,7 @@ export class MiningView extends Component {
     private async runTx(
         send: () => Promise<MiningTxOutcome>,
         onSuccess?: () => void,
-        showResult: (outcome: MiningTxOutcome) => void = o => this.toast(this.outcomeText(o)),
+        showResult: (outcome: MiningTxOutcome) => void = o => ToastManager.show(this.outcomeText(o)),
     ) {
         if (this._busy) return;
         this._busy = true;
@@ -489,7 +490,7 @@ export class MiningView extends Component {
                 console.error('[MiningView] 打开恭喜获得弹窗失败:', e);
             }
         }
-        this.toast(this.outcomeText(o));
+        if (this.alive) ToastManager.show(this.outcomeText(o));
     }
 
     private async getGainPop(): Promise<GainPop | null> {
@@ -504,7 +505,7 @@ export class MiningView extends Component {
             return null;
         }
         node.active = false;
-        this.toastRoot.addChild(node);
+        this.popupParent.addChild(node);
         return this._gainPop = pop;
     }
 
@@ -538,14 +539,8 @@ export class MiningView extends Component {
         }
     }
 
-    // ================= 提示 =================
-
-    private get toastRoot(): Node {
+    /** 确认框、恭喜获得弹窗的父节点 */
+    private get popupParent(): Node {
         return this.popupRoot ?? find('Canvas') ?? this.node;
-    }
-
-    private toast(msg: string) {
-        console.log('[MiningView]', msg);
-        if (this.alive) util.message.showUpMessage(this.toastRoot, msg);
     }
 }
