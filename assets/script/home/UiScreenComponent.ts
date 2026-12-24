@@ -42,7 +42,7 @@ export class UiScreenComponent extends Component {
 
     // 去布阵
     public async goTeamForm() {
-        await util.scene.go("Team")
+        await util.scene.go("BattleFormation")
     }
 }
 

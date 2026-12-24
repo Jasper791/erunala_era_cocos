@@ -12,6 +12,8 @@ const { ccclass, property } = _decorator;
 // );
 // // 之后切换出战状态
 // item.setFight(false);
+// // 可勾选：点击卡片自动切换勾选，在点击回调里用 item.checked 取结果
+// item.init({ ...data, checkable: true }, () => console.log('勾选', item.checked));
 
 /** 精灵等级（值与图片名 Level_xxx_bg 中的 xxx 一致） */
 export enum ElveLevel {
@@ -45,6 +47,8 @@ export interface ElveData {
     num: number;               // 数值（卡片右上角的 60）
     icon?: SpriteFrame;        // 精灵头像(pet-icon)
     isFight?: boolean;         // 是否出战（控制 tag 显示）
+    checkable?: boolean;       // 是否可勾选，不传则用组件上的配置
+    checked?: boolean;         // 是否已勾选，默认 false
 
     // ---------- 以下为统一背包接口的精灵字段，不传则保持原有显示 ----------
     star?: number;             // 星级 1~6，传了就按星级显示星星，不再跟随等级
@@ -131,7 +135,7 @@ export class ElveAttrStyle {
 
 /**
  * 精灵卡片 Prefab 脚本 (ElveItem)
- * 节点结构: ElveItem(Button) -> bg / pet-icon / start / name / xiyou-icon / shuxing-icon / num / tag(text)
+ * 节点结构: ElveItem(Button) -> bg / pet-icon / start / name / xiyou-icon / shuxing-icon / num / tag(text) / checked-tag
  */
 @ccclass('ElveItem')
 export class ElveItem extends BaseListItem<ElveData> {
@@ -160,6 +164,12 @@ export class ElveItem extends BaseListItem<ElveData> {
     @property({ type: Node, tooltip: '出战标签 tag' })
     tag: Node | null = null;
 
+    @property({ type: Node, tooltip: '勾选标记 bg/checked-tag，不挂则按节点名查找' })
+    checkedTag: Node | null = null;
+
+    @property({ tooltip: '是否可勾选，勾上后点击卡片会切换勾选标记（数据里传 checkable 可覆盖）' })
+    checkable = false;
+
     @property({ type: [ElveLevelStyle], tooltip: '等级映射表' })
     levelStyles: ElveLevelStyle[] = [];
 
@@ -168,9 +178,13 @@ export class ElveItem extends BaseListItem<ElveData> {
 
     private _clickCallback: ((data: ElveData) => void) | null = null;
     private _disabled = false;
+    private _checked = false;
     private _marks: Label | null = null;
 
+    get checked(): boolean { return this._checked; }
+
     onLoad() {
+        this.refreshChecked();   // 预制体里标记是显示的，没调 init 时也要隐藏
         this.node.on(Button.EventType.CLICK, this.onClickItem, this);
     }
 
@@ -242,6 +256,10 @@ export class ElveItem extends BaseListItem<ElveData> {
 
         this.updateMarks(data);
 
+        // 勾选
+        if (data.checkable !== undefined) this.checkable = data.checkable;
+        this.setChecked(data.checked ?? false);
+
         // 状态标签
         if (data.statusText !== undefined) this.setTag(data.statusText);
         else this.setFight(!!data.isFight);
@@ -288,6 +306,23 @@ export class ElveItem extends BaseListItem<ElveData> {
     setFight(isFight: boolean) {
         if (this._data) this._data.isFight = isFight;
         this.setTag(isFight ? '出战' : '');
+    }
+
+    /** 设置勾选状态（不触发点击回调），不可勾选时始终为 false */
+    setChecked(checked: boolean) {
+        this._checked = this.checkable && checked;
+        this.refreshChecked();
+    }
+
+    /** 设置是否可勾选，关闭时清除已有勾选 */
+    setCheckable(checkable: boolean) {
+        this.checkable = checkable;
+        this.setChecked(this._checked);
+    }
+
+    private refreshChecked() {
+        if (!this.checkedTag) this.checkedTag = this.node.getChildByPath('bg/checked-tag');
+        if (this.checkedTag) this.checkedTag.active = this._checked;
     }
 
     /** 灰化/禁用（不可点击 + 透明度降低） */
@@ -351,6 +386,7 @@ export class ElveItem extends BaseListItem<ElveData> {
 
     private onClickItem() {
         if (!this._data) return;
+        if (this.checkable) this.setChecked(!this._checked);
         this._clickCallback?.(this._data);   // 旧回调
         this.emitClick();                    // 列表传入的回调
     }

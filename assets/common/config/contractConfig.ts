@@ -23,3 +23,9 @@ export const WALLET_CONTRACT = {
     /** ERA ⇄ ERG 恒定乘积兑换池 */
     SwapPool: "0xB172Acf44069e003682d4D385b9D4bA64872E32c",
 };
+
+/**
+ * 布阵合约 FormationStorage（代理地址），完整 ABI 见 abis/FormationStorageAbi.json。
+ * TODO【缺数据】目前只有开发环境地址，pre / prod 上线前需要按 envMode 区分。
+ */
+export const FORMATION_CONTRACT = "0xA431142cbEDE67b393a6543f0Eb7BD8b6417e700";
