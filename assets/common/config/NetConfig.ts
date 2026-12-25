@@ -37,7 +37,7 @@ export const wsConfig: Record<EnvMode, { url: string }> = {
 /** HTTP API 接口地址（按环境区分，pre 同理省略 6868 端口，由反代 443 转发） */
 export const apiConfig: Record<EnvMode, { host: string }> = {
     dev: {
-        host: 'http://192.168.10.2:6868/api',
+        host: 'https://gate-pre-api.pokemontv.org/api',
     },
     pre: {
         host: 'https://gate-pre-api.pokemontv.org/api',

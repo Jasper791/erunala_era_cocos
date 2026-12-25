@@ -33,6 +33,9 @@ type PendingLoginResolver = (result: LoginResult) => void;
 let pendingLoginResolver: PendingLoginResolver = null;
 let pendingRegisterResolver: PendingLoginResolver = null;
 let pendingLogoutResolver: PendingLoginResolver = null;
+
+/** 等待服务端退出响应的上限（毫秒） */
+const LOGOUT_TIMEOUT = 5000;
 let registered: boolean = false;
 
 let _tokenLoginAttempted: boolean = false;
@@ -277,7 +280,15 @@ export default class LoginServiceNet extends ServiceNetBasic {
         resolve({ success: false, msg: "退出请求处理中，请稍后重试" });
         return;
       }
-      pendingLogoutResolver = resolve;
+      // 服务端不回包时也要能退出，超时后按失败处理
+      const timer = setTimeout(() => {
+        pendingLogoutResolver = null;
+        resolve({ success: false, msg: "退出请求超时" });
+      }, LOGOUT_TIMEOUT);
+      pendingLogoutResolver = (res) => {
+        clearTimeout(timer);
+        resolve(res);
+      };
       const sent = super.send(
         CmdDataModel.LoginCmd,
         LoginCmd.Logout,
@@ -286,6 +297,7 @@ export default class LoginServiceNet extends ServiceNetBasic {
         "退出登录"
       );
       if (!sent) {
+        clearTimeout(timer);
         pendingLogoutResolver = null;
         resolve({ success: false, networkError: true, msg: "网络未连接，退出请求发送失败" });
       }

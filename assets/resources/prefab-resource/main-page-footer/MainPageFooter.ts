@@ -32,6 +32,9 @@ export class MainPageFooter extends Component {
     @property({ tooltip: '加载时显示的提示文字' })
     loadingMessage: string = '加载中...';
 
+    /** 自定义返回行为(页面以预制体形式叠在场景上时用来关闭自己), 设置后不再切换场景 */
+    onBack: (() => void) | null = null;
+
     /** 点击到跳转结束之间的防重入 */
     private _busy = false;
 
@@ -71,6 +74,10 @@ export class MainPageFooter extends Component {
 
     private async onBackClick() {
         if (this._busy || SceneNavigatorManager.isSwitching) return;
+        if (this.onBack) {
+            this.onBack();
+            return;
+        }
 
         // 决定目标场景(用于判断是否已缓存、是否需要显示 Loading)
         const canBack = SceneNavigatorManager.canBack;

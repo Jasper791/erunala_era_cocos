@@ -1,5 +1,6 @@
 import { _decorator, Component,director, find,Node } from 'cc';
 import { util } from '../../common/util/Util';
+import { SettingPage } from '../../resources/prefab-resource/setting/SettingPage';
 const { ccclass, property } = _decorator;
 
 @ccclass('UiTopComponent')
@@ -25,7 +26,7 @@ export class UiTopComponent extends Component {
 
     //打开设置页面
     public async goSettingForm() {
-        await util.scene.go("Setting")
+        await SettingPage.open(this.node)
     }
 
 }
