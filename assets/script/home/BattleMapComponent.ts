@@ -1,6 +1,7 @@
 import { _decorator, Component, director, find, Label, Node, tween, Vec3 } from 'cc';
 import { CharacterComponent } from '../../resources/prefab-resource/CharacterComponent';
 import { util } from '../../common/util/Util';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { getConfig } from '../../common/Config';
 import {CharacterEnum} from "../../common/game/character/CharacterEnum";
 import {ElvesEnum} from "../../common/game/elves/ElvesEnum";
@@ -163,7 +164,7 @@ export class BattleMapComponent extends Component {
             .map((e, i) => ({ ...e, direction: "left" as const, row: Math.floor(i / 3) + 1, clo: (i % 3) + 1 }))
         console.log(`[BattleMap] leftElvesQueue ids: ${common.leftElvesQueue.map((q: any) => q.id).join(', ')}`)
         if (common.leftElvesQueue.length === 0 && common.leftCharacterQueue.length === 0) {
-            util.message.showUpMessage(find("Canvas"), "请先出战至少一只精灵或英雄")
+            ToastManager.show("请先出战至少一只精灵或英雄")
             return
         }
         console.log(`[BattleMap] 我方英雄=${common.leftCharacterQueue.length} 只, 精灵=${common.leftElvesQueue.length} 只, 敌方英雄=${common.rightCharacterQueue.length} 只, 精灵=${common.rightElvesQueue.length} 只`)

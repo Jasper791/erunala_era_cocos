@@ -1,5 +1,6 @@
-import { _decorator, Component, director, find, Node } from 'cc';
+import { _decorator, Component, director, Node } from 'cc';
 import { util } from '../../common/util/Util';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { LinkKit } from '../../common/3rd/LinkKit';
 import SocketClient from '../../common/socket/SocketClient';
 import { ser } from '../../serviceLogic/Index';
@@ -82,7 +83,7 @@ export class LoginUiComponent extends Component {
 
         if (!SocketClient.ins.isOpen) {
             LogUtils.error("网络连接失败，跳过自动登录");
-            util.message.showUpMessage(find("Canvas"), "网络连接失败，请检查网络后重试");
+            ToastManager.show("网络连接失败，请检查网络后重试");
             return;
         }
 
@@ -96,7 +97,7 @@ export class LoginUiComponent extends Component {
                     this.onLoginSuccess(result.resource);
                 } else if (result.networkError) {
                     LogUtils.error("自动登录失败，网络未连接:", result.msg);
-                    util.message.showUpMessage(find("Canvas"), result.msg || "网络未连接，请稍后重试");
+                    ToastManager.show(result.msg || "网络未连接，请稍后重试");
                 } else {
                     LogUtils.log("自动登录失败，等待用户重新连接钱包:", result.msg);
                 }
@@ -136,18 +137,18 @@ export class LoginUiComponent extends Component {
         this._loggingIn = true;
         try {
             if (!this._inited) {
-                util.message.showUpMessage(find("Canvas"), "正在连接网络与钱包，请稍候");
+                ToastManager.show("正在连接网络与钱包，请稍候");
                 // 最多等 20 秒，超时后继续尝试发起登录（拿不到地址时会返回明确提示）
                 await this._waitReady(20000);
             }
             if (!SocketClient.ins.isOpen) {
-                util.message.showUpMessage(find("Canvas"), "网络未连接，请稍后重试");
+                ToastManager.show("网络未连接，请稍后重试");
                 return;
             }
             LogUtils.log("开始登录...");
             if (!UserTokenManager.hasToken) {
                 // 需要唤起钱包授权，先给出可见反馈，避免玩家以为点击没反应
-                util.message.showUpMessage(find("Canvas"), "正在唤起钱包，请在钱包插件中确认");
+                ToastManager.show("正在唤起钱包，请在钱包插件中确认");
             }
             const result = await LoginServiceNet.Login();
             if (result.success) {
@@ -157,7 +158,7 @@ export class LoginUiComponent extends Component {
                 this.onLoginSuccess(result.resource);
             } else {
                 LogUtils.error("登录失败:", result.msg);
-                util.message.showUpMessage(find("Canvas"), result.msg || "登录失败，请重试");
+                ToastManager.show(result.msg || "登录失败，请重试");
             }
         } finally {
             this._loggingIn = false;

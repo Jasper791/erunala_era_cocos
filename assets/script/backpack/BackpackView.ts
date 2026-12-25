@@ -13,6 +13,7 @@ import BagServiceNet, { BagAssetType, BagAssetTypeName, ElvesStatus } from '../.
 import type { BagAsset, BagPage, BagStats } from '../../serviceNet/BagServiceNet';
 import { getConfig } from '../../common/Config';
 import { util } from '../../common/util/Util';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { ElveItem } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
 import { ELVES_SEX_NAME, elvesAttrNameOf, elvesStarOf, elvesStatusOf, loadElvesIcon, toElvesView } from '../elves/ElvesView';
 
@@ -164,6 +165,7 @@ export class BackpackView extends Component {
     private async loadStats() {
         try {
             const stats = await BagServiceNet.queryStats();
+            console.log('[BackpackView] 15-0 分类统计原始返回:', JSON.parse(JSON.stringify(stats)));
             if (!isValid(this.node)) return;
             this._stats = stats;
             this.refreshCount();
@@ -194,6 +196,7 @@ export class BackpackView extends Component {
 
         try {
             const page = await LoadingManager.run(() => BagServiceNet.queryPage(tab, 1, PAGE_SIZE), '加载中');
+            console.log(`[BackpackView] 15-1 第一页返回 tab=${tab} size=${PAGE_SIZE}:`, JSON.parse(JSON.stringify(page)));
             if (token !== this._renderToken) return;
             this.setEmpty(page.list.length === 0);
             this.appendPage(page);
@@ -216,6 +219,7 @@ export class BackpackView extends Component {
         this._loadingMore = true;
         try {
             const page = await BagServiceNet.queryPage(tab, this._page + 1, PAGE_SIZE);
+            console.log(`[BackpackView] 15-1 下一页返回 tab=${tab} page=${this._page + 1}:`, JSON.parse(JSON.stringify(page)));
             if (token !== this._renderToken) return;
             this.appendPage(page);
         } catch (e) {
@@ -361,6 +365,7 @@ export class BackpackView extends Component {
                 BagServiceNet.queryDetail(vo.assetType, vo.assetId),
                 this.loadIcon(vo),
             ]), '加载中');
+            console.log(`[BackpackView] 15-2 物品详情 assetType=${vo.assetType} assetId=${vo.assetId}:`, JSON.parse(JSON.stringify(detail)));
             if (token !== this._renderToken) return;   // 已切换分类或离开页面
             this.showDetail(detail, icon);
         } catch (e: any) {
@@ -545,6 +550,6 @@ export class BackpackView extends Component {
     }
 
     private toast(msg: string) {
-        if (isValid(this.node)) util.message.showUpMessage(this.root, msg);
+        ToastManager.show(msg);
     }
 }

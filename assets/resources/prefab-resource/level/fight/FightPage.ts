@@ -22,7 +22,7 @@ import {
 import { util } from '../../../../common/util/Util';
 import { ImageLoader } from '../../../../common/util/resource/ImageLoader';
 import PveBattleServiceNet from '../../../../serviceNet/PveBattleServiceNet';
-import { PveEventType, PveWinner } from '../../../../serviceNet/pve/PveBattleEvent';
+import { PveChainStatus, PveEventType, PveWinner } from '../../../../serviceNet/pve/PveBattleEvent';
 import type { PveAttackEvent, PveBattleEnd, PveInt64, PveRoom, PveRoundResult } from '../../../../serviceNet/pve/PveBattleEvent';
 import { isPveServerError } from '../../../../serviceNet/pve/PveServiceNetBasic';
 import type { PveFighter, PveStageDetail } from '../../../../serviceNet/PveStageServiceNet';
@@ -40,7 +40,7 @@ const { ccclass, property } = _decorator;
 const FIGHT_BG_DIR = 'ui-resource/level/levels-bg';
 
 /** 站位: 行距, 以及中间一排相对 fight-area 中心的高度 (让单位站在地面上) */
-const ROW_GAP = 140;
+const ROW_GAP = 240;
 const CENTER_Y = -175;
 
 /** 加速倍数 */
@@ -112,7 +112,7 @@ export class FightPage extends Component {
     skipBtn: Node | null = null;
 
     @property({ displayName: '精灵缩放', tooltip: '1 为原战斗场景里的大小' })
-    unitScale = 0.7;
+    unitScale = 1.6;
 
     /** 倍速在多场战斗之间保留 */
     private static speed = 1;
@@ -209,7 +209,13 @@ export class FightPage extends Component {
         } catch (e: any) {
             console.error('[FightPage]', e);
             if (!this.alive) return;
-            ToastManager.show(e?.message ?? String(e));
+            const msg = e?.message ?? String(e);
+            // 发奖权限是战斗胜利后才需要的, 战斗流程不应被此错误中断
+            if (/发奖|奖励权限|奖励账户/.test(msg)) {
+                ToastManager.show('奖励权限不足，战斗将继续，胜利后可能无法发放奖励');
+            } else {
+                ToastManager.show(msg);
+            }
             this._fighting = false;
             this._skip = false;
             this.setBeginVisible(true);     // 再点一次从中断处继续
@@ -288,6 +294,13 @@ export class FightPage extends Component {
         if (!this._skip) await this.wait(WIN_TIME);
         if (!this.alive) return;
 
+        // 胜利后检查发奖状态：只有 Confirmed 才表示奖励已到账
+        if (win && end.chainStatus === PveChainStatus.Reverted) {
+            ToastManager.show('战斗胜利，但奖励发放失败，请联系客服');
+        } else if (win && end.chainStatus === PveChainStatus.Abnormal) {
+            ToastManager.show('战斗胜利，但奖励发放异常，请联系客服');
+        }
+
         const popup = await FightResultPopup.open(this.node, { me: this._me, player: this._enemy, end }, {
             onClose: () => this.exit(() => this._handlers.onClose?.(win)),
             onNext: stageId => this.exit(() => this._handlers.onNext?.(stageId)),
@@ -307,7 +320,22 @@ export class FightPage extends Component {
 
     private async playRound(round: PveRoundResult) {
         this.setRound(round.round);
+        // 按攻击者阵营分组: 先我方攻击, 后敌方攻击 (参考 BattleEngine 的回合逻辑)
+        const myEvents: PveAttackEvent[] = [];
+        const enemyEvents: PveAttackEvent[] = [];
         for (const event of round.events) {
+            const attacker = this._units.get(event.attackerUid);
+            if (attacker?.slot.isEnemy) enemyEvents.push(event);
+            else myEvents.push(event);
+        }
+        // 依次播放我方攻击
+        for (const event of myEvents) {
+            if (event.eventType === PveEventType.Heal) await this.playHeal(event);
+            else await this.playAttack(event);
+            if (!this.alive) return;
+        }
+        // 依次播放敌方攻击
+        for (const event of enemyEvents) {
             if (event.eventType === PveEventType.Heal) await this.playHeal(event);
             else await this.playAttack(event);
             if (!this.alive) return;
@@ -455,9 +483,11 @@ export class FightPage extends Component {
             centerY: CENTER_Y,
             scale: this.unitScale,
         }).forEach(slot => {
-            const unit = PveUnit.create(area, slot, true);
-            unit.setSpeed(FightPage.speed);
-            this._units.set(slot.fighter.uid, unit);
+            void PveUnit.create(area, slot, true).then(unit => {
+                if (!unit) return;
+                unit.setSpeed(FightPage.speed);
+                this._units.set(slot.fighter.uid, unit);
+            });
         });
     }
 

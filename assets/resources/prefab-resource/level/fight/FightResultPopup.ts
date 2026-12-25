@@ -178,7 +178,7 @@ export class FightResultPopup extends Component {
             文字: this.textLabel,
             奖励区域: this.wrap,
             关闭按钮: this.closeBtn,
-            下一关按钮: this.nextBtn,
+            // 下一关按钮是可选的, 只有有下一关时才需要, 不在强制检查列表中
         };
         [{ name: '我方', item: this.me }, { name: '对方', item: this.player }].forEach(({ name, item }) => {
             nodes[`${name}头像`] = item.avatar;

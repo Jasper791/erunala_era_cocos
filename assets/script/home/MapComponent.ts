@@ -1,5 +1,6 @@
 import { _decorator, Asset, AssetManager, AudioClip, AudioSource, Component, director, EventTouch, find, Node, Prefab, resources, tween, Vec3 } from 'cc';
 import { util } from '../../common/util/Util';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { getConfig } from '../../common/Config';
 import { CharacterEnum } from '../../common/game/character/CharacterEnum';
 import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
@@ -93,15 +94,15 @@ export class MapComponent extends Component {
         }
 
         const elvesKeys = Object.keys(ElvesEnum)
-        const randOf = (keys: string[]) => keys[Math.floor(Math.random() * keys.length)] as any
         common.rightCharacterQueue = []
-        common.rightElvesQueue = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => ({
-            id: randOf(elvesKeys),
-            clo: ((i - 1) % 3) + 1,
-            row: Math.floor((i - 1) / 3) + 1,
+        const rightIds = elvesKeys.slice(0, 6)
+        common.rightElvesQueue = rightIds.map((id, i) => ({
+            id: id,
+            clo: (i % 3) + 1,
+            row: Math.floor(i / 3) + 1,
             lv: bossLv,
             direction: "right" as const,
-            isBoss: i === 5,
+            isBoss: i === 4,
             star: 5,
             extra: {
                 maxHp: 150 * bossLv / (bossLv + 20) * bossLv,
@@ -142,30 +143,26 @@ export class MapComponent extends Component {
         const leftMaxHp = 120 * bossLv / (bossLv + 20) * bossLv
         const leftDefence = 10 * bossLv / (bossLv + 20) * bossLv
         const leftAttack = 12 * bossLv / (bossLv + 20) * bossLv
-        const picked: any[] = []
-        for (let i = 0; i < 9; i++) {
-            const src = i < userElves.length ? userElves[i] : null
-            const baseExtra = src && src.extra ? { ...src.extra } : {}
-            if (!baseExtra.maxHp) baseExtra.maxHp = leftMaxHp
-            if (!baseExtra.attack) baseExtra.attack = leftAttack
-            if (!baseExtra.defence) baseExtra.defence = leftDefence
-            let elfId = src && src.id ? src.id : elvesKeys[Math.floor(rand() * elvesKeys.length)]
-            if (!elfId || !ElvesEnum[elfId]) {
-                console.warn(`[MapComponent] ⚠️ picked[${i}] 精灵 id 无效(id=${elfId}), 兜底为 "1", elvesKeys=${JSON.stringify(elvesKeys)}`)
-                elfId = "1"
-            }
-            picked.push({
-                id: elfId,
-                lv: bossLv,
-                star: src && src.star ? src.star : 1,
-                extra: baseExtra,
+        common.leftElvesQueue = userElves
+            .filter((e: any) => !!e && !!e.id)
+            .map((e: any, i: number) => {
+                const baseExtra = e.extra ? { ...e.extra } : {}
+                if (!baseExtra.maxHp) baseExtra.maxHp = leftMaxHp
+                if (!baseExtra.attack) baseExtra.attack = leftAttack
+                if (!baseExtra.defence) baseExtra.defence = leftDefence
+                return {
+                    id: e.id,
+                    lv: bossLv,
+                    star: e.star ? e.star : 1,
+                    extra: baseExtra,
+                    direction: "left" as const,
+                    row: Math.floor(i / 3) + 1,
+                    clo: (i % 3) + 1,
+                }
             })
-        }
-        common.leftElvesQueue = picked
-            .map((e, i) => ({ ...e, direction: "left" as const, row: Math.floor(i / 3) + 1, clo: (i % 3) + 1 }))
         console.log(`[MapComponent] leftElvesQueue ids: ${common.leftElvesQueue.map((q: any) => q.id).join(', ')}`)
         if (common.leftElvesQueue.length === 0 && common.leftCharacterQueue.length === 0) {
-            util.message.showUpMessage(find("Canvas"), "请先出战至少一只精灵或英雄")
+            ToastManager.show("请先出战至少一只精灵或英雄")
             return
         }
         console.log(`[MapComponent] 我方英雄=${common.leftCharacterQueue.length} 只, 精灵=${common.leftElvesQueue.length} 只, 敌方英雄=${common.rightCharacterQueue.length} 只, 精灵=${common.rightElvesQueue.length} 只`)

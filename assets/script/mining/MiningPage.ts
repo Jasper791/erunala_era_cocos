@@ -230,13 +230,14 @@ export class MiningPage extends Component {
 
     private toPet(e: MiningPosition, serverTime?: number): MiningPet {
         const start = Number(e.startTime);
+        const resourceId = e.elvesType != null ? String(e.elvesType) : elvesResourceId(e.tokenId);
         return {
             id: e.tokenId,
             name: e.name || `精灵 #${e.tokenId}`,
             level: e.level ?? undefined,
             type: 'pet',
             imageUrl: e.image || undefined,
-            resourceId: elvesResourceId(e.tokenId),
+            resourceId,
             isMining: true,
             // 换算成本机时间, 手机时钟不准时时长也正确
             startTime: serverTime ? Date.now() - Math.max(0, serverTime - start) * 1000 : start * 1000,

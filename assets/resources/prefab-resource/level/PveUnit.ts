@@ -1,18 +1,15 @@
 /*
  * 【新增 2026-12-23】PVE 关卡
- * - 关卡里的单个精灵（骨骼动画、血条）和双方站位，挑战页、战斗页共用
- * - 挂载：不用挂，由代码创建
- * - 状态：未测试
+ * - 关卡里的单个精灵，使用战斗场景同款 Elves.prefab 预制体
+ * - 挑战页、战斗页共用；用 PveUnit.create 创建，不用挂到预制体上
  */
-import { _decorator, Color, Component, Graphics, isValid, Node, resources, sp } from 'cc';
+import { _decorator, Color, Component, instantiate, isValid, Label, Node, Prefab, resources, sp, Sprite, UITransform } from 'cc';
 import { getConfig } from '../../../common/Config';
 import { ElvesEnum } from '../../../common/game/elves/ElvesEnum';
 import type { PveFighter } from '../../../serviceNet/PveStageServiceNet';
 
 const { ccclass } = _decorator;
 
-/** 与战斗场景一致的骨骼基础缩放 (BaseUnitComponent) */
-const SPINE_SCALE = 0.18;
 /** 单独一个单位 (精英 / BOSS) 的放大倍数 */
 const SINGLE_SCALE = 1.3;
 /** 每列最多几个单位 */
@@ -22,15 +19,10 @@ const FIRST_COL_X = 80;
 const MAX_COL_GAP = 110;
 const EDGE = 40;
 
-const HP_WIDTH = 80;
-const HP_HEIGHT = 10;
-/** 血条离脚底的高度 (缩放为 1 时) */
-const HP_Y = 190;
-const HP_BACK = new Color(0, 0, 0, 160);
 const HP_SELF = new Color(46, 204, 113, 255);
 const HP_ENEMY = new Color(231, 76, 60, 255);
 
-export type PveUnitAnimation = 'standby_loop' | 'attack' | 'hit' | 'skill1' | 'skill2' | 'win_loop';
+export type PveUnitAnimation = 'standby_loop' | 'run_loop' | 'attack' | 'hit' | 'skill1' | 'skill2' | 'win_loop';
 
 /** 单位的站位, 坐标为脚底位置 */
 export interface PveUnitSlot {
@@ -48,6 +40,12 @@ export interface ArrangeOptions {
     /** 中间一排的 y */
     centerY?: number;
     scale: number;
+}
+
+/** 随机行走范围 (相对 duizhan-wrap 中心的半宽/半高) */
+export interface WanderBounds {
+    halfWidth: number;
+    halfHeight: number;
 }
 
 /** 我方在左, 敌方在右, 从中线向两侧排列, 每列最多 3 个并垂直居中; 返回值按从后到前排序 */
@@ -73,6 +71,28 @@ export function arrangeUnits(players: PveFighter[], enemies: PveFighter[], optio
     return [...side(players, false), ...side(enemies, true)].sort((a, b) => b.y - a.y);
 }
 
+/** 缓存的 Elves 预制体（战斗场景同款） */
+let _elvesPrefab: Prefab | null = null;
+let _loading = false;
+
+function loadElvesPrefab(): Promise<Prefab | null> {
+    if (_elvesPrefab) return Promise.resolve(_elvesPrefab);
+    if (_loading) return new Promise(resolve => {
+        const check = () => _elvesPrefab ? resolve(_elvesPrefab) : setTimeout(check, 50);
+        check();
+    });
+    _loading = true;
+    return new Promise(resolve => {
+        resources.load('prefab-resource/Elves', Prefab, (err, prefab) => {
+            _loading = false;
+            if (err) { console.warn('[PveUnit] Elves 预制体加载失败', err); resolve(null); return; }
+            prefab.addRef();
+            _elvesPrefab = prefab;
+            resolve(prefab);
+        });
+    });
+}
+
 /** 骨骼文件: elves-resource/1/001 */
 export function loadSkeleton(id: string): Promise<sp.SkeletonData | null> {
     const path = `elves-resource/${id}/${`00${id}`.slice(-3)}`;
@@ -85,7 +105,8 @@ export function loadSkeleton(id: string): Promise<sp.SkeletonData | null> {
 }
 
 /**
- * 关卡里的一个精灵, 挑战页和战斗页共用; 用 PveUnit.create 创建, 不用挂到预制体上
+ * 关卡里的一个精灵，使用战斗场景同款 Elves.prefab；
+ * 只做视觉展示（spine + 血条 + 等级），不走战斗逻辑（不调用 initCharacter）
  */
 @ccclass('PveUnit')
 export class PveUnit extends Component {
@@ -93,34 +114,156 @@ export class PveUnit extends Component {
     /** 飘字挂在这里 */
     textRoot: Node = null!;
 
-    private _spine: Node = null!;
+    private _drangoNode: Node = null!;
+    private _stateNode: Node = null!;
     private _skeleton: sp.Skeleton | null = null;
-    private _hpBar: Graphics | null = null;
+    private _hpValue: Sprite | null = null;
+    private _energyValue: Sprite | null = null;
     private _hp = 0;
     private _maxHp = 0;
-    /** 整体播放倍速 */
+    private _energy = 0;
+    private _maxEnergy = 0;
     private _speed = 1;
-    /** 当前动作自身的倍速, 用于压缩过长的动作 */
     private _rate = 1;
 
-    static create(root: Node, slot: PveUnitSlot, showHp = false): PveUnit {
-        const child = (parent: Node, name: string) => {
-            const node = new Node(name);
-            node.layer = root.layer;
-            parent.addChild(node);
-            return node;
+    // 随机行走状态机
+    private _wanderBounds: WanderBounds | null = null;
+    private _wanderTarget: { x: number; y: number } | null = null;
+    private _wanderIdleTimer = 0;
+    private _wanderFacingRight = true;
+    private _baseSpineScale = 1;
+    private _isEnemy = false;
+
+    /** 开启随机行走, bounds 为 duizhan-wrap 的可视范围 */
+    startWandering(bounds: WanderBounds) {
+        this._wanderBounds = bounds;
+        this._wanderIdleTimer = Math.random() * 1.5;
+        this.pickWanderTarget();
+    }
+
+    /** 在 bounds 内随机选一个目标点 */
+    private pickWanderTarget() {
+        if (!this._wanderBounds) return;
+        const { halfWidth, halfHeight } = this._wanderBounds;
+        this._wanderTarget = {
+            x: (Math.random() * 2 - 1) * halfWidth,
+            y: (Math.random() * 2 - 1) * halfHeight,
         };
-        const node = child(root, slot.fighter.uid);
+    }
+
+    update(dt: number) {
+        if (!this._wanderBounds || !this._skeleton || !this.node.active) return;
+
+        // 待机阶段: 等一会再出发
+        if (this._wanderIdleTimer > 0) {
+            this._wanderIdleTimer -= dt;
+            if (this._wanderIdleTimer <= 0) {
+                this.pickWanderTarget();
+                if (this._wanderTarget) this.loop('run_loop');
+            }
+            return;
+        }
+
+        if (!this._wanderTarget) return;
+
+        // 行走阶段: 朝目标移动
+        const pos = this.node.position;
+        const dx = this._wanderTarget.x - pos.x;
+        const dy = this._wanderTarget.y - pos.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const walkSpeed = 60; // 像素/秒
+
+        if (dist < 5) {
+            // 到达目标, 切回待机
+            this._wanderTarget = null;
+            this._wanderIdleTimer = 0.8 + Math.random() * 2.2;
+            this.loop('standby_loop');
+            return;
+        }
+
+        // 移动
+        const moveX = (dx / dist) * walkSpeed * dt;
+        const moveY = (dy / dist) * walkSpeed * dt;
+        this.node.setPosition(pos.x + moveX, pos.y + moveY, 0);
+
+        // 水平方向朝向翻转
+        if (Math.abs(dx) > 5) {
+            const facingRight = dx > 0;
+            if (facingRight !== this._wanderFacingRight) {
+                this._wanderFacingRight = facingRight;
+                this.applyFacing();
+            }
+        }
+    }
+
+    /** 根据朝向翻转 spine（行走时不强制面向中线，跟随移动方向） */
+    private applyFacing() {
+        if (!this._drangoNode) return;
+        const s = this._baseSpineScale;
+        // 敌方默认面向左(中线), 我方默认面向右; 行走时跟随水平方向
+        const baseDir = this._isEnemy ? -1 : 1;
+        const flip = this._wanderFacingRight ? 1 : -1;
+        this._drangoNode.setScale(s * baseDir * flip, s, s);
+    }
+
+    static async create(root: Node, slot: PveUnitSlot, showHp = false): Promise<PveUnit | null> {
+        const prefab = await loadElvesPrefab();
+        if (!prefab || !isValid(root)) return null;
+        const node = instantiate(prefab);
+        node.name = slot.fighter.uid;
+        node.layer = root.layer;
+        root.addChild(node);
         node.setPosition(slot.x, slot.y, 0);
+
         const unit = node.addComponent(PveUnit);
         unit.slot = slot;
-        unit._spine = child(node, 'spine');
-        const hpNode = child(node, 'hp');
-        hpNode.setPosition(0, HP_Y * slot.scale, 0);
-        if (showHp) unit._hpBar = hpNode.addComponent(Graphics);
-        unit.textRoot = child(node, 'text');
-        unit.textRoot.setPosition(0, HP_Y * slot.scale * 0.6, 0);
+        unit._isEnemy = slot.isEnemy;
+        unit._drangoNode = node.getChildByName('DrangoNode')!;
+        unit._stateNode = node.getChildByName('State')!;
+
+        // 战斗场景显示血条/等级/能量条; 挑战预览页隐藏
+        const stateNode = unit._stateNode;
+        const toggle = (name: string, show: boolean) => {
+            const child = stateNode.getChildByName(name);
+            if (child) child.active = show;
+        };
+
+        // 始终隐藏的特效节点（挑战页和战斗页都不需要）
+        toggle('Camp', false);
+        toggle('IsBoss', false);
+        toggle('BuffIcon', false);
+        toggle('EnergeMaxEffect', false);
+        toggle('BlockEffect', false);
+        toggle('CureEffect', false);
+        toggle('BuffEffect', false);
+
+        // 战斗专属节点: 血条、能量条、等级
+        toggle('MaxHp', showHp);
+        toggle('MaxEnerge', showHp);
+        toggle('Level', showHp);
+
+        // 血条颜色（参考 BaseUnitComponent: 我方绿、敌方红）
+        unit._hpValue = unit._stateNode.getChildByName('MaxHp')?.getChildByName('Value')?.getComponent(Sprite) ?? null;
+        if (unit._hpValue) {
+            unit._hpValue.color = slot.isEnemy ? HP_ENEMY : HP_SELF;
+        }
+
+        // 能量条
+        unit._energyValue = unit._stateNode.getChildByName('MaxEnerge')?.getChildByName('Value')?.getComponent(Sprite) ?? null;
+
+        // 等级文字
+        if (showHp) {
+            const levelLabel = unit._stateNode.getChildByName('Level')?.getComponent(Label);
+            if (levelLabel) levelLabel.string = `Lv: ${slot.fighter.lv ?? 1}`;
+        }
+
+        // 飘字挂载点
+        unit.textRoot = new Node('text');
+        unit.textRoot.layer = node.layer;
+        node.addChild(unit.textRoot);
+
         unit.setHp(slot.fighter.hp, slot.fighter.maxHp);
+        unit.setEnergy(0, 100);
         void unit.load();
         return unit;
     }
@@ -131,10 +274,51 @@ export class PveUnit extends Component {
 
     /** 血量为 0 时隐藏 */
     setHp(hp: number | string, maxHp: number | string = this._maxHp) {
+        const prevHp = this._hp;
         this._hp = Math.max(0, Number(hp) || 0);
         this._maxHp = Number(maxHp) || 0;
+        const wasDead = prevHp <= 0 && this._maxHp > 0;
+        const willBeDead = this._hp <= 0 && this._maxHp > 0;
+
+        if (wasDead && !willBeDead) {
+            // 复活: 重新启用 Skeleton
+            this.reviveSkeleton();
+        } else if (!wasDead && willBeDead) {
+            // 死亡: 先清理 Spine WASM 内存, 防止渲染管理器访问已销毁的内存
+            this.cleanupSkeleton();
+        }
+
         this.node.active = !this.isDead;
         this.drawHp();
+    }
+
+    /** 清理 Spine Skeleton,防止节点隐藏后渲染管理器访问已释放的 WASM 内存 */
+    private cleanupSkeleton() {
+        try {
+            if (this._skeleton) {
+                this._skeleton.enabled = false;
+                this._skeleton.clearTracks();
+            }
+        } catch {}
+    }
+
+    /** 复活时重新启用 Skeleton */
+    private reviveSkeleton() {
+        try {
+            if (this._skeleton && this._skeleton.skeletonData) {
+                this._skeleton.enabled = true;
+                this._skeleton.clearTracks();
+                this._skeleton.setToSetupPose();
+                this.loop('standby_loop');
+            }
+        } catch {}
+    }
+
+    /** 设置能量条 */
+    setEnergy(energy: number | string, maxEnergy: number | string = this._maxEnergy) {
+        this._energy = Math.max(0, Number(energy) || 0);
+        this._maxEnergy = Number(maxEnergy) || 0;
+        this.drawEnergy();
     }
 
     setSpeed(speed: number) {
@@ -164,16 +348,18 @@ export class PveUnit extends Component {
     }
 
     private drawHp() {
-        const bar = this._hpBar;
-        if (!bar) return;
+        const sprite = this._hpValue;
+        if (!sprite) return;
         const rate = this._maxHp > 0 ? Math.min(1, this._hp / this._maxHp) : 0;
-        bar.clear();
-        bar.fillColor = HP_BACK;
-        bar.rect(-HP_WIDTH / 2, 0, HP_WIDTH, HP_HEIGHT);
-        bar.fill();
-        bar.fillColor = this.slot.isEnemy ? HP_ENEMY : HP_SELF;
-        bar.rect(-HP_WIDTH / 2 + 1, 1, (HP_WIDTH - 2) * rate, HP_HEIGHT - 2);
-        bar.fill();
+        // 血条横向缩放（参考 BaseUnitComponent:240）
+        sprite.node.setScale(rate, sprite.node.scale.y, sprite.node.scale.z);
+    }
+
+    private drawEnergy() {
+        const sprite = this._energyValue;
+        if (!sprite) return;
+        const rate = this._maxEnergy > 0 ? Math.min(1, this._energy / this._maxEnergy) : 0;
+        sprite.node.setScale(rate, sprite.node.scale.y, sprite.node.scale.z);
     }
 
     private async load() {
@@ -184,18 +370,28 @@ export class PveUnit extends Component {
             return;
         }
         const mate = ElvesEnum[id];
-        const scale = SPINE_SCALE * mate.animationScale * slotScale;
+        // 与 BaseUnitComponent 一致的骨骼缩放
+        const spineScale = 0.18 * mate.animationScale * slotScale;
+        this._baseSpineScale = spineScale;
         const facesRight = mate.animationDirection === 'right';
         // 双方都朝向中线
-        this._spine.setScale(facesRight === isEnemy ? -scale : scale, scale, 1);
+        this._wanderFacingRight = facesRight !== isEnemy;
+        this._drangoNode.setScale(
+            facesRight === isEnemy ? -spineScale : spineScale,
+            spineScale,
+            spineScale,
+        );
 
         const data = await loadSkeleton(id);
-        if (!data || !isValid(this.node)) return;       // 加载期间已关闭或换了关卡
-        this._skeleton = this._spine.addComponent(sp.Skeleton);
-        this._skeleton.skeletonData = data;
+        if (!data || !isValid(this.node)) return;
+        let skeleton = this._drangoNode.getComponent(sp.Skeleton);
+        if (!skeleton) skeleton = this._drangoNode.addComponent(sp.Skeleton);
+        this._skeleton = skeleton;
+        skeleton.skeletonData = data;
+        skeleton.clearTracks();
+        skeleton.setToSetupPose();
         this.loop('standby_loop');
-        // 单次动作播完回到待机
-        this._skeleton.setCompleteListener(entry => {
+        skeleton.setCompleteListener(entry => {
             if (!entry.loop) this.loop('standby_loop');
         });
     }

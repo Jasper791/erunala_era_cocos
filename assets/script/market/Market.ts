@@ -8,6 +8,7 @@ import type { MarketData } from '../../resources/prefab-resource/market/market-i
 import { ListPopupManager } from '../../resources/prefab-resource/popup-summary/list-pupop/ListPopupManager';
 import type { BuyRecordData } from '../../resources/prefab-resource/market/buy-record-item/BuyRecordItem';
 import { util } from '../../common/util/Util';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { SceneNavigatorManager } from '../common/sceneNavigator/SceneNavigatorManager';
 import TokenBalance from '../common/TokenBalance';
 import { Erc1155Market } from './Erc1155Market';
@@ -100,7 +101,7 @@ export class Market extends Component {
     }
 
     private toast(message: string) {
-        util.message.showUpMessage(this.root, message);
+        ToastManager.show(message);
     }
 
     // ================= 数据 =================

@@ -153,30 +153,16 @@ export class FightMapComponent extends Component {
             let heroProgress = 0.2, elfProgress = 0.5
             const onHeroStep = () => { heroProgress = Math.min(0.5, heroProgress + 0.3 / Math.max(common.leftCharacterQueue.length + common.rightCharacterQueue.length, 1)); loading.setProgress(heroProgress) }
             const onElfStep = () => { elfProgress = Math.min(0.7, elfProgress + 0.2 / Math.max(common.leftElvesQueue.length + common.rightElvesQueue.length, 1)); loading.setProgress(elfProgress) }
-            const elvesKeys = Object.keys(ElvesEnum)
-            const padQueue = (queue: any[], direction: string, target: number) => {
+            const padQueue = (queue: any[], direction: string) => {
                 const valid = queue.filter((q: any) => q && q.id && ElvesEnum[q.id])
                 const dropped = queue.filter((q: any) => !(q && q.id && ElvesEnum[q.id]))
                 if (dropped.length > 0) {
-                    log(`[Fight] ⚠️ ${direction} 队列丢弃 ${dropped.length} 只无效精灵(id=${dropped.map((q: any) => q && q.id).join(',')})，已用随机精灵补足`)
+                    log(`[Fight] ⚠️ ${direction} 队列丢弃 ${dropped.length} 只无效精灵(id=${dropped.map((q: any) => q && q.id).join(',')})`)
                 }
-                while (valid.length < target) {
-                    const fallbackId = elvesKeys[Math.floor(Math.random() * elvesKeys.length)]
-                    const idx = valid.length
-                    valid.push({
-                        id: fallbackId,
-                        direction: direction as any,
-                        row: Math.floor(idx / 2) + 1,
-                        clo: (idx % 2) + 1,
-                        lv: 10,
-                        star: 1,
-                        extra: {},
-                    })
-                }
-                return valid.slice(0, target)
+                return valid
             }
-            common.leftElvesQueue = padQueue(common.leftElvesQueue, "left", 6) as any
-            common.rightElvesQueue = padQueue(common.rightElvesQueue, "right", 6) as any
+            common.leftElvesQueue = padQueue(common.leftElvesQueue, "left") as any
+            common.rightElvesQueue = padQueue(common.rightElvesQueue, "right") as any
             const heroQueue = [ ...common.leftCharacterQueue , ...common.rightCharacterQueue ]
             const elfQueue = [ ...common.leftElvesQueue , ...common.rightElvesQueue ]
             log(`[Fight] heroQueue directions: ${heroQueue.map((q: any) => `${q.id}(dir=${q.direction})`).join(', ')}`)

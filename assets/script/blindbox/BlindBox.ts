@@ -11,6 +11,7 @@ import { buildRewardViews } from './BlindBoxReward';
 import BlindBoxServiceNet from '../../serviceNet/BlindBoxServiceNet';
 import type { BlindBoxOwnRecord } from '../../serviceNet/BlindBoxServiceNet';
 import ContractHelper from '../common/ContractHelper';
+import { util } from '../../common/util/Util';
 import { addUint, compareUint } from '../common/utils/number';
 import { BlindboxRecordItem } from '../../resources/prefab-resource/blindbox/blindbox-record-item/BlindboxRecordItem';
 import { BlindboxBuyPop } from '../../resources/prefab-resource/blindbox/buy-blindbox/BlindboxBuyPop';
@@ -204,6 +205,10 @@ export class BlindBox extends Component {
         placed?.removeFromParent();
         if (this.recordPrefab) placed?.destroy();
         else this._recordTemplate = placed;
+    }
+
+    private _toast(message: string) {
+        ToastManager.show(message);
     }
 
     private async _loadOwn() {

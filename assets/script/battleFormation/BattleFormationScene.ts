@@ -11,7 +11,8 @@ import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingM
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import FormationService from '../common/FormationService';
 import type { SavedFormation } from '../common/FormationService';
-import { elvesAttrOf } from '../elves/ElvesView';
+import { elvesAttrOf, elvesStatusOf } from '../elves/ElvesView';
+import BagServiceNet, { BagAssetType } from '../../serviceNet/BagServiceNet';
 import FormationContract from './FormationContract';
 import type { FormationUnit } from './FormationContract';
 const { ccclass, property } = _decorator;
@@ -106,6 +107,8 @@ export class BattleFormationScene extends Component {
     private dragIndex = -1;
     private dragging = false;
     private dragOrigin = new Vec3();
+    /** serverId → 状态文字（挖矿中/出战等），来自背包 15-1 接口 */
+    private _statusMap = new Map<string, string>();
 
     protected onLoad() {
         const root = find('Canvas') ?? this.node;
@@ -183,6 +186,7 @@ export class BattleFormationScene extends Component {
                             this.chainKey = this.unitsKey(units);
                         })
                         .catch(e => console.warn('[BattleFormation] 读取链上阵容失败', e)),
+                    this.loadElvesStatusMap(),
                 ]);
                 console.log('获取布阵数据', this.saved)
                 if (!this.isValid) return;   // 已离开页面，不再提示
@@ -209,13 +213,34 @@ export class BattleFormationScene extends Component {
         return raw.serverId ? String(raw.serverId) : `uuid_${raw.uuid}`;
     }
 
+    /** 从背包 15-1 接口获取精灵状态（挖矿中/出战等），建立 serverId → statusText 映射 */
+    private async loadElvesStatusMap() {
+        this._statusMap.clear();
+        try {
+            const page = await BagServiceNet.queryPage(BagAssetType.Elves, 1, 100);
+            for (const vo of page.list) {
+                const status = elvesStatusOf(vo);
+                if (status && status.code > 0) {
+                    this._statusMap.set(String(vo.assetId), status.name);
+                }
+            }
+        } catch (e) {
+            console.warn('[BattleFormation] 加载精灵状态失败（不影响列表显示）:', e);
+        }
+    }
+
     private toEntry(raw: ElvesCreateData): FormationEntry {
         const extra = raw.extra as any;
         const action = Number(extra?.action) || 0;
+        const key = this.keyOf(raw);
+        // 优先用背包 15-1 接口的状态，兜底用 3-1 接口的 extra.action
+        const statusMapText = this._statusMap.get(key);
+        const statusText = statusMapText || (action !== 0 ? ACTION_NAME[action] ?? '占用' : '');
+        const busy = statusMapText ? true : action !== 0;
         return {
-            key: this.keyOf(raw),
+            key,
             raw,
-            busy: action !== 0,
+            busy,
             view: {
                 id: raw.serverId ?? raw.id,
                 name: extra?.name || ElvesEnum[raw.id]?.name || '精灵',
@@ -223,7 +248,7 @@ export class BattleFormationScene extends Component {
                 attr: elvesAttrOf(extra?.attr),
                 num: raw.lv,
                 star: raw.star,
-                statusText: action !== 0 ? ACTION_NAME[action] ?? '占用' : '',
+                statusText,
                 sex: extra?.sex ?? 0,
                 isShiny: extra?.isShiny === 1,
                 isFirstEdition: extra?.isFirstEdition === 1,

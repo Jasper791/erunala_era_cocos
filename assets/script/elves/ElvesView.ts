@@ -68,6 +68,12 @@ export function elvesStatusOf(vo: BagAsset): { code: ElvesStatus; name: string }
     return { code: code as ElvesStatus, name };
 }
 
+/** 状态码 → 状态文字（3-1 接口 extra.status 直接用） */
+export function elvesStatusNameOf(code: number | null | undefined): string {
+    if (code === null || code === undefined || code === ElvesStatus.Idle) return '';
+    return ELVES_STATUS_NAME[code] || '';
+}
+
 /** 登录时拉取的旧精灵数据里的同一只，用来补接口 15 没有的攻防属性 */
 function ownedElves(assetId: string): ElvesCreateData | undefined {
     return getConfig()?.userData?.elves?.find(e => String(e.serverId) === assetId);

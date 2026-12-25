@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Label, RichText, instantiate, SpriteFrame } from 'cc';
+import { _decorator, Component, Node, Label, RichText, instantiate, SpriteFrame, isValid } from 'cc';
 import { EquipmentItem, EquipmentData } from './EquipmentItem';
 const { ccclass, property } = _decorator;
 
@@ -92,9 +92,10 @@ export class EquipmentDetail extends Component {
     }
 
     onDestroy() {
-        this.equipBtn?.off(Node.EventType.TOUCH_END, this.onEquipClick, this);
-        this.repairBtn?.off(Node.EventType.TOUCH_END, this.onRepairClick, this);
-        this.mask?.off(Node.EventType.TOUCH_END, this.onMaskClick, this);
+        // 节点销毁时子节点可能已先于组件释放，isValid 保护防止对已销毁节点调 off
+        if (isValid(this.equipBtn)) this.equipBtn.off(Node.EventType.TOUCH_END, this.onEquipClick, this);
+        if (isValid(this.repairBtn)) this.repairBtn.off(Node.EventType.TOUCH_END, this.onRepairClick, this);
+        if (isValid(this.mask)) this.mask.off(Node.EventType.TOUCH_END, this.onMaskClick, this);
     }
 
     /** 设置数据并刷新整个详情页 */

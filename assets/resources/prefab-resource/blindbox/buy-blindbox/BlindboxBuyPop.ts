@@ -4,6 +4,7 @@ import {
 } from 'cc';
 import { BlindboxItem } from '../blindbox-item/BlindboxItem';
 import { LoadingManager } from '../../loading/LoadingManager';
+import { util } from '../../../../common/util/Util';
 import { ToastManager } from '../../toast/ToastManager';
 import { formatBlindBoxAmount, loadBlindBoxPrice } from '../../../../script/blindbox/BlindBoxPrice';
 import type { BlindBoxPrice } from '../../../../script/blindbox/BlindBoxPrice';
@@ -353,6 +354,11 @@ export class BlindboxBuyPop extends Component {
             this.panel!.setPosition(base);
             done();
         }).start();
+
+    }
+    
+    private _toast(message: string) {
+        ToastManager.show(message);
     }
 
     private _errorText(err: unknown): string {

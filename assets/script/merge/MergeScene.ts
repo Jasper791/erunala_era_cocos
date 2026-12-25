@@ -4,9 +4,12 @@ import { ElveItem, ElveData, ElveLevel } from '../../resources/prefab-resource/e
 import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
 import type { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
 import { getConfig } from '../../common/Config';
+import { util } from '../../common/util/Util';
 import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
-import { util } from '../../common/util/Util';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
+import { elvesStatusOf } from '../elves/ElvesView';
+import BagServiceNet, { BagAssetType } from '../../serviceNet/BagServiceNet';
 const { ccclass, property } = _decorator;
 
 /** 阵营文案 → CategoryFilters.keys 里的 key（与 ElvesScene 保持一致） */
@@ -87,6 +90,8 @@ export class MergeScene extends Component {
     private _rendering = false;                        // 刷新列表时屏蔽勾选回调
     private _loadToken = 0;
     private _defaultIcon: SpriteFrame | null = null;
+    /** serverId → 状态文字（挖矿中/出战等），来自背包 15-1 接口 */
+    private _statusMap = new Map<string, string>();
 
     get maxSelect() { return this.seatNodes.length; }
 
@@ -198,7 +203,10 @@ export class MergeScene extends Component {
     private async reloadElves() {
         const token = ++this._loadToken;
         try {
-            await LoadingManager.run(() => ElvesServiceNet.queryElvesAll(), '加载中');
+            await LoadingManager.run(() => Promise.all([
+                ElvesServiceNet.queryElvesAll(),
+                this.loadElvesStatusMap(),
+            ]), '加载中');
             if (token !== this._loadToken) return;
             const config = getConfig();
             this._allData = (config.userData.elves || []).map(raw => this.toEntry(raw));
@@ -210,12 +218,30 @@ export class MergeScene extends Component {
         }
     }
 
+    /** 从背包 15-1 接口获取精灵状态（挖矿中/出战等），建立 serverId → statusText 映射 */
+    private async loadElvesStatusMap() {
+        this._statusMap.clear();
+        try {
+            const page = await BagServiceNet.queryPage(BagAssetType.Elves, 1, 100);
+            for (const vo of page.list) {
+                const status = elvesStatusOf(vo);
+                if (status && status.code > 0) {
+                    this._statusMap.set(String(vo.assetId), status.name);
+                }
+            }
+        } catch (e) {
+            console.warn('[Merge] 加载精灵状态失败（不影响列表显示）:', e);
+        }
+    }
+
     /** ElvesCreateData → 列表条目（含卡片显示数据 + 分类） */
     private toEntry(raw: ElvesCreateData): MergeElfEntry {
         const mateData = ElvesEnum[raw.id];
         const fightUuids = new Set(getConfig().userData.elvesQueue.map(e => e.uuid));
         const extra = raw.extra as any;
 
+        const serverId = String(raw.serverId ?? raw.uuid ?? Number(raw.id));
+        const statusText = this._statusMap.get(serverId) ?? '';
         const view: ElveData = {
             id: raw.serverId ?? raw.uuid ?? Number(raw.id),
             name: extra?.name || mateData?.name || '精灵',
@@ -224,7 +250,7 @@ export class MergeScene extends Component {
             num: raw.lv || 1,
             star: raw.star || 1,
             isFight: !!raw.uuid && fightUuids.has(raw.uuid),
-            statusText: '',
+            statusText,
             sex: extra?.sex ?? 0,
             isShiny: extra?.isShiny === 1,
             isFirstEdition: extra?.isFirstEdition === 1,
@@ -417,7 +443,7 @@ export class MergeScene extends Component {
     }
 
     private toast(msg: string) {
-        if (this.isValid) util.message.showUpMessage(find('Canvas') ?? this.node, msg);
+        ToastManager.show(msg);
     }
 
     // ---------------- 融合 ----------------

@@ -27,7 +27,7 @@ import { arrangeUnits, PveUnit } from '../PveUnit';
 const { ccclass, property } = _decorator;
 
 const SCENE_BG_DIR = 'ui-resource/level/levels-bg';
-const ROW_GAP = 100;
+const ROW_GAP = 140;
 
 export interface FightEntryData {
     /** 地图上的关卡数, 决定用哪张背景 */
@@ -72,7 +72,7 @@ export class FightEntry extends Component {
     userInfo: UserInfoComponent | null = null;
 
     @property({ displayName: '精灵缩放', tooltip: '1 为战斗场景里的大小' })
-    unitScale = 0.7;
+    unitScale = 1.0;
 
     private _data: FightEntryData | null = null;
     private _handlers: FightEntryHandlers = {};
@@ -141,10 +141,19 @@ export class FightEntry extends Component {
         const root = this.fightersRoot;
         if (!root) return;
         root.destroyAllChildren();
+        const uiTransform = root.getComponent(UITransform)!;
+        const bounds = {
+            halfWidth: uiTransform.width / 2 - 30,
+            halfHeight: uiTransform.height / 2 - 40,
+        };
         arrangeUnits(detail.playerFormation ?? [], detail.enemyFormation ?? [], {
-            width: root.getComponent(UITransform)!.width,
+            width: uiTransform.width,
             rowGap: ROW_GAP,
             scale: this.unitScale,
-        }).forEach(slot => PveUnit.create(root, slot));
+        }).forEach(slot => {
+            void PveUnit.create(root, slot, true).then(unit => {
+                unit?.startWandering(bounds);
+            });
+        });
     }
 }

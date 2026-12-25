@@ -1,7 +1,6 @@
-import { find } from "cc";
 import { chainInfo } from "../resources/config-rerouce/chain-config";
 import LogUtils from "../common/util/LogUtils";
-import { showString as showUpMessage } from "../common/util/message/ShowData";
+import { ToastManager } from "../resources/prefab-resource/toast/ToastManager";
 import { CmdDataModel, SystemCmd } from "./mgr/CmdData";
 import HandleMgr from "./mgr/HandleMgr";
 import ResponseHelper from "./mgr/ResponseHelper";
@@ -133,10 +132,7 @@ export default class SystemServiceNet extends ServiceNetBasic {
     if (!chainInfo || !configs) return;
     if (Number(configs.chainId) !== Number(chainInfo.id)) {
       LogUtils.warn(`[SystemServiceNet] 合约配置链不匹配: 服务端=${configs.chainId}, 期望=${chainInfo.id}`);
-      const canvas = find("Canvas");
-      if (canvas) {
-        showUpMessage(canvas, `当前钱包网络与游戏合约网络不一致，请切换到 ${chainInfo.chain.chainName}`);
-      }
+      ToastManager.show(`当前钱包网络与游戏合约网络不一致，请切换到 ${chainInfo.chain.chainName}`);
     }
   }
 }

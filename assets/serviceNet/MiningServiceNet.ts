@@ -58,7 +58,10 @@ export interface MiningPosition {
   /** Unix 秒字符串，"0" 表示暂无 */
   lastClaimTime: string;
   power: string;
+  /** 精灵名称 (10-12 接口返回) */
   name?: string | null;
+  /** 精灵类型编号 (10-12 接口返回), 对应 elves-resource/<elvesType>/avatar */
+  elvesType?: number | null;
   image?: string | null;
   rarityTier?: number | null;
   level?: number | null;
@@ -354,6 +357,8 @@ export default class MiningServiceNet extends ServiceNetBasic {
   /** 10-11 矿池首页 */
   public static queryMiningPoolList(): Promise<MiningPool[]> {
     return MiningServiceNet.request(MiningCmd.QueryMiningPoolList, "矿池首页").then((body) => {
+      // 打印服务端返回的矿池列表原始数据
+      console.log(`[MiningServiceNet] 10-11 矿池首页返回:`, JSON.parse(JSON.stringify(body)));
       if (!Array.isArray(body.list)) throw new Error("矿池首页数据格式错误");
       // exitOnlyList 是已关闭但仍有持仓的套餐，排在开放套餐后面
       const pools: MiningPool[] = [
@@ -372,6 +377,8 @@ export default class MiningServiceNet extends ServiceNetBasic {
       "矿池详情",
       { data: planData(miningId) },
     ).then((detail) => {
+      // 打印服务端返回的矿池详情原始数据
+      console.log(`[MiningServiceNet] 10-12 矿池详情返回 miningId=${miningId}:`, JSON.parse(JSON.stringify(detail)));
       // 回包须与请求对应，避免显示成别的矿池
       if (detail.miningId !== miningId || !Array.isArray(detail.elvesList) || !Array.isArray(detail.rewardTokens)
         || !detail.elvesList.every((item: any) => isUint(item?.tokenId) && isUint(item?.stakingId))) {

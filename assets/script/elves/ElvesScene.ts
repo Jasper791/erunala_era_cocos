@@ -7,8 +7,10 @@ import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
 import { CategoryFilters } from '../../resources/prefab-resource/category-filters/CategoryFilters';
 import { ElveAttr, ElveData, ElveItem, ElveLevel } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { ElvesDetailScene } from './ElvesDetailScene';
-import { elvesAttrOf } from './ElvesView';
+import { elvesAttrOf, elvesStatusNameOf, elvesStatusOf } from './ElvesView';
+import BagServiceNet, { BagAssetType } from '../../serviceNet/BagServiceNet';
 const { ccclass, property } = _decorator;
 
 /**
@@ -82,6 +84,8 @@ export class ElvesScene extends Component {
     private detailAssetId = '';       // 详情里当前查询的精灵
     private pool = new NodePool();
     private defaultIcon: SpriteFrame | null = null;
+    /** serverId → 状态文字（挖矿中/出战等），来自背包 15-1 接口 */
+    private _statusMap = new Map<string, string>();
 
     protected onLoad() {
         // 场景里预放的详情节点，进场时先隐藏
@@ -111,7 +115,10 @@ export class ElvesScene extends Component {
         this.hasMore = false;
         this.loadingMore = false;
         try {
-            await LoadingManager.run(() => ElvesServiceNet.queryElvesAll(), '加载中');
+            await LoadingManager.run(() => Promise.all([
+                ElvesServiceNet.queryElvesAll(),
+                this.loadElvesStatusMap(),
+            ]), '加载中');
             if (token !== this.loadToken) return;
             const config = getConfig();
             this.allElves = config.userData.elves.map(ec => this.toEntry(ec));
@@ -122,6 +129,22 @@ export class ElvesScene extends Component {
             if (token !== this.loadToken) return;
             this.refreshList();
             this.toast(`精灵加载失败：${this.messageOf(e)}`);
+        }
+    }
+
+    /** 从背包 15-1 接口获取精灵状态（挖矿中/出战等），建立 serverId → statusText 映射 */
+    private async loadElvesStatusMap() {
+        this._statusMap.clear();
+        try {
+            const page = await BagServiceNet.queryPage(BagAssetType.Elves, 1, 100);
+            for (const vo of page.list) {
+                const status = elvesStatusOf(vo);
+                if (status && status.code > 0) {
+                    this._statusMap.set(String(vo.assetId), status.name);
+                }
+            }
+        } catch (e) {
+            console.warn('[ElvesScene] 加载精灵状态失败（不影响列表显示）:', e);
         }
     }
 
@@ -146,6 +169,9 @@ export class ElvesScene extends Component {
         const mateData = ElvesEnum[raw.id];
         const fightUuids = new Set(getConfig().userData.elvesQueue.map(e => e.uuid));
         const extra = raw.extra as any;
+        const serverId = String(raw.serverId ?? raw.id);
+        // 优先用 3-1 接口的 extra.status，兜底用 15-1 接口的状态映射
+        const statusText = elvesStatusNameOf(extra?.status) || this._statusMap.get(serverId) || '';
         return {
             id: Number(raw.id),
             name: extra?.name || mateData?.name || '精灵',
@@ -154,7 +180,7 @@ export class ElvesScene extends Component {
             num: raw.lv,
             star: raw.star,
             isFight: !!raw.uuid && fightUuids.has(raw.uuid),
-            statusText: '',
+            statusText,
             sex: extra?.sex ?? 0,
             isShiny: extra?.isShiny === 1,
             isFirstEdition: extra?.isFirstEdition === 1,
@@ -343,6 +369,6 @@ export class ElvesScene extends Component {
     }
 
     private toast(msg: string) {
-        if (this.isValid) util.message.showUpMessage(find('Canvas') ?? this.node, msg);
+        ToastManager.show(msg);
     }
 }

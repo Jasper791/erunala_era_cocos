@@ -2575,7 +2575,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": -80.62300000000005,
+      "y": -90,
       "z": 0
     },
     "_lrot": {
@@ -2616,7 +2616,7 @@
     "_contentSize": {
       "__type__": "cc.Size",
       "width": 640,
-      "height": 320
+      "height": 400
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -2641,12 +2641,12 @@
     "__prefab": {
       "__id__": 118
     },
-    "_alignFlags": 41,
+    "_alignFlags": 44,
     "_target": null,
     "_left": 40,
     "_right": 40,
     "_top": 560.623,
-    "_bottom": 0,
+    "_bottom": 350,
     "_horizontalCenter": 0,
     "_verticalCenter": 0,
     "_isAbsLeft": true,
@@ -3514,7 +3514,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": -245,
-      "y": -543.357,
+      "y": -555,
       "z": 0
     },
     "_lrot": {
@@ -3819,12 +3819,12 @@
     "__prefab": {
       "__id__": 174
     },
-    "_alignFlags": 33,
+    "_alignFlags": 12,
     "_target": null,
-    "_left": 0,
+    "_left": 50,
     "_right": 540,
     "_top": 1148.357,
-    "_bottom": 0,
+    "_bottom": 50,
     "_horizontalCenter": 0,
     "_verticalCenter": 0,
     "_isAbsLeft": true,
@@ -3833,7 +3833,7 @@
     "_isAbsBottom": true,
     "_isAbsHorizontalCenter": true,
     "_isAbsVerticalCenter": true,
-    "_originalWidth": 0,
+    "_originalWidth": 130,
     "_originalHeight": 0,
     "_alignMode": 2,
     "_lockFlags": 0,
@@ -3946,7 +3946,7 @@
     },
     "closeBtn": null,
     "userInfo": null,
-    "unitScale": 0.7,
+    "unitScale": 1.0,
     "_id": ""
   },
   {

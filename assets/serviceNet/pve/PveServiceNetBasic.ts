@@ -30,7 +30,22 @@ export function isPveServerError(error: any): boolean {
 /** 解析回包 / 推送；失败时 data 可能缺失或为空串，不能解析 */
 export function parsePveResponse(data: Uint8Array, tag: string): any {
   const response = decodeResponseProto(data);
-  if (!response.success) throw pveServerError(response.msg || `${tag}失败`);
+  if (!response.success) {
+    // 发奖权限是战斗胜利后才需要的, 校验阶段报这个错说明房间可能已创建, 尝试从 data 中提取 roomId
+    const msg = response.msg || `${tag}失败`;
+    if (/发奖|奖励权限|奖励账户/.test(msg) && response.data) {
+      try {
+        const body = parseLosslessJson(response.data);
+        if (body && body.roomId != null) {
+          console.warn(`[PVE] ${tag} 返回发奖权限错误, 但房间已创建, 继续战斗:`, msg, 'roomId=', body.roomId);
+          return body;
+        }
+      } catch {
+        // data 不是 JSON, 忽略
+      }
+    }
+    throw pveServerError(msg);
+  }
   const body = parseLosslessJson(response.data || "null");
   if (!body) throw new Error(`${tag}数据为空`);
   return body;

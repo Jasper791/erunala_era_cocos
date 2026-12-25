@@ -141,6 +141,7 @@ export default class ElvesServiceNet extends ServiceNetBasic {
         star: e.star ?? 1,
         extra: {
           action: e.action ?? 0,
+          status: e.status,
           name: correctName,
           attr: e.attr ?? undefined,
           sex: e.sex ?? undefined,

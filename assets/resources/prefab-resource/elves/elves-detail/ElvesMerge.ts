@@ -1,11 +1,12 @@
 import { _decorator, Component, Node, Label, Prefab, instantiate, Button } from 'cc';
 import { cachedElvesIcon, elvesStarOf, elvesStatusOf, loadElvesIcon, toElvesRaw, toElvesView } from '../../../../script/elves/ElvesView';
 import type { ElvesCreateData } from '../../../../common/game/elves/ElvesCreateData';
+import { util } from '../../../../common/util/Util';
+import { ToastManager } from '../../toast/ToastManager';
 import type { BagAsset } from '../../../../serviceNet/BagServiceNet';
 import ElvesServiceNet, { ElvesUseScene } from '../../../../serviceNet/ElvesServiceNet';
 import { LoadingManager } from '../../loading/LoadingManager';
 import { ListPopupManager } from '../../popup-summary/list-pupop/ListPopupManager';
-import { ToastManager } from '../../toast/ToastManager';
 import type { ElveData } from '../elves-item/ElveItem';
 import { EquipmentItem, EquipmentData } from '../../equipment/EquipmentItem';
 const { ccclass, property } = _decorator;
@@ -186,6 +187,11 @@ export class ElvesMerge extends Component {
     private showError(e: unknown) {
         console.error('[ElvesMerge] 查询可融合精灵失败', e);
         if (this.isValid) ToastManager.show(`精灵加载失败：${e instanceof Error ? e.message : e}`);
+        if (this.isValid) this.toast(`精灵加载失败：${e instanceof Error ? e.message : e}`);
+    }
+
+    private toast(msg: string) {
+        ToastManager.show(msg);
     }
 
     /** 点击槽位里已选中的精灵，取消选择，恢复 "+" */
