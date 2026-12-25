@@ -1,4 +1,4 @@
-import { _decorator, Component, Label, EditBox, Button, Sprite, SpriteFrame } from 'cc';
+import { _decorator, Component, Label, EditBox, Button, Sprite, SpriteFrame, Tween, tween, UIOpacity, Widget } from 'cc';
 import TokenBalance from '../../../script/common/TokenBalance';
 import type { TokenSymbol } from '../../../common/config/contractConfig';
 import type { SwapConfig } from '../../../script/wallet/WalletService';
@@ -8,6 +8,13 @@ const { ccclass, property } = _decorator;
 
 /** 点确认兑换时调用；抛错时 ExchangeWarp 会把 message 交给 onToast */
 export type ExchangeHandler = (from: TokenSymbol, amount: number) => Promise<void>;
+
+/** 切换动画：时长（秒）、上下两组内容滑入的距离 */
+const SWITCH_TIME = 0.3;
+const SWITCH_SLIDE = 24;
+
+/** 参与切换动画的一个节点：restTop 是静止时的 Widget.top，from 是起始偏移（正数 = 从下方滑入） */
+interface SwitchItem { widget: Widget; opacity: UIOpacity; restTop: number; from: number; }
 
 /**
  * 代币兑换（挂在 ExchangeWarp.prefab 根节点）
@@ -54,6 +61,9 @@ export class ExchangeWarp extends Component {
     private fromToken: TokenSymbol = 'ERA';
     private config: SwapConfig = { feeRate: 0, reserveEra: 0, reserveErg: 0, slippage: 0 };
     private busy = false;
+    private switchItems: SwitchItem[] = [];
+    /** 切换按钮的目标角度，每次再转半圈 */
+    private switchAngle = 0;
 
     protected onLoad() {
         checkBindings('ExchangeWarp', {
@@ -64,15 +74,20 @@ export class ExchangeWarp extends Component {
             switchBtn: this.switchBtn, exchangeBtn: this.exchangeBtn,
         });
         if (this.payInput) {
-            this.payInput.string = '0.00';
+            this.payInput.string = '';
             this.payInput.inputMode = EditBox.InputMode.DECIMAL;
             this.payInput.node.on(EditBox.EventType.TEXT_CHANGED, this.onInputChanged, this);
             this.payInput.node.on(EditBox.EventType.EDITING_DID_ENDED, this.onInputEnded, this);
         }
         this.switchBtn?.node.on(Button.EventType.CLICK, this.onSwitch, this);
         this.exchangeBtn?.node.on(Button.EventType.CLICK, this.onClickExchange, this);
+        this.initSwitchAnim();
         TokenBalance.onChange(this.render, this);
         this.render();
+    }
+
+    protected onDisable() {
+        this.finishSwitchAnim();
     }
 
     protected onDestroy() {
@@ -115,6 +130,7 @@ export class ExchangeWarp extends Component {
         if (this.busy) return;
         this.fromToken = this.other(this.fromToken);
         this.clearInput();
+        this.playSwitchAnim();
     }
 
     private async onClickExchange() {
@@ -138,6 +154,58 @@ export class ExchangeWarp extends Component {
         } finally {
             this.busy = false;
             if (this.isValid) this.render();
+        }
+    }
+
+    // ==================== 切换动画 ====================
+
+    private initSwitchAnim() {
+        const add = (comp: Component | null, from: number) => {
+            const node = comp?.node;
+            const widget = node?.getComponent(Widget);
+            if (!node || !widget) return;
+            const opacity = node.getComponent(UIOpacity) || node.addComponent(UIOpacity);
+            this.switchItems.push({ widget, opacity, restTop: widget.top, from });
+        };
+        // 支付的新内容来自下面的卡片，收到的新内容来自上面的卡片
+        [this.payBalance, this.payIcon, this.paySymbol].forEach(c => add(c, SWITCH_SLIDE));
+        [this.recvBalance, this.recvIcon, this.recvSymbol, this.recvNum].forEach(c => add(c, -SWITCH_SLIDE));
+        this.switchAngle = this.switchBtn?.node.angle ?? 0;
+    }
+
+    /**
+     * 数据已经切换完才播放，动画只管表现，中途点兑换或连续点切换都不影响结果。
+     * 这些节点的 Widget 是 ALWAYS 模式，直接改 position 会被对齐覆盖，所以缓动的是 Widget.top。
+     */
+    private playSwitchAnim() {
+        const btn = this.switchBtn?.node;
+        if (btn) {
+            Tween.stopAllByTarget(btn);
+            this.switchAngle -= 180;
+            tween(btn).to(SWITCH_TIME, { angle: this.switchAngle }, { easing: 'cubicOut' }).start();
+        }
+        for (const { widget, opacity, restTop, from } of this.switchItems) {
+            Tween.stopAllByTarget(widget);
+            Tween.stopAllByTarget(opacity);
+            widget.top = restTop + from;
+            opacity.opacity = 0;
+            tween(widget).to(SWITCH_TIME, { top: restTop }, { easing: 'cubicOut' }).start();
+            tween(opacity).to(SWITCH_TIME, { opacity: 255 }).start();
+        }
+    }
+
+    /** 隐藏或销毁时停掉动画并直接到终点，避免再次显示时停在半途 */
+    private finishSwitchAnim() {
+        const btn = this.switchBtn?.node;
+        if (btn) {
+            Tween.stopAllByTarget(btn);
+            if (btn.isValid) btn.angle = this.switchAngle;
+        }
+        for (const { widget, opacity, restTop } of this.switchItems) {
+            Tween.stopAllByTarget(widget);
+            Tween.stopAllByTarget(opacity);
+            if (widget.isValid) widget.top = restTop;
+            if (opacity.isValid) opacity.opacity = 255;
         }
     }
 
