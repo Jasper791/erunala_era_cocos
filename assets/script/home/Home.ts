@@ -7,6 +7,7 @@ import { loadResource } from '../../common/util/resource/LoadResource';
 import { ListPopup } from '../../resources/prefab-resource/popup-summary/list-pupop/ListPopup';                    // 按你项目实际路径修改
 import { EmailDetail } from '../../resources/prefab-resource/email/email-detail/EmailDetail';                // 按你项目实际路径修改
 import { EmailItem, EmailData } from '../../resources/prefab-resource/email/email-item/EmailItem';         // 按你项目实际路径修改
+import { NoticeManager } from '../../resources/prefab-resource/notice/NoticeManager';
 const { ccclass, property } = _decorator;
 
 /** 用户详情弹窗预制体路径(resources 下) */
@@ -16,6 +17,9 @@ const USER_INFO_DETAIL_PREFAB = 'prefab-resource/friends/user-info-detail/user-i
 export class Home extends Component {
     @property({ type: Node, tooltip: '邮箱按钮(UiLeftButtons / UiTopButtons 里的邮箱图标)' })
     btnEmail: Node = null!;
+
+    @property({ type: Node, tooltip: '公告按钮(可选), 点击打开公告列表' })
+    btnNotice: Node | null = null;
 
     @property({ type: ListPopup, tooltip: 'page/email-list 节点上的 ListPopup' })
     emailList: ListPopup = null!;
@@ -34,6 +38,7 @@ export class Home extends Component {
 
     onLoad() {
         this.btnEmail?.on(Node.EventType.TOUCH_END, this.onClickEmail, this);
+        this.btnNotice?.on(Node.EventType.TOUCH_END, this.onClickNotice, this);
 
         this.userInfo ||= this.node.getChildByPath('UserInfoUi/UserInfo')?.getComponent(UserInfoComponent) ?? null;
         this.userInfo?.node.on(Node.EventType.TOUCH_END, this.onClickUserInfo, this);
@@ -76,6 +81,7 @@ export class Home extends Component {
 
     onDestroy() {
         if (this.btnEmail?.isValid) this.btnEmail.off(Node.EventType.TOUCH_END, this.onClickEmail, this);
+        if (this.btnNotice?.isValid) this.btnNotice.off(Node.EventType.TOUCH_END, this.onClickNotice, this);
         if (this.userInfo?.node?.isValid) this.userInfo.node.off(Node.EventType.TOUCH_END, this.onClickUserInfo, this);
     }
 
@@ -137,6 +143,11 @@ export class Home extends Component {
     private static shortAddr(addr: string, head = 6, tail = 4) {
         if (!addr || addr.length <= head + tail + 3) return addr || '';
         return `${addr.slice(0, head)}...${addr.slice(-tail)}`;
+    }
+
+    /** 点击公告按钮: 打开公告列表 */
+    private onClickNotice() {
+        NoticeManager.open();
     }
 
     /** 点击邮箱按钮:打开邮件列表 */

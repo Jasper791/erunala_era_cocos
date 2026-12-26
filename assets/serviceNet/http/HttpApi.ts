@@ -2,6 +2,47 @@ import { sys } from "cc";
 import { apiHost } from "../../common/config/NetConfig";
 import UserTokenManager from "../mgr/UserTokenManager";
 
+/** 请求结果; code 为业务码, 网络异常 / HTTP 非成功响应时为 0; data 仅成功时有值 */
+export interface HttpResult<T = any> {
+  code: number;
+  message: string;
+  data: T | null;
+}
+
+/** 公告 (时间均为北京时间 yyyy-MM-dd HH:mm:ss, 值为空的字段会省略) */
+export interface Announcement {
+  id: string;
+  title: string;
+  /** "1" 系统 "2" 活动 "3" 维护 */
+  noticeType: string;
+  /** "0" 不弹窗 "1" 弹窗 */
+  popup: string;
+  sortOrder?: number;
+  startTime?: string;
+  endTime?: string;
+  createTime?: string;
+  updateTime?: string;
+}
+
+export interface AnnouncementDetail extends Announcement {
+  /** HTML 富文本 */
+  content?: string;
+}
+
+export interface AnnouncementPage {
+  pageNum: number;
+  pageSize: number;
+  total: number;
+  list: Announcement[];
+}
+
+export interface AnnouncementQuery {
+  pageNum?: number;
+  pageSize?: number;
+  noticeType?: "1" | "2" | "3";
+  popup?: "0" | "1";
+}
+
 /**
  * 服务端 HTTP REST API 封装
  *
@@ -23,9 +64,15 @@ export default class HttpApi {
     return url;
   }
 
-  private static get(path: string, params?: Record<string, any>): Promise<any> {
+  private static async get(path: string, params?: Record<string, any>): Promise<any> {
+    return (await HttpApi.request(path, params)).data;
+  }
+
+  /** 同 get, 但保留业务码和提示, 用于需要区分失败原因的接口 */
+  private static request(path: string, params?: Record<string, any>): Promise<HttpResult> {
     const url = HttpApi.buildUrl(path, params);
-    return new Promise<any>((resolve) => {
+    return new Promise<HttpResult>((resolve) => {
+      const fail = (code = 0, message = "") => resolve({ code, message, data: null });
       const xhr = new XMLHttpRequest();
       xhr.timeout = sys.isNative ? 15000 : 10000;
       let settled = false;
@@ -36,29 +83,29 @@ export default class HttpApi {
           if (xhr.status >= 200 && xhr.status <= 207) {
             const res = JSON.parse(xhr.responseText);
             if (res && (res.success === true || res.code === 200 || res.code === 1)) {
-              resolve(res.data !== undefined ? res.data : res);
+              resolve({ code: res.code, message: res.message ?? "", data: res.data !== undefined ? res.data : res });
             } else {
               console.warn(`[HttpApi] ${path} 返回失败:`, res?.code, res?.message ?? res?.msg);
-              resolve(null);
+              fail(res?.code, res?.message ?? res?.msg);
             }
           } else {
             console.warn(`[HttpApi] ${path} HTTP 状态异常:`, xhr.status);
-            resolve(null);
+            fail();
           }
         } catch (e) {
           console.warn(`[HttpApi] ${path} 响应解析失败:`, e);
-          resolve(null);
+          fail();
         }
       };
       xhr.ontimeout = () => {
         if (settled) return;
         console.warn(`[HttpApi] ${path} 请求超时`);
-        resolve(null);
+        fail();
       };
       xhr.onerror = () => {
         if (settled) return;
         console.warn(`[HttpApi] ${path} 网络错误`);
-        resolve(null);
+        fail();
       };
       xhr.open("GET", url, true);
       xhr.setRequestHeader("content-type", "application/json");
@@ -66,6 +113,16 @@ export default class HttpApi {
       if (token) xhr.setRequestHeader("Token", token);
       xhr.send();
     });
+  }
+
+  /** 公告列表（分页，无需登录）；不筛选的条件不要传 */
+  static getAnnouncementList(query: AnnouncementQuery = {}): Promise<AnnouncementPage | null> {
+    return HttpApi.get("/announcement/list", query);
+  }
+
+  /** 公告详情；code 404 表示公告不存在或已失效 */
+  static getAnnouncementDetail(id: string): Promise<HttpResult<AnnouncementDetail>> {
+    return HttpApi.request("/announcement/detail", { id });
   }
 
   /** 查询地址下的英雄列表 */

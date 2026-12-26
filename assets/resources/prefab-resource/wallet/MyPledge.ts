@@ -6,7 +6,7 @@ const { ccclass, property } = _decorator;
 
 /**
  * 我的质押（挂在 my-pledge.prefab 根节点）
- * setData(null) 时隐藏整张卡片，质押数量为 0 也照常显示；点"赎回"回调 onRedeem(data)，点"领取"回调 onClaim(data)。
+ * setData(null) 时隐藏整张卡片（该代币没有质押）；点"赎回"回调 onRedeem(data)，点"领取"回调 onClaim(data)。
  * 由 WalletScene 在 my-pledge-wrap 容器里按 ERA、ERG 各生成一张。
  *
  * 编辑器绑定：
@@ -62,7 +62,7 @@ export class MyPledge extends Component {
     /** 图标优先用预制体上挂的 eraFrame / ergFrame；没挂时用传入的 icon，都没有则保留预制体里的图标 */
     setData(data: MyPledgeData | null, icon?: SpriteFrame | null) {
         this.data = data;
-        this.node.active = !!data; // 没质押时也显示，数值为 0
+        this.node.active = !!data; // 没质押时隐藏
         if (!data) return;
         const locked = Date.now() < data.unlockAt;
         setFrame(this.icon, (data.symbol === 'ERA' ? this.eraFrame : this.ergFrame) ?? icon);
@@ -73,8 +73,8 @@ export class MyPledge extends Component {
             ? `已质押 ${data.days} 天 · ${formatTime(data.unlockAt)} 解锁`
             : `已质押 ${data.days} 天`);
         setText(this.heldNum, numOrDash(data.held));
-        setText(this.yesterdayNum, numOrDash(data.yesterday));
-        setText(this.totalNum, numOrDash(data.total));
+        setText(this.yesterdayNum, numOrDash(data.yesterday, 4));
+        setText(this.totalNum, numOrDash(data.total, 4));
         setText(this.apyNum, data.apy != null ? `${fmt(data.apy, 1)}%` : '--');
         // 锁定期内按钮保持可点，点了提示解锁时间（比置灰更直观）
         if (this.redeemBtn) this.redeemBtn.interactable = true;

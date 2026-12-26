@@ -10,6 +10,7 @@ const { ccclass, property } = _decorator;
  *   nameLabel ← Label        symbolLabel ← symbol（没绑 balanceLabel 时在这里显示 "12,389.00 ERA"）
  *   balanceLabel ← 可选，单独显示可质押数量的节点（预制体里暂无）
  *   yesterdayValue ← yesterday/Value   totalValue ← summary/Value   apyValue ← ary/Value
+ *   poolTotalValue ← infos/poolTotalStaked/Value（没绑时按节点路径自动查找）
  *   stakeBtn ← pledge-btn
  */
 @ccclass('PledgeCard')
@@ -19,6 +20,7 @@ export class PledgeCard extends Component {
     @property({ type: Label, tooltip: '可质押数量（可选，不绑则显示在 symbol 上）' }) balanceLabel: Label | null = null;
     @property({ type: Label, tooltip: 'yesterday/Value 昨日收益' }) yesterdayValue: Label = null!;
     @property({ type: Label, tooltip: 'summary/Value 累计收益' }) totalValue: Label = null!;
+    @property({ type: Label, tooltip: 'poolTotalStaked/Value 池总质押（不绑按路径查找）' }) poolTotalValue: Label | null = null;
     @property({ type: Label, tooltip: 'ary/Value APY' }) apyValue: Label = null!;
     @property({ type: Button, tooltip: 'pledge-btn' }) stakeBtn: Button = null!;
 
@@ -26,9 +28,10 @@ export class PledgeCard extends Component {
     onStake: (() => void) | null = null;
 
     protected onLoad() {
+        this.findPoolTotal();
         checkBindings(`PledgeCard(${this.node.name})`, {
             nameLabel: this.nameLabel, symbolLabel: this.symbolLabel, yesterdayValue: this.yesterdayValue,
-            totalValue: this.totalValue, apyValue: this.apyValue, stakeBtn: this.stakeBtn,
+            totalValue: this.totalValue, poolTotalValue: this.poolTotalValue, apyValue: this.apyValue, stakeBtn: this.stakeBtn,
         });
         this.stakeBtn?.node.on(Button.EventType.CLICK, this.onClickStake, this);
     }
@@ -48,13 +51,19 @@ export class PledgeCard extends Component {
             setText(this.symbolLabel, symbol);
             setText(this.balanceLabel, `${balance} ${symbol}`);
         } else {
-            setText(this.symbolLabel, `${balance} ${symbol}`);
+            setText(this.symbolLabel, `${symbol}`);
         }
-        // 昨日收益合约暂无数据（见 WalletService 的 TODO【缺字段】），为 null 时显示 "--"
-        setText(this.yesterdayValue, numOrDash(pool?.yesterday));
-        setText(this.totalValue, numOrDash(pool?.total));
+        setText(this.yesterdayValue, numOrDash(pool?.yesterday, 4));
+        setText(this.totalValue, numOrDash(pool?.total, 4));
+        // 全池所有人的质押总量，不是当前用户的
+        setText(this.findPoolTotal(), numOrDash(pool?.totalStaked));
         setText(this.apyValue, pool?.apy != null ? `${fmt(pool.apy, 1)}%` : '--');
         if (this.stakeBtn) this.stakeBtn.interactable = canStake;
+    }
+
+    /** PledgeWrap 的 onLoad 可能先于本组件调用 setData，所以两处都会来取 */
+    private findPoolTotal(): Label | null {
+        return this.poolTotalValue ??= this.node.getChildByPath('infos/poolTotalStaked/Value')?.getComponent(Label) ?? null;
     }
 
     private onClickStake() {
