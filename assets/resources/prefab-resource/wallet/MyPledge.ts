@@ -68,9 +68,10 @@ export class MyPledge extends Component {
         setFrame(this.icon, (data.symbol === 'ERA' ? this.eraFrame : this.ergFrame) ?? icon);
         setText(this.nameLabel, data.name);
         setText(this.amountLabel, `质押数量 ${fmt(data.amount, 0)} ${data.symbol}`);
+        // 质押时间在数量下面单独一行，数量再长也不会重叠
         setText(this.daysLabel, locked
-            ? `| 已质押 ${data.days} 天 · ${formatTime(data.unlockAt)} 解锁`
-            : `| 已质押 ${data.days} 天`);
+            ? `已质押 ${data.days} 天 · ${formatTime(data.unlockAt)} 解锁`
+            : `已质押 ${data.days} 天`);
         setText(this.heldNum, numOrDash(data.held));
         setText(this.yesterdayNum, numOrDash(data.yesterday));
         setText(this.totalNum, numOrDash(data.total));

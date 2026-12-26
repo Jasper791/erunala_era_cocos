@@ -9,6 +9,7 @@ import { ElveAttr, ElveData, ElveItem, ElveLevel } from '../../resources/prefab-
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { ElvesDetailScene } from './ElvesDetailScene';
+import { isElvesBurned } from './ElvesContract';
 import { elvesAttrOf, elvesStatusNameOf, elvesStatusOf } from './ElvesView';
 import BagServiceNet, { BagAssetType } from '../../serviceNet/BagServiceNet';
 const { ccclass, property } = _decorator;
@@ -121,7 +122,7 @@ export class ElvesScene extends Component {
             ]), '加载中');
             if (token !== this.loadToken) return;
             const config = getConfig();
-            this.allElves = config.userData.elves.map(ec => this.toEntry(ec));
+            this.allElves = config.userData.elves.filter(ec => !isElvesBurned(ec.serverId)).map(ec => this.toEntry(ec));
             if (this.countLabel) this.countLabel.string = `共 ${this.allElves.length} 只`;
             this.refreshList();
         } catch (e) {
@@ -331,6 +332,11 @@ export class ElvesScene extends Component {
     private bindDetail(comp: ElvesDetailScene, visible: boolean) {
         this.detail = comp;
         comp.node.active = visible;
+        comp.onClose = () => {
+            if (!comp.dataChanged) return;
+            comp.dataChanged = false;
+            void this.reload();
+        };
         comp.onElfChanged = (entry, index) => {
             void this.loadDetail(entry.raw.serverId!);
             if (index >= this.getCurrentList().length - 3) void this.loadMore();

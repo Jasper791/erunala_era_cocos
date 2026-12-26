@@ -1,9 +1,15 @@
-import { _decorator, Component, Label, Node, UITransform } from 'cc';
+import { _decorator, Button, Component, Label, Node, UITransform } from 'cc';
 import { BagAssetType } from '../../../../serviceNet/BagServiceNet';
 import type { BagAsset } from '../../../../serviceNet/BagServiceNet';
 import type { ElvesCreateData } from '../../../../common/game/elves/ElvesCreateData';
 import { ELVES_SEX_NAME, elvesAttrNameOf, elvesStarOf, elvesStatusOf } from '../../../../script/elves/ElvesView';
+import ElvesContract from '../../../../script/elves/ElvesContract';
+import type { UpgradeInfo } from '../../../../script/elves/ElvesContract';
+import { ToastManager } from '../../toast/ToastManager';
 const { ccclass } = _decorator;
+
+/** 连续左右切换时，停下来才查升级信息 */
+const UPGRADE_DELAY = 150;
 
 /** 未同步的属性显示占位符 */
 const PLACEHOLDER = '--';
@@ -17,6 +23,21 @@ function textOf(value: unknown): string {
 export class ElvesProperty extends Component {
     /** 五行、星级、特征等预制体里没有对应节点的信息，接在属性列表后面 */
     private _extraLabel: Label | null = null;
+    private _elvesId = '';
+    /** 切换精灵或重新查询后，旧请求的结果作废 */
+    private _upgradeToken = 0;
+
+    /** 升级成功后回调，由 ElvesDetailScene 设置 */
+    onUpgraded: ((elvesId: string, level: number) => void) | null = null;
+
+    protected onLoad() {
+        this.node.getChildByPath('operate-btns/shengji-btn')?.on(Button.EventType.CLICK, this.onUpgrade, this);
+    }
+
+    protected onEnable() {
+        // 切回本页签时经验可能已变化
+        if (this._elvesId) void this.loadUpgradeInfo();
+    }
 
     /** 由 ElvesDetailScene 在切换精灵、详情返回时调用 */
     setElf(data: { asset?: BagAsset; raw?: ElvesCreateData }) {
@@ -37,8 +58,52 @@ export class ElvesProperty extends Component {
         this.setText(`${rows}/Row-2/ApdefImg/Value`, textOf(extra.apdef));
         this.setText(`${rows}/Row-3/ApImg/Value`, textOf(extra.ap));
 
+        const elvesId = String(data.raw?.serverId ?? data.asset?.assetId ?? '');
+        if (elvesId !== this._elvesId) {
+            this._elvesId = elvesId;
+            void this.loadUpgradeInfo();
+        }
+
         const label = this.extraLabel(rows);
         if (label) label.string = this.extraLines(vo, !!data.asset).join('\n');
+    }
+
+    // ---------------- 升级 ----------------
+
+    /** 「升级需消耗」显示 所需经验/钱包经验，从合约读取 */
+    private async loadUpgradeInfo() {
+        const token = ++this._upgradeToken;
+        const id = this._elvesId;
+        this.setText('shenji-tip/Label-001', PLACEHOLDER);
+        if (!id) return;
+        await new Promise(resolve => setTimeout(resolve, UPGRADE_DELAY));
+        if (!this.isValid || token !== this._upgradeToken) return;
+        try {
+            const info = await ElvesContract.getUpgradeInfo(id);
+            if (this.isValid && token === this._upgradeToken) this.setText('shenji-tip/Label-001', this.upgradeText(info));
+        } catch (e) {
+            console.warn('[ElvesProperty] 查询升级信息失败', e);
+        }
+    }
+
+    private upgradeText(info: UpgradeInfo): string {
+        if (info.level >= info.maxLevel) return '已满级';
+        if (info.needExp === '0') return '暂未开放';
+        return `${info.needExp}/${info.ownedExp} 经验`;
+    }
+
+    private async onUpgrade() {
+        const id = this._elvesId;
+        if (!id) return;
+        try {
+            const level = await ElvesContract.upgrade(id);
+            ToastManager.show(`升级成功，当前 ${level} 级`);
+            if (!this.isValid) return;
+            this.onUpgraded?.(id, level);
+            void this.loadUpgradeInfo();
+        } catch (e) {
+            ToastManager.show(e instanceof Error ? e.message : String(e));
+        }
     }
 
     private fromRaw(raw: ElvesCreateData): BagAsset {

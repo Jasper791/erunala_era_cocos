@@ -124,7 +124,7 @@ export class StakePopup extends Component {
 
         const o = this._opts;
         if (this.titleLabel) this.titleLabel.string = '质押';
-        if (this.balanceLabel) this.balanceLabel.string = `可用余额 ${this.fmtThousand(o.balance)} ${o.symbol}`;
+        if (this.balanceLabel) this.balanceLabel.string = `可用余额 ${this.fmtThousand(this.floor(o.balance, 2))} ${o.symbol}`;
         if (this.tokenLabel) this.tokenLabel.string = o.symbol;
         if (this.tokenIcon && o.icon) this.tokenIcon.spriteFrame = o.icon;
         if (this.amountInput) {
@@ -146,7 +146,7 @@ export class StakePopup extends Component {
     /** "全部":填入全部可用余额 */
     private onAll() {
         if (!this.amountInput) return;
-        this.amountInput.string = this.fmtPlain(this._opts.balance);
+        this.amountInput.string = this.fmtPlain(this.floor(this._opts.balance, this._opts.decimals));
         this.updateIncome();
         this.setTip('');
     }
@@ -225,6 +225,12 @@ export class StakePopup extends Component {
         if (this.confirmBtn) this.confirmBtn.interactable = on;
         if (this.cancelBtn) this.cancelBtn.interactable = on;
         if (this.allBtn) this.allBtn.interactable = on;
+    }
+
+    /** 截断到 digits 位小数。余额不能四舍五入，否则显示的、点「全部」填入的会比实际余额多，被判成余额不足 */
+    private floor(n: number, digits: number): number {
+        const rounded = Number(n.toFixed(digits));
+        return rounded > n ? Number((rounded - Math.pow(10, -digits)).toFixed(digits)) : rounded;
     }
 
     /** 12389 -> "12,389.00"(固定两位小数,千分位) */

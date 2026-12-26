@@ -8,6 +8,8 @@ import ElvesServiceNet, { ElvesUseScene } from '../../../../serviceNet/ElvesServ
 import { LoadingManager } from '../../loading/LoadingManager';
 import { ListPopupManager } from '../../popup-summary/list-pupop/ListPopupManager';
 import type { ElveData } from '../elves-item/ElveItem';
+import ElvesContract, { isElvesBurned } from '../../../../script/elves/ElvesContract';
+import type { MergeResult } from '../../../../script/elves/ElvesContract';
 import { EquipmentItem, EquipmentData } from '../../equipment/EquipmentItem';
 const { ccclass, property } = _decorator;
 
@@ -81,6 +83,9 @@ export class ElvesMerge extends Component {
     private _opening = false;
     private _currentId = '';                             // 详情页当前精灵的编号
     private _current: BagAsset | null = null;            // 详情页当前的精灵，15-2 返回后才有
+
+    /** 融合成功后回调，由 ElvesDetailScene 设置 */
+    onMerged: ((result: MergeResult) => void) | null = null;
 
     protected onLoad() {
         this._slots = [
@@ -170,7 +175,7 @@ export class ElvesMerge extends Component {
 
     /** 记录新候选并返回卡片数据；翻页期间数据变动可能重复，按编号去重 */
     private async addCandidates(list: BagAsset[], other: BagAsset | null): Promise<ElveData[]> {
-        const added = list.filter(vo => vo.assetId !== other?.assetId && !this._candidates.has(vo.assetId));
+        const added = list.filter(vo => vo.assetId !== other?.assetId && !isElvesBurned(vo.assetId) && !this._candidates.has(vo.assetId));
         added.forEach(vo => this._candidates.set(vo.assetId, vo));
         await Promise.all(added.map(vo => loadElvesIcon(vo)));
         return added.map(vo => ({ ...toElvesView(vo), icon: cachedElvesIcon(vo) }));
@@ -258,12 +263,24 @@ export class ElvesMerge extends Component {
         };
     }
 
-    private onMerge() {
+    private async onMerge() {
         if (!this._slots.every(s => !!s.elf)) {
             ToastManager.show('请先选择两只精灵');
             return;
         }
-        // TODO: 融合还没有服务端提交入口（文档 12），接入后提交并清空两个槽
-        ToastManager.show('融合暂未开放');
+        const [a, b] = this._slots.map(s => s.elf!.assetId);
+        try {
+            const result = await ElvesContract.merge(this.node, a, b);
+            if (!result) return;
+            ToastManager.show('融合成功');
+            if (!this.isValid) return;
+            this._slots.forEach(s => { s.elf = null; });
+            this._current = null;
+            this._currentId = '';
+            this.refreshAll();
+            this.onMerged?.(result);
+        } catch (e) {
+            ToastManager.show(e instanceof Error ? e.message : String(e));
+        }
     }
 }

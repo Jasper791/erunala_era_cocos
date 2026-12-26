@@ -26,6 +26,19 @@ export function fmt(n: number, digits = 2): string {
     return digits > 0 ? `${int}.${d}` : int;
 }
 
+/**
+ * 兑换价格、到账数量用：小数保留 min~max 位，截断不四舍五入，超过 min 位的末尾 0 去掉。
+ * 传十进制字符串（formatUnits 的结果），不经过浮点数：
+ *   "0.0196078431" -> "0.019607"   "12389.5" -> "12,389.5000"   "0.0000001" -> "<0.000001"
+ */
+export function fmtDecimal(amount: string, min = 4, max = 6): string {
+    const [whole, fraction = ''] = amount.split('.');
+    const cut = fraction.slice(0, max);
+    if (/[1-9]/.test(amount) && !/[1-9]/.test(whole + cut)) return `<0.${'0'.repeat(max - 1)}1`;
+    const kept = cut.replace(/0+$/, '').padEnd(min, '0');
+    return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${kept}`;
+}
+
 /** 数值为空时显示 "--"（合约暂缺的字段用） */
 export function numOrDash(n: number | null | undefined, digits = 2): string {
     return n == null ? '--' : fmt(n, digits);

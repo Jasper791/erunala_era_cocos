@@ -9,6 +9,7 @@ import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { elvesStatusOf } from '../elves/ElvesView';
+import ElvesContract, { isElvesBurned } from '../elves/ElvesContract';
 import BagServiceNet, { BagAssetType } from '../../serviceNet/BagServiceNet';
 const { ccclass, property } = _decorator;
 
@@ -209,7 +210,7 @@ export class MergeScene extends Component {
             ]), '加载中');
             if (token !== this._loadToken) return;
             const config = getConfig();
-            this._allData = (config.userData.elves || []).map(raw => this.toEntry(raw));
+            this._allData = (config.userData.elves || []).filter(raw => !isElvesBurned(raw.serverId)).map(raw => this.toEntry(raw));
             console.log(`[Merge] 精灵加载完成：共 ${this._allData.length} 只`);
         } catch (e) {
             console.error('[Merge] 加载精灵失败', e);
@@ -448,33 +449,29 @@ export class MergeScene extends Component {
 
     // ---------------- 融合 ----------------
 
-    private onMergeClick(_e: EventTouch) {
+    private async onMergeClick(_e: EventTouch) {
         if (this._selectedIds.length < this.minMergeCount) {
             this.toast(`请至少选择 ${this.minMergeCount} 个精灵`);
             return;
         }
-        const used = this._allData.filter(d => this._selectedIds.includes(d.view.id));
-        const maxStar = Math.max(...used.map(d => d.raw.star ?? 1));
-        const maxLv = Math.max(...used.map(d => d.raw.lv ?? 1));
-        const category = used[0].category;
-
-        // mock 融合：消耗选中的，生成一个星级 +1 的新精灵放到最前
-        this._allData = this._allData.filter(d => !this._selectedIds.includes(d.view.id));
-        const mateData = ElvesEnum[used[0].raw.id];
-        const newRaw: ElvesCreateData = {
-            ...used[0].raw,
-            uuid: `merge_${Date.now()}`,
-            serverId: undefined,
-            star: Math.min(maxStar + 1, 10),
-            lv: maxLv,
-            extra: { ...(used[0].raw.extra as any), name: mateData?.name || '融合精灵' },
-        } as ElvesCreateData;
-        this._allData.unshift(this.toEntry(newRaw));
-        console.log('[Merge] 融合成功，消耗：', used.map(d => d.raw.id), '新精灵星级：', newRaw.star);
-        this.toast('融合成功！');
-
-        this._selectedIds = [];
-        this.refreshList();
-        this.refreshSeats();
+        // 按座位顺序传：等级相同时合约保留第一只
+        const [a, b] = this._selectedIds.map(id => this._allData.find(d => d.view.id === id));
+        if (!a?.raw.serverId || !b?.raw.serverId) {
+            this.toast('精灵数据还未同步，请稍后重试');
+            return;
+        }
+        try {
+            const result = await ElvesContract.merge(this.node, String(a.raw.serverId), String(b.raw.serverId));
+            if (!result) return;
+            this.toast('融合成功！');
+            if (!this.isValid) return;
+            this._selectedIds = [];
+            await this.reloadElves();
+            if (!this.isValid) return;
+            this.refreshList();
+            this.refreshSeats();
+        } catch (e) {
+            this.toast(e instanceof Error ? e.message : String(e));
+        }
     }
 }

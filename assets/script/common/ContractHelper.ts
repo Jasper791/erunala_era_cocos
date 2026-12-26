@@ -238,18 +238,23 @@ export default class ContractHelper {
     return true;
   }
 
+  /** 是否已把该 NFT 合约下的全部 NFT 授权给 spender（不看单个授权） */
+  static isAllNftApproved(nft: string, wallet: string, spender: string): Promise<boolean> {
+    return this.contract(ERC721_ABI, nft, "NFT 合约").methods.isApprovedForAll(wallet, spender).call();
+  }
+
   /**
    * 把钱包在该 NFT 合约下的全部 NFT（包括以后获得的）授权给 spender；已授权则跳过。
    * 权限比 approveNft 大，调用前要让玩家知道授权范围。
    */
-  static async approveAllNft(nft: string, wallet: string, spender: string): Promise<void> {
+  static async approveAllNft(nft: string, wallet: string, spender: string, name = "精灵"): Promise<void> {
     const contract = this.contract(ERC721_ABI, nft, "NFT 合约");
     assertAddress(spender, "授权目标");
     const approved = () => contract.methods.isApprovedForAll(wallet, spender).call();
     if (await approved()) return;
     await this.send({
       contract, method: "setApprovalForAll", args: [spender, true], from: wallet,
-      loadingText: "第 1 步：请在钱包中授权全部精灵", waitReceipt: true,
+      loadingText: `第 1 步：请在钱包中授权全部${name}`, waitReceipt: true,
     });
     // 节点读到新授权可能有延迟，只重查，不重复发起授权
     for (let attempt = 0; attempt < 5; attempt++) {

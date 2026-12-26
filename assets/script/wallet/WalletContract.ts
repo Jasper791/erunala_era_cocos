@@ -163,6 +163,15 @@ export default class WalletContract {
     return ((amountIn * BigInt(reserveOutRaw)) / (rin + amountIn)).toString();
   }
 
+  /** 池子当前价格：1 个 from 能换多少 to（十进制字符串，18 位小数，不含手续费和价格冲击）；没有流动性时返回 "0" */
+  static spotRate(from: TokenSymbol, r: SwapReserves): string {
+    const [rin, rout, inDecimals, outDecimals] = from === "ERA"
+      ? [r.eraRaw, r.ergRaw, r.eraDecimals, r.ergDecimals]
+      : [r.ergRaw, r.eraRaw, r.ergDecimals, r.eraDecimals];
+    if (rin === "0" || rout === "0") return "0";
+    return formatUnits((BigInt(rout) * pow10(inDecimals + 18) / (BigInt(rin) * pow10(outDecimals))).toString(), 18);
+  }
+
   // ================= 写操作（需要钱包签名） =================
 
   /** 质押；amount 为界面上的数量 */
@@ -257,7 +266,7 @@ export default class WalletContract {
     const raw = parseUnits(amount.toFixed(Math.min(decimals, 8)), decimals);
     if (raw === "0") throw new Error("数量过小");
     if (cap && isUint(cap) && compareUint(raw, cap) > 0) {
-      const dust = BigInt(10) ** BigInt(Math.max(decimals - 2, 0));
+      const dust = pow10(Math.max(decimals - 2, 0));
       if (BigInt(raw) - BigInt(cap) <= dust) return cap;
     }
     return raw;
@@ -292,6 +301,11 @@ export default class WalletContract {
     if (!isUint(text)) throw new Error("合约返回数据异常");
     return text;
   }
+}
+
+/** 10 的 n 次方。不用 ** ：编译到低版本 JS 时会变成 Math.pow，遇到 BigInt 直接报错 */
+function pow10(n: number): bigint {
+  return BigInt("1" + "0".repeat(n));
 }
 
 /** 毫秒时间戳 → "12-25 14:30" */

@@ -15,6 +15,9 @@ import { getConfig } from '../../common/Config';
 import { util } from '../../common/util/Util';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { ElveItem } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
+import ArmsContract, { ArmsHostType, isArmsBurned, isArmsWorn } from '../arms/ArmsContract';
+import type { ArmsState } from '../arms/ArmsContract';
+import { armsTypeOf, pickArms, pickIdleElves } from '../arms/ArmsPicker';
 import { ELVES_SEX_NAME, elvesAttrNameOf, elvesStarOf, elvesStatusOf, loadElvesIcon, toElvesView } from '../elves/ElvesView';
 
 const { ccclass, property } = _decorator;
@@ -90,6 +93,7 @@ export class BackpackView extends Component {
     private _hasMore = false;
     private _loadingMore = false;
     private _openingDetail = false;
+    private _armsBusy = false;
     private _spacingX: number | null = null;           // 场景里配置的列间距
 
     onLoad() {
@@ -249,6 +253,7 @@ export class BackpackView extends Component {
         for (const vo of page.list) {
             const key = cardKey(vo);
             if (this._shown.has(key)) continue;
+            if (vo.assetType === BagAssetType.Equipment && isArmsBurned(vo.assetId)) continue;
             this._shown.add(key);
             switch (vo.assetType) {
                 case BagAssetType.Prop:
@@ -322,7 +327,7 @@ export class BackpackView extends Component {
             id: vo.assetId,
             level: tierOf(vo),   // 只决定背景图
             stars: 0,
-            isUse: vo.wear === 0,
+            isUse: vo.assetType === BagAssetType.Equipment ? isArmsWorn(vo.assetId, vo.wear) : vo.wear === 0,
             checkable: false,
         });
         item.setClickCallback(() => this.onItemClick(vo));
@@ -361,13 +366,18 @@ export class BackpackView extends Component {
         this._openingDetail = true;
         const token = this._renderToken;
         try {
-            const [detail, icon] = await LoadingManager.run(() => Promise.all([
+            const [detail, icon, arms] = await LoadingManager.run(() => Promise.all([
                 BagServiceNet.queryDetail(vo.assetType, vo.assetId),
                 this.loadIcon(vo),
+                // 服务端扫链有延迟，装备的等级和穿戴状态以链上为准；查不到时用服务端的
+                vo.assetType === BagAssetType.Equipment ? ArmsContract.getState(vo.assetId).catch((e): null => {
+                    console.warn('[BackpackView] 查询装备链上状态失败', e);
+                    return null;
+                }) : null,
             ]), '加载中');
             console.log(`[BackpackView] 15-2 物品详情 assetType=${vo.assetType} assetId=${vo.assetId}:`, JSON.parse(JSON.stringify(detail)));
             if (token !== this._renderToken) return;   // 已切换分类或离开页面
-            this.showDetail(detail, icon);
+            this.showDetail(arms ? { ...detail, lv: arms.level } : detail, icon, arms);
         } catch (e: any) {
             console.error('[BackpackView] 加载物品详情失败', e);
             if (token !== this._renderToken) return;
@@ -384,7 +394,7 @@ export class BackpackView extends Component {
         }
     }
 
-    private showDetail(vo: BagAsset, icon: SpriteFrame | null) {
+    private showDetail(vo: BagAsset, icon: SpriteFrame | null, arms: ArmsState | null) {
         if (vo.assetType === BagAssetType.Prop && this.propUsePop) {
             this.propUsePop.openPop(
                 {
@@ -401,10 +411,13 @@ export class BackpackView extends Component {
             return;
         }
         if (vo.assetType === BagAssetType.Equipment && this.equipmentDetail) {
-            this.equipmentDetail.setEquipCallback(() => {
-                this.equipmentDetail?.hide();
-                this.toast('装备穿戴暂未开放');   // 同上，没有穿戴接口
-            });
+            const id = vo.assetId;
+            const worn = arms?.worn ?? isArmsWorn(id, vo.wear);
+            this.equipmentDetail.setEquipCallback(() => this.runArms(() => worn ? this.unequipArms(id) : this.equipArms(id)));
+            this.equipmentDetail.setGrowCallbacks(
+                () => this.runArms(() => this.upgradeArms(id)),
+                () => this.runArms(() => this.mergeArms(id, arms?.type)),
+            );
             this.equipmentDetail.show({
                 id: vo.assetId as any,
                 name: assetName(vo),
@@ -414,7 +427,7 @@ export class BackpackView extends Component {
                 level: tierOf(vo),
                 stars: 0,
                 attrs: this.attrsOf(vo),
-                equipped: vo.wear === 0,
+                equipped: worn,
             });
             return;
         }
@@ -430,6 +443,52 @@ export class BackpackView extends Component {
             title: assetName(vo),
             message: lines.filter(Boolean).join('\n') || '暂无介绍',
         });
+    }
+
+    // ================= 装备操作 =================
+
+    /** 执行装备操作；返回提示文字表示成功，返回 null 表示玩家取消 */
+    private async runArms(task: () => Promise<string | null>) {
+        if (this._armsBusy) return;
+        this._armsBusy = true;
+        try {
+            const message = await task();
+            if (message === null) return;
+            this.toast(message);
+            if (!isValid(this.node)) return;
+            this.equipmentDetail?.hide();
+            await this.refreshTypes([BagAssetType.Equipment]);
+        } catch (e) {
+            this.toast(this.messageOf(e));
+        } finally {
+            this._armsBusy = false;
+        }
+    }
+
+    private async equipArms(id: string): Promise<string | null> {
+        const elvesId = await pickIdleElves();
+        if (!elvesId) return null;
+        return await ArmsContract.equip(this.root, id, ArmsHostType.Elves, elvesId) ? '穿戴成功' : null;
+    }
+
+    private async unequipArms(id: string): Promise<string | null> {
+        await ArmsContract.unequip(id);
+        return '已卸下';
+    }
+
+    private async upgradeArms(id: string): Promise<string | null> {
+        const level = await ArmsContract.upgrade(this.root, id);
+        return level === null ? null : `升级成功，当前 ${level} 级`;
+    }
+
+    private async mergeArms(id: string, type?: number): Promise<string | null> {
+        // 类型未知的也列出来，最终由合约校验
+        const other = await pickArms('选择融合的装备', '暂无可融合的同类型装备', vo => {
+            const otherType = armsTypeOf(vo.assetId);
+            return vo.assetId !== id && (!type || !otherType || otherType === type);
+        });
+        if (!other) return null;
+        return await ArmsContract.merge(this.root, id, other) ? '融合成功' : null;
     }
 
     /** 属性未同步时可能为 null 或缺失，缺失的不显示 */

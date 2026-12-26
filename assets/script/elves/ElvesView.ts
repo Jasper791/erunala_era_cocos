@@ -164,7 +164,7 @@ export async function loadElvesIcon(vo: BagAsset): Promise<SpriteFrame | null> {
     return null;
 }
 
-function loadRemoteFrame(url: string): Promise<SpriteFrame | null> {
+export function loadRemoteFrame(url: string): Promise<SpriteFrame | null> {
     return new Promise(resolve => {
         assetManager.loadRemote<ImageAsset>(url, (err, image) => {
             if (err) console.warn(`[ElvesView] 头像加载失败: ${url}`, err);

@@ -163,7 +163,7 @@ export class WalletScene extends BaseSceneUiComponent {
     // ==================== 交互 ====================
 
     private openStake(symbol: TokenSymbol) {
-        // 有余额就能打开；弹窗不校验，最低质押额等在 WalletContract.stake 发交易前检查
+        // 有余额就能打开；弹窗不校验，点确认时在下面的 onConfirm 检查，WalletContract.stake 发交易前再按实时值查一次
         const balance = BalanceSummary.amount(symbol);
         if (balance <= 0) return this.toast(`${symbol} 余额不足`);
         if (!this.stakePopup) return;
@@ -176,8 +176,9 @@ export class WalletScene extends BaseSceneUiComponent {
             // 名义日收益，未计平方根衰减（见 WalletService.dailyRate 的 TODO）；池信息没有时显示 "--"
             calcDailyIncome: dailyRate == null ? undefined : amount => amount * dailyRate,
             onConfirm: async amount => {
-                // 数量不对 / 低于最低质押额直接 toast，弹窗不关；minAmount 是页面加载时的值，发交易前合约里还会再按实时值查一次
+                // 数量不对 / 余额不足 / 低于最低质押额直接 toast，弹窗不关，不用等连接钱包；minAmount 是页面加载时的值，发交易前合约里还会再按实时值查一次
                 const err = !(amount > 0) ? '请输入正确的数量'
+                    : amount > BalanceSummary.amount(symbol) ? `${symbol} 余额不足`
                     : pool && amount < pool.minAmount ? `最低质押 ${fmt(pool.minAmount)} ${symbol}` : '';
                 if (err) {
                     this.toast(err);

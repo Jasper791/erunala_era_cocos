@@ -29,3 +29,25 @@ export const WALLET_CONTRACT = {
  * TODO【缺数据】目前只有开发环境地址，pre / prod 上线前需要按 envMode 区分。
  */
 export const FORMATION_CONTRACT = "0xA431142cbEDE67b393a6543f0Eb7BD8b6417e700";
+
+/**
+ * 精灵合约（代理地址）。
+ * TODO【缺数据】目前只有开发环境地址，pre / prod 上线前需要按 envMode 区分。
+ */
+export const ELVES_CONTRACT = {
+    /** ElvesService：合成、升级（《精灵合成和升级合约》文档） */
+    Service: "0xb492a4940B6C75DF617D30C81656BA9bD512Dd6a",
+    /** 精灵 NFT，合成前要把被销毁的那只授权给 Service。文档没写，从 Service 的链上配置读到 */
+    Nft: "0xb11223ea8664ff4fbbc7f5c08248f30722fc7c92",
+};
+
+/**
+ * 装备合约（代理地址）。
+ * TODO【缺数据】目前只有开发环境地址，pre / prod 上线前需要按 envMode 区分。
+ */
+export const ARMS_CONTRACT = {
+    /** ArmsService：穿戴、卸下、升级、融合（《道具合约》文档） */
+    Service: "0x20F96555482Ff8126B2f7918DBF4af2a68Bf953a",
+    /** 装备 NFT，穿戴和融合前要全部授权给 Service。文档没写，从 Service 的链上配置读到 */
+    Nft: "0xbd9bedc3e78fef103b53065879fb9ecf8fe353f4",
+};

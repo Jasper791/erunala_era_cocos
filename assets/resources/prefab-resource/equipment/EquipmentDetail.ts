@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Label, RichText, instantiate, SpriteFrame, isValid } from 'cc';
+import { _decorator, Component, Node, Label, Layout, RichText, instantiate, SpriteFrame, isValid } from 'cc';
 import { EquipmentItem, EquipmentData } from './EquipmentItem';
 const { ccclass, property } = _decorator;
 
@@ -25,6 +25,8 @@ export interface EquipmentDetailData {
 
 /** 耐久有损耗时的高亮颜色 */
 const DAMAGED_COLOR = '#FF3B30';
+/** 一排放 3 个按钮时的缩放 */
+const THREE_BTN_SCALE = 0.75;
 
 @ccclass('EquipmentDetail')
 export class EquipmentDetail extends Component {
@@ -67,6 +69,10 @@ export class EquipmentDetail extends Component {
     private _onEquip: ((data: EquipmentDetailData) => void) | null = null;
     private _onRepair: ((data: EquipmentDetailData) => void) | null = null;
     private _onClose: (() => void) | null = null;
+    /** 升级、融合按钮：预制体里没有，用穿戴按钮克隆 */
+    private _extraBtns: Node[] = [];
+    private _onUpgrade: ((data: EquipmentDetailData) => void) | null = null;
+    private _onMerge: ((data: EquipmentDetailData) => void) | null = null;
 
     get data() { return this._data; }
 
@@ -78,6 +84,7 @@ export class EquipmentDetail extends Component {
     }
 
     onLoad() {
+        this.bindButtons();
         // 模板仅用于克隆，默认隐藏
         if (this.attrTemplate) {
             this.attrTemplate.active = false;
@@ -101,6 +108,7 @@ export class EquipmentDetail extends Component {
     /** 设置数据并刷新整个详情页 */
     setData(data: EquipmentDetailData) {
         this._data = data;
+        this.bindButtons();   // 弹窗第一次打开时 onLoad 晚于 setData
 
         // 图标 / 等级背景 / 星级，全部交给 EquipmentItem
         const itemData: EquipmentData = {
@@ -171,12 +179,51 @@ export class EquipmentDetail extends Component {
             this.equipBtnLabel.string = equipped ? '卸下' : '穿戴';
         }
         this.refreshRepairBtn();
+        this.refreshExtraBtns();
     }
 
-    /** 仅已装备的装备才显示修复按钮 */
+    /** 预制体里没有绑定的按钮，按节点名查找 */
+    private bindButtons() {
+        if (!this.equipBtnLabel) this.equipBtnLabel = this.equipBtn?.getChildByName('Label')?.getComponent(Label) ?? null;
+        if (!this.repairBtn) this.repairBtn = this.equipBtn?.parent?.getChildByName('xiufu-btn') ?? null;
+    }
+
+    /** 设置升级、融合按钮的回调；穿戴中的装备不能升级和融合，按钮会隐藏 */
+    setGrowCallbacks(onUpgrade: (data: EquipmentDetailData) => void, onMerge: (data: EquipmentDetailData) => void) {
+        if (!this.equipBtn?.parent) return;
+        this._onUpgrade = onUpgrade;
+        this._onMerge = onMerge;
+        if (!this._extraBtns.length) {
+            this._extraBtns = [
+                this.createBtn('升级', () => this._data && this._onUpgrade?.(this._data)),
+                this.createBtn('融合', () => this._data && this._onMerge?.(this._data)),
+            ];
+        }
+        this.refreshExtraBtns();
+    }
+
+    private createBtn(text: string, onClick: () => void): Node {
+        const btn = instantiate(this.equipBtn);
+        btn.parent = this.equipBtn.parent;
+        const label = btn.getChildByName('Label')?.getComponent(Label);
+        if (label) label.string = text;
+        btn.on(Node.EventType.TOUCH_END, onClick, this);
+        return btn;
+    }
+
+    private refreshExtraBtns() {
+        if (!this._extraBtns.length) return;
+        const show = !this._data?.equipped;
+        const layout = this.equipBtn.parent!.getComponent(Layout);
+        if (layout) layout.affectedByScale = true;
+        this._extraBtns.forEach(btn => { btn.active = show; });
+        [this.equipBtn, ...this._extraBtns].forEach(btn => btn.setScale(show ? THREE_BTN_SCALE : 1, show ? THREE_BTN_SCALE : 1, 1));
+    }
+
+    /** 仅已装备且有耐久数据时显示修复按钮 */
     private refreshRepairBtn() {
         if (!this.repairBtn) return;
-        this.repairBtn.active = !!this._data?.equipped;
+        this.repairBtn.active = !!this._data?.equipped && this._data.durability != null;
     }
 
     /** 穿戴 / 卸下按钮回调 */

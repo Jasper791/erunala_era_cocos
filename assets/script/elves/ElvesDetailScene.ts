@@ -12,6 +12,7 @@ import { util } from '../../common/util/Util';
 import { SceneNavigator } from '../common/SceneNavigator';
 import { SceneNavigatorManager } from '../common/sceneNavigator/SceneNavigatorManager';
 import { loadElvesIcon, toElvesRaw, toElvesView } from './ElvesView';
+import type { MergeResult } from './ElvesContract';
 import { ElvesComponent } from '../../resources/prefab-resource/ElvesComponent';
 const { ccclass, property } = _decorator;
 
@@ -101,6 +102,8 @@ export class ElvesDetailScene extends Component {
     enterOffset = 20;
 
     onClose: (() => void) | null = null;
+    /** 打开期间升级或融合过，列表需要重新加载 */
+    dataChanged = false;
     onElfChanged: ((entry: ElvesDetailEntry, index: number) => void) | null = null;
 
     private _nodes: (Node | null)[] = [null, null, null];
@@ -273,6 +276,29 @@ export class ElvesDetailScene extends Component {
         this.notifyPanels();
         this.onElfChanged?.(entry, this._index);
         void this.loadDetail(entry);
+    }
+
+    // ================= 升级 / 融合后更新 =================
+
+    /** 服务端扫链有延迟，先用链上结果更新等级 */
+    private onUpgraded(elvesId: string, level: number) {
+        this.dataChanged = true;
+        const entry = this._list.find(e => String(e.raw.serverId) === elvesId);
+        if (!entry) return;
+        entry.raw.lv = level;
+        entry.view.num = level;
+        if (entry.asset) entry.asset.lv = level;
+        if (this.current === entry) this.refreshCurrent();
+    }
+
+    /** 去掉被销毁的精灵，切到保留的那只并重新查详情 */
+    private onMerged({ keepId, burnId }: MergeResult) {
+        this.dataChanged = true;
+        const list = this._list.filter(e => String(e.raw.serverId) !== burnId);
+        const kept = list.findIndex(e => String(e.raw.serverId) === keepId);
+        this._loaded.delete(keepId);
+        if (kept >= 0) list[kept].asset = undefined;
+        this.updateList(list, kept >= 0 ? kept : this._index);
     }
 
     // ================= 15-2 详情 =================
@@ -513,6 +539,8 @@ export class ElvesDetailScene extends Component {
             const node = instantiate(prefab);
             node.parent = this.contentRoot;
             this._nodes[index] = node;
+            if (this.property) this.property.onUpgraded = (id, level) => this.onUpgraded(id, level);
+            if (this.merge) this.merge.onMerged = result => this.onMerged(result);
             this.notifyPanel(node);   // 面板创建晚于切换精灵，补一次数据
         }
         this._nodes.forEach((n, i) => {

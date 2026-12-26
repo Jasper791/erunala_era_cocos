@@ -1,6 +1,7 @@
 import type { TokenSymbol } from '../../common/config/contractConfig';
 import { formatUnits } from '../common/utils/number';
 import WalletContract, { DEFAULT_SLIPPAGE_BPS } from './WalletContract';
+import type { SwapReserves } from './WalletContract';
 
 /**
  * 页面字段 ↔ 合约字段 对照（缺的字段统一标 TODO【缺字段】，界面上显示 "--"）：
@@ -23,12 +24,10 @@ import WalletContract, { DEFAULT_SLIPPAGE_BPS } from './WalletContract';
 export interface SwapConfig {
     /** 手续费率，0.003 = 0.30% */
     feeRate: number;
-    /** 池子 ERA 储备（展示单位） */
-    reserveEra: number;
-    /** 池子 ERG 储备（展示单位） */
-    reserveErg: number;
-    /** 滑点保护，0.01 = 1% */
-    slippage: number;
+    /** 池子储备（最小单位整数）和手续费基点，汇率、预计到账都用它做整数运算，避免浮点误差；没加载到时为 null */
+    reserves: SwapReserves | null;
+    /** 滑点保护，基点（100 = 1%） */
+    slippageBps: bigint;
 }
 
 /** 可质押资产（质押卡片） */
@@ -101,9 +100,8 @@ export default class WalletService {
         const r = await WalletContract.getSwapReserves();
         return {
             feeRate: Number(r.feeBps) / 10000,
-            reserveEra: num(r.eraRaw, r.eraDecimals),
-            reserveErg: num(r.ergRaw, r.ergDecimals),
-            slippage: Number(DEFAULT_SLIPPAGE_BPS) / 10000,
+            reserves: r,
+            slippageBps: DEFAULT_SLIPPAGE_BPS,
         };
     }
 

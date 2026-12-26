@@ -1,9 +1,11 @@
 import { _decorator, Component, Label, EditBox, Button, Sprite, SpriteFrame } from 'cc';
 import TokenBalance from '../../../script/common/TokenBalance';
 import type { TokenSymbol } from '../../../common/config/contractConfig';
+import { formatUnits, parseUnits } from '../../../script/common/utils/number';
+import WalletContract from '../../../script/wallet/WalletContract';
 import type { SwapConfig } from '../../../script/wallet/WalletService';
 import { BalanceSummary } from './BalanceSummary';
-import { checkBindings, fmt, setFrame, setText } from './WalletUtil';
+import { checkBindings, fmt, fmtDecimal, setFrame, setText } from './WalletUtil';
 const { ccclass, property } = _decorator;
 
 /** 点确认兑换时调用；抛错时 ExchangeWarp 会把 message 交给 onToast */
@@ -14,6 +16,7 @@ export type ExchangeHandler = (from: TokenSymbol, amount: number) => Promise<voi
  * 负责输入、切换方向、汇率/手续费/预计到账计算和按钮状态；
  * 真正的兑换由外部通过 onExchange 传入。
  * 报价按恒定乘积：扣手续费后 到账 = 输入·R出 / (R入 + 输入)，大额兑换会有价格冲击，所以"预计到账"不是简单的 数量×汇率。
+ * 汇率、手续费、到账都按最小单位整数计算，显示时截断保留 4~6 位小数（fmtDecimal）。
  * TODO【缺节点】滑点（默认 1%）和"最少到账"界面上没有显示位置，需要的话在 Row-002 下面加一行再绑定 minReceiveNum。
  *
  * 编辑器绑定：
@@ -52,7 +55,7 @@ export class ExchangeWarp extends Component {
     onToast: (msg: string) => void = msg => console.log('[ExchangeWarp]', msg);
 
     private fromToken: TokenSymbol = 'ERA';
-    private config: SwapConfig = { feeRate: 0, reserveEra: 0, reserveErg: 0, slippage: 0 };
+    private config: SwapConfig = { feeRate: 0, reserves: null, slippageBps: 0n };
     private busy = false;
 
     protected onLoad() {
@@ -122,9 +125,10 @@ export class ExchangeWarp extends Component {
         const from = this.fromToken;
         const amount = this.inputAmount();
         if (amount <= 0) return this.onToast('请输入兑换数量');
-        if (amount > BalanceSummary.amount(from)) return this.onToast('余额不足');
-        if (this.rate(from) <= 0) return this.onToast('汇率获取失败，请稍后重试');
-        if (this.quote(from, amount) <= 0) return this.onToast('兑换数量过小或池子流动性不足');
+        if (!TokenBalance.get(from)) return this.onToast('余额加载中，请稍后重试');
+        if (amount > BalanceSummary.amount(from)) return this.onToast(`${from} 余额不足`);
+        if (!this.hasRate()) return this.onToast('汇率获取失败，请稍后重试');
+        if (this.quote(from, amount).out === '0') return this.onToast('兑换数量过小或池子流动性不足');
         if (!this.onExchange) return console.error('[ExchangeWarp] 没有设置 onExchange');
 
         this.busy = true;
@@ -147,10 +151,11 @@ export class ExchangeWarp extends Component {
         const from = this.fromToken;
         const to = this.other(from);
         const amount = this.inputAmount();
-        const rate = this.rate(from);
-        const fee = amount * this.config.feeRate;
-        const receive = this.quote(from, amount);
-        const hasRate = rate > 0;
+        const { reserves } = this.config;
+        const hasRate = this.hasRate();
+        const hasQuote = hasRate && amount > 0;
+        const { fee, out, minOut, inDecimals, outDecimals } = this.quote(from, amount);
+        const receiveText = fmtDecimal(formatUnits(out, outDecimals));
 
         setText(this.paySymbol, from);
         setText(this.recvSymbol, to);
@@ -158,17 +163,16 @@ export class ExchangeWarp extends Component {
         setFrame(this.recvIcon, this.frame(to));
         setText(this.payBalance, `余额 ${BalanceSummary.text(from)} ${from}`);
         setText(this.recvBalance, `余额 ${BalanceSummary.text(to)} ${to}`);
-        setText(this.recvNum, hasRate ? fmt(receive) : '0.00');
-        setText(this.rateNum, hasRate ? `1 ${from} ≈ ${fmt(rate, from === 'ERA' ? 2 : 4)} ${to}` : '--');
+        setText(this.recvNum, hasQuote ? receiveText : '0.00');
+        setText(this.rateNum, hasRate ? `1 ${from} ≈ ${fmtDecimal(WalletContract.spotRate(from, reserves!))} ${to}` : '--');
         setText(this.feeTitle, `手续费 (${fmt(this.config.feeRate * 100)}%)`);
-        setText(this.feeNum, amount > 0 ? `${fmt(fee, 4)} ${from}` : '--');
-        setText(this.receiveNum, amount > 0 && hasRate ? `${fmt(receive)} ${to}` : '--');
-        setText(this.minReceiveNum, amount > 0 && hasRate
-            ? `${fmt(receive * (1 - this.config.slippage))} ${to}` : '--');
+        setText(this.feeNum, hasQuote ? `${fmtDecimal(formatUnits(fee, inDecimals))} ${from}` : '--');
+        setText(this.receiveNum, hasQuote ? `${receiveText} ${to}` : '--');
+        setText(this.minReceiveNum, hasQuote ? `${fmtDecimal(formatUnits(minOut, outDecimals))} ${to}` : '--');
 
         if (this.exchangeBtn) {
-            this.exchangeBtn.interactable =
-                !this.busy && hasRate && amount > 0 && receive > 0 && amount <= BalanceSummary.amount(from);
+            // 余额不足、没有汇率时也要能点，由 onClickExchange 提示原因；置灰的话点了没有任何反应
+            this.exchangeBtn.interactable = !this.busy && amount > 0;
         }
         if (this.switchBtn) this.switchBtn.interactable = !this.busy;
     }
@@ -179,20 +183,29 @@ export class ExchangeWarp extends Component {
         return t === 'ERA' ? 'ERG' : 'ERA';
     }
 
-    /** 池子当前价格：1 from ≈ ? to（不含手续费和价格冲击） */
-    private rate(from: TokenSymbol): number {
-        const { reserveEra, reserveErg } = this.config;
-        if (reserveEra <= 0 || reserveErg <= 0) return 0;
-        return from === 'ERA' ? reserveErg / reserveEra : reserveEra / reserveErg;
+    private hasRate(): boolean {
+        const r = this.config.reserves;
+        return !!r && r.eraRaw !== '0' && r.ergRaw !== '0';
     }
 
-    /** 恒定乘积预计到账（展示用，交易时 WalletContract 会用最新储备按最小单位重算） */
-    private quote(from: TokenSymbol, amount: number): number {
-        const { reserveEra, reserveErg, feeRate } = this.config;
-        const [rin, rout] = from === 'ERA' ? [reserveEra, reserveErg] : [reserveErg, reserveEra];
-        const inAfterFee = amount * (1 - feeRate);
-        if (amount <= 0 || rin <= 0 || rout <= 0) return 0;
-        return inAfterFee * rout / (rin + inAfterFee);
+    /**
+     * 手续费、预计到账、最少到账（最小单位整数字符串）。
+     * 和发交易时用同一个公式 WalletContract.quote；发交易时会用最新储备再算一次。
+     */
+    private quote(from: TokenSymbol, amount: number) {
+        const { reserves: r, slippageBps } = this.config;
+        if (!r || !this.hasRate() || amount <= 0) return { fee: '0', out: '0', minOut: '0', inDecimals: 0, outDecimals: 0 };
+        const [rin, rout, inDecimals, outDecimals] = from === 'ERA'
+            ? [r.eraRaw, r.ergRaw, r.eraDecimals, r.ergDecimals] as const
+            : [r.ergRaw, r.eraRaw, r.ergDecimals, r.eraDecimals] as const;
+        const raw = parseUnits(amount.toFixed(Math.min(inDecimals, 8)), inDecimals);
+        const out = WalletContract.quote(raw, rin, rout, r.feeBps);
+        return {
+            fee: (BigInt(raw) * r.feeBps / 10000n).toString(),
+            out,
+            minOut: (BigInt(out) * (10000n - slippageBps) / 10000n).toString(),
+            inDecimals, outDecimals,
+        };
     }
 
     private frame(t: TokenSymbol): SpriteFrame | null {
