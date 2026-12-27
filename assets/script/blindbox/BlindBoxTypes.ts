@@ -13,8 +13,8 @@ export enum BlindBoxType {
     HERO = 4,   // 英雄
 }
 
-/** 抽取次数 */
-export type DrawCount = 1 | 10;
+/** 抽取次数；单次上限由合约的 openBatchMax 决定，不能写死 */
+export type DrawCount = number;
 
 /** 直接取各 item 脚本 setData 的参数类型 */
 export type EquipItemData = Parameters<EquipmentItem['setData']>[0];

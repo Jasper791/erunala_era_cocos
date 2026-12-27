@@ -296,10 +296,17 @@ export class PveUnit extends Component {
     private cleanupSkeleton() {
         try {
             if (this._skeleton) {
+                // 关键: 不能调用 clearTracks(), 这会损坏 WASM 内部状态
+                // 而 Cocos 脏渲染器列表还在下一帧引用这个 Skeleton
+                // 正确做法: 只禁用组件, 让 Cocos 自然跳过渲染
                 this._skeleton.enabled = false;
-                this._skeleton.clearTracks();
             }
         } catch {}
+    }
+
+    /** 销毁前调用: 安全清理 Spine WASM 内存, 防止 destroyAllChildren 后渲染崩溃 */
+    dispose() {
+        this.cleanupSkeleton();
     }
 
     /** 复活时重新启用 Skeleton */
@@ -307,7 +314,6 @@ export class PveUnit extends Component {
         try {
             if (this._skeleton && this._skeleton.skeletonData) {
                 this._skeleton.enabled = true;
-                this._skeleton.clearTracks();
                 this._skeleton.setToSetupPose();
                 this.loop('standby_loop');
             }
@@ -388,7 +394,6 @@ export class PveUnit extends Component {
         if (!skeleton) skeleton = this._drangoNode.addComponent(sp.Skeleton);
         this._skeleton = skeleton;
         skeleton.skeletonData = data;
-        skeleton.clearTracks();
         skeleton.setToSetupPose();
         this.loop('standby_loop');
         skeleton.setCompleteListener(entry => {

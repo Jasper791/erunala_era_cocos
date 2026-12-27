@@ -206,11 +206,11 @@
       "1797386791782": {
         "type": "build",
         "id": "1797386791782",
-        "progress": 1,
-        "state": "success",
+        "progress": 0.6363636363636364,
+        "state": "processing",
         "stage": "build",
-        "message": "2026-12-25 14:12:24 build success in 32 s!",
-        "detailMessage": "builder:build-project-total (31949ms)\r",
+        "message": "runtime-bridge:(onAfterBuild) in 822 ms ✓",
+        "detailMessage": "// ---- build task adsense-h5g-plugin：onAfterBuild ----\r",
         "options": {
           "name": "erunala_era_cocos",
           "server": "",
@@ -391,12 +391,12 @@
           "__version__": "1.3.8",
           "__version": "1.3.8",
           "buildMode": "normal",
-          "__builderUiTaskNavigation": "my2qrsc5-a822tudfaph:3",
-          "__builderUiTaskTime": 1798188111917,
+          "__builderUiTaskNavigation": "my48p98d-gj3pkm5z6s:3",
+          "__builderUiTaskTime": 1798278693384,
           "logDest": "project://temp/builder/log/web-mobile2026-12-16 10-06.log",
           "taskId": "1797386791782"
         },
-        "time": "2026-12-25 14:11:51",
+        "time": "2026-12-26 17:51:33",
         "dirty": false
       }
     }

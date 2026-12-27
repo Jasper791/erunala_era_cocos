@@ -106,6 +106,33 @@ export interface PveFighter {
   star: number;
   hp: number | string;
   maxHp: number | string;
+  /** 攻击（ad 字段） */
+  ad?: number | string;
+  /** 防御成长 */
+  defenceGrowth?: number | string;
+  /** 属性类型 0无 1火 2水 3草 ... */
+  attr?: number;
+  /**  vocation? 职业 */
+  voca?: number;
+  dodge?: number | string;
+  pierce?: number | string;
+  critical?: number | string;
+  speed?: number | string;
+  block?: number | string;
+  curePercent?: number | string;
+  /** 服务端计算后的最终属性（以这个为准） */
+  serverAttr?: {
+    hp: number | string;
+    maxHp: number | string;
+    attack: number | string;
+    defence: number | string;
+    pierce?: number | string;
+    dodge?: number | string;
+    critical?: number | string;
+    speed?: number | string;
+    block?: number | string;
+    curePercent?: number | string;
+  };
 }
 
 /** 12-8 关卡详情（只声明了常用字段，其余见接口文档 17） */

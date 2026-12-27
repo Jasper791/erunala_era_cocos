@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Label, Layout, RichText, instantiate, SpriteFrame, isValid } from 'cc';
+import { _decorator, Component, Node, Label, Layout, RichText, instantiate, SpriteFrame, UITransform, isValid } from 'cc';
 import { EquipmentItem, EquipmentData } from './EquipmentItem';
 const { ccclass, property } = _decorator;
 
@@ -18,15 +18,16 @@ export interface EquipmentDetailData {
     level?: number;             // 等级（决定 EquipmentItem 背景）
     stars?: number;             // 星级
     attrs?: EquipmentAttr[];    // 基础属性
-    equipped?: boolean;         // 是否已穿戴（决定按钮文案 / 是否可修复）
+    equipped?: boolean;         // 是否已穿戴（决定按钮文案，穿戴中不能升级、融合）
+    repairable?: boolean;       // 是否显示修复按钮（有磨损且没有穿戴）
     durability?: number;        // 当前耐久
     maxDurability?: number;     // 最大耐久
 }
 
 /** 耐久有损耗时的高亮颜色 */
 const DAMAGED_COLOR = '#FF3B30';
-/** 一排放 3 个按钮时的缩放 */
-const THREE_BTN_SCALE = 0.75;
+/** 一排按钮的最大总宽，放不下时整排缩小 */
+const BTN_ROW_WIDTH = 600;
 
 @ccclass('EquipmentDetail')
 export class EquipmentDetail extends Component {
@@ -58,7 +59,7 @@ export class EquipmentDetail extends Component {
     @property({ type: Label, tooltip: '穿戴按钮上的文字（可选）' })
     equipBtnLabel: Label | null = null;
 
-    @property({ type: Node, tooltip: '修复按钮 (content/operation-section/xiufu-btn)，仅已装备时显示' })
+    @property({ type: Node, tooltip: '修复按钮 (content/operation-section/xiufu-btn)，可修复时显示' })
     repairBtn: Node | null = null;
 
     @property({ type: Node, tooltip: '遮罩 (mask)，点击关闭' })
@@ -75,13 +76,6 @@ export class EquipmentDetail extends Component {
     private _onMerge: ((data: EquipmentDetailData) => void) | null = null;
 
     get data() { return this._data; }
-
-    /** 是否有耐久损耗 */
-    get isDamaged(): boolean {
-        const d = this._data;
-        if (!d || d.durability == null || d.maxDurability == null) return false;
-        return d.durability < d.maxDurability;
-    }
 
     onLoad() {
         this.bindButtons();
@@ -169,17 +163,15 @@ export class EquipmentDetail extends Component {
                 this.durabilityText.string = `耐久度：${cur}/${maxDurability}`;
             }
         }
-        this.refreshRepairBtn();
     }
 
-    /** 设置穿戴状态（改变按钮文案，并决定是否显示修复按钮） */
+    /** 设置穿戴状态（改变按钮文案和显示哪些按钮） */
     setEquipped(equipped: boolean) {
         if (this._data) this._data.equipped = equipped;
         if (this.equipBtnLabel) {
             this.equipBtnLabel.string = equipped ? '卸下' : '穿戴';
         }
-        this.refreshRepairBtn();
-        this.refreshExtraBtns();
+        this.refreshBtns();
     }
 
     /** 预制体里没有绑定的按钮，按节点名查找 */
@@ -199,7 +191,7 @@ export class EquipmentDetail extends Component {
                 this.createBtn('融合', () => this._data && this._onMerge?.(this._data)),
             ];
         }
-        this.refreshExtraBtns();
+        this.refreshBtns();
     }
 
     private createBtn(text: string, onClick: () => void): Node {
@@ -211,19 +203,16 @@ export class EquipmentDetail extends Component {
         return btn;
     }
 
-    private refreshExtraBtns() {
-        if (!this._extraBtns.length) return;
-        const show = !this._data?.equipped;
-        const layout = this.equipBtn.parent!.getComponent(Layout);
-        if (layout) layout.affectedByScale = true;
-        this._extraBtns.forEach(btn => { btn.active = show; });
-        [this.equipBtn, ...this._extraBtns].forEach(btn => btn.setScale(show ? THREE_BTN_SCALE : 1, show ? THREE_BTN_SCALE : 1, 1));
-    }
+    private refreshBtns() {
+        if (this.repairBtn) this.repairBtn.active = !!this._data?.repairable;
+        this._extraBtns.forEach(btn => { btn.active = !this._data?.equipped; });
 
-    /** 仅已装备且有耐久数据时显示修复按钮 */
-    private refreshRepairBtn() {
-        if (!this.repairBtn) return;
-        this.repairBtn.active = !!this._data?.equipped && this._data.durability != null;
+        const layout = this.equipBtn?.parent?.getComponent(Layout);
+        if (layout) layout.affectedByScale = true;
+        const btns = [this.equipBtn, this.repairBtn, ...this._extraBtns].filter(btn => btn?.active) as Node[];
+        const width = btns.reduce((sum, btn) => sum + (btn.getComponent(UITransform)?.width ?? 0), 0);
+        const scale = Math.min(1, BTN_ROW_WIDTH / Math.max(1, width));
+        btns.forEach(btn => btn.setScale(scale, scale, 1));
     }
 
     /** 穿戴 / 卸下按钮回调 */
@@ -231,7 +220,7 @@ export class EquipmentDetail extends Component {
         this._onEquip = cb;
     }
 
-    /** 修复按钮回调（外部扣费/请求成功后，请调用 setDurability(max, max)） */
+    /** 修复按钮回调 */
     setRepairCallback(cb: (data: EquipmentDetailData) => void) {
         this._onRepair = cb;
     }
@@ -259,9 +248,7 @@ export class EquipmentDetail extends Component {
     }
 
     private onRepairClick() {
-        if (!this._data || !this._data.equipped) return;
-        // 耐久已满，无需修复
-        if (!this.isDamaged) return;
+        if (!this._data?.repairable) return;
         this._onRepair?.(this._data);
     }
 

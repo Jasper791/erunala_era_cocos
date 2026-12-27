@@ -231,7 +231,7 @@ export class ExchangeWarp extends Component {
         setFrame(this.recvIcon, this.frame(to));
         setText(this.payBalance, `余额 ${BalanceSummary.text(from)} ${from}`);
         setText(this.recvBalance, `余额 ${BalanceSummary.text(to)} ${to}`);
-        setText(this.recvNum, hasQuote ? receiveText : '0.00');
+        setText(this.recvNum, hasQuote ? receiveText : '0.0000');
         setText(this.rateNum, hasRate ? `1 ${from} ≈ ${fmtDecimal(WalletContract.spotRate(from, reserves!))} ${to}` : '--');
         setText(this.feeTitle, `手续费 (${fmt(this.config.feeRate * 100)}%)`);
         setText(this.feeNum, hasQuote ? `${fmtDecimal(formatUnits(fee, inDecimals))} ${from}` : '--');

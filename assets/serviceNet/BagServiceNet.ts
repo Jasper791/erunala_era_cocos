@@ -188,6 +188,7 @@ export default class BagServiceNet extends ServiceNetBasic {
     return BagServiceNet.request(BagCmd.QueryDetail, "背包物品详情", {
       data: JSON.stringify({ assetType, assetId }),
     }).then((detail) => {
+      console.log(`[BagServiceNet] 背包物品详情 assetType=${assetType} assetId=${assetId} 返回数据:`, JSON.stringify(detail));
       if (!isAsset(detail, assetType) || detail.assetId !== assetId) throw new Error("背包物品详情格式错误");
       return detail as BagAsset;
     });

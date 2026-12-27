@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Label, SpriteFrame, EventTouch, RichText } from 'cc';
+import { _decorator, Button, Component, Node, Label, SpriteFrame, EventTouch, RichText } from 'cc';
 import { PropItem, PropItemData } from './PropItem';
 import { NumberInput } from '../number-input/NumberInput';
 const { ccclass, property } = _decorator;
@@ -50,6 +50,19 @@ export class PropUsePop extends Component {
             console.warn('[PropUsePop] mask 未绑定，无法点击空白处关闭，请绑定 mask 或使用关闭按钮 onClickCloseBtn');
         }
         this.mask?.on(Node.EventType.TOUCH_END, this.onMaskTouchEnd, this);
+        this.bindButton('content/use-button', this.onClickUseBtn);
+        this.bindButton('content/input/minButton', this.onClickMinBtn);
+        this.bindButton('content/input/maxButton', this.onClickMaxBtn);
+    }
+
+    /** 预制体里没有给按钮配置点击事件，在这里绑定；编辑器里配置过的不重复绑定 */
+    private bindButton(path: string, handler: () => void) {
+        const button = this.node.getChildByPath(path)?.getComponent(Button);
+        if (!button) {
+            console.error(`[PropUsePop] 找不到按钮 ${path}`);
+            return;
+        }
+        if (button.clickEvents.length === 0) button.node.on(Button.EventType.CLICK, handler, this);
     }
 
     onDestroy() {
@@ -110,7 +123,7 @@ export class PropUsePop extends Component {
         this.closePop();
     }
 
-    // ---------- 按钮事件（在编辑器中绑定） ----------
+    // ---------- 按钮事件（使用、MAX、MIN 在 onLoad 里绑定） ----------
     /** 点击关闭按钮 */
     onClickCloseBtn() {
         this.closePop();

@@ -82,7 +82,7 @@ export class BlindBoxTab {
 
 /**
  * 盲盒页面：进入后显示我的盲盒列表，点哪一行就拆哪个盲盒。
- * 拆盒流程：点“拆盲盒” → 拆盒页面 blind-open（静止）→ 点拆1次 / 拆10次后播放动画
+ * 拆盒流程：点“拆盲盒” → 拆盒页面 blind-open（静止）→ 点拆1次 / 拆N次（N 为合约的单次上限）后播放动画
  *   → 成功后显示结果页 blinde-box-result；取消或异常时停止动画，留在拆盒页面。
  * 列表、标题、数量、页签和三个弹窗没有拖引用时，会按场景里的节点名自动查找。
  */
@@ -349,7 +349,10 @@ export class BlindBox extends Component {
                 return;
             }
             const type = await this._resolveType(boxIdText);
-            if (type !== null && isValid(this, true)) this._showOpenPage(boxIdText, type);
+            if (type === null || !isValid(this, true)) return;
+            // 上限在合约上可以调整，每次打开都重新查
+            await LoadingManager.run(() => BlindBoxOpen.loadMaxCount(boxIdText), '加载中');
+            if (isValid(this, true)) this._showOpenPage(boxIdText, type);
         } catch (err) {
             console.error('[BlindBox] 打开拆盒页面失败', err);
             if (isValid(this, true)) ToastManager.show(errorText(err));
@@ -420,12 +423,13 @@ export class BlindBox extends Component {
 
     // ================= 拆盒 =================
 
-    /** 打开拆盒页面，盒子和光静止，等玩家点拆1次 / 拆10次 */
+    /** 打开拆盒页面，盒子和光静止，等玩家点拆1次 / 拆N次 */
     private _showOpenPage(boxIdText: string, type: BlindBoxType, fade = true) {
         if (!this.openPage) throw new Error('场景里没有找到拆盒页面 blind-open');
         const tab = this._tabOf(type);
         this.openPage.open({
             own: this._own?.[boxIdText] ?? '0',
+            maxCount: BlindBoxOpen.getMaxCount(boxIdText),
             background: tab?.progressBg,
             box: tab?.progressBox,
             glow: tab?.progressGlow,
@@ -463,7 +467,7 @@ export class BlindBox extends Component {
     }
 
     /**
-     * 拆盒页面点“拆1次 / 拆10次”：播放动画 → 钱包签名（显示 Loading）→ 轮询结果 → 加载奖励 → 显示结果页。
+     * 拆盒页面点“拆1次 / 拆N次”：播放动画 → 钱包签名（显示 Loading）→ 轮询结果 → 加载奖励 → 显示结果页。
      * 取消签名、交易失败或报错时停止动画，留在拆盒页面可以重试。
      * 玩家中途关闭页面则停止等待，已广播的交易留在待确认列表，下次点该盲盒时补查。
      */
@@ -512,7 +516,11 @@ export class BlindBox extends Component {
                 ToastManager.show('开盒成功，但奖励显示失败，请到背包查看');
                 return;
             }
-            if (!closed) page.stopDraw();
+            if (!closed) {
+                page.stopDraw();
+                // 发交易前会重新查上限，页面打开期间合约改过的话在这里更新按钮
+                page.setMaxCount(BlindBoxOpen.getMaxCount(boxIdText));
+            }
             // 关掉页面后再在钱包里取消，不用提示
             if (ContractHelper.isRejected(err)) {
                 if (!closed) ToastManager.show('已取消开盒');

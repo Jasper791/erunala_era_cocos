@@ -5,13 +5,15 @@ import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
 import type { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
 import { getConfig } from '../../common/Config';
 import { util } from '../../common/util/Util';
-import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
+import ElvesServiceNet, { ElvesUseScene } from '../../serviceNet/ElvesServiceNet';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { elvesStatusOf } from '../elves/ElvesView';
 import ElvesContract, { isElvesBurned } from '../elves/ElvesContract';
 import BagServiceNet, { BagAssetType } from '../../serviceNet/BagServiceNet';
 const { ccclass, property } = _decorator;
+
+const STATUS_PAGE_SIZE = 100;
 
 /** 阵营文案 → CategoryFilters.keys 里的 key（与 ElvesScene 保持一致） */
 const CAMP_TO_KEY: Record<string, string> = {
@@ -93,6 +95,8 @@ export class MergeScene extends Component {
     private _defaultIcon: SpriteFrame | null = null;
     /** serverId → 状态文字（挖矿中/出战等），来自背包 15-1 接口 */
     private _statusMap = new Map<string, string>();
+    /** 可融合（闲置）的精灵编号，来自 3-5 融合场景；null 表示没查到，此时都不能选 */
+    private _idleIds: Set<string> | null = null;
 
     get maxSelect() { return this.seatNodes.length; }
 
@@ -207,6 +211,7 @@ export class MergeScene extends Component {
             await LoadingManager.run(() => Promise.all([
                 ElvesServiceNet.queryElvesAll(),
                 this.loadElvesStatusMap(),
+                this.loadIdleIds(),
             ]), '加载中');
             if (token !== this._loadToken) return;
             const config = getConfig();
@@ -223,16 +228,43 @@ export class MergeScene extends Component {
     private async loadElvesStatusMap() {
         this._statusMap.clear();
         try {
-            const page = await BagServiceNet.queryPage(BagAssetType.Elves, 1, 100);
-            for (const vo of page.list) {
-                const status = elvesStatusOf(vo);
-                if (status && status.code > 0) {
-                    this._statusMap.set(String(vo.assetId), status.name);
+            for (let page = 1, more = true; more; page++) {
+                const result = await BagServiceNet.queryPage(BagAssetType.Elves, page, STATUS_PAGE_SIZE);
+                for (const vo of result.list) {
+                    const status = elvesStatusOf(vo);
+                    if (status && status.code > 0) {
+                        this._statusMap.set(String(vo.assetId), status.name);
+                    }
                 }
+                more = result.list.length > 0 && page * result.size < result.total;
             }
         } catch (e) {
             console.warn('[Merge] 加载精灵状态失败（不影响列表显示）:', e);
         }
+    }
+
+    /** 查询可融合的精灵：服务端已排除挖矿、挂单、繁殖、出战等占用中的 */
+    private async loadIdleIds() {
+        this._idleIds = null;
+        try {
+            const ids = new Set<string>();
+            for (let page = 1, more = true; more; page++) {
+                const result = await ElvesServiceNet.queryElvesByScene(ElvesUseScene.Merge, page, STATUS_PAGE_SIZE);
+                result.list.forEach(vo => ids.add(vo.assetId));
+                more = result.list.length > 0 && page * result.size < result.total;
+            }
+            this._idleIds = ids;
+        } catch (e) {
+            console.warn('[Merge] 查询可融合精灵失败:', e);
+        }
+    }
+
+    /** 不能选的原因，可以选时返回空串 */
+    private blockReason(id: number | string): string {
+        if (!this._idleIds) return '精灵状态暂时无法确认，请重新进入页面再试';
+        if (this._idleIds.has(String(id))) return '';
+        const status = this._statusMap.get(String(id));
+        return status ? `该精灵${status}，只有闲置的精灵才能融合` : '该精灵不是闲置状态，不能融合';
     }
 
     /** ElvesCreateData → 列表条目（含卡片显示数据 + 分类） */
@@ -360,6 +392,11 @@ export class MergeScene extends Component {
             item.setSelected(false);
         } else {
             // 未选中 → 选中
+            const reason = this.blockReason(id);
+            if (reason) {
+                this.toast(reason);
+                return;
+            }
             if (this._selectedIds.length >= this.maxSelect) {
                 this.toast(`座位已满（最多 ${this.maxSelect} 个）`);
                 return;

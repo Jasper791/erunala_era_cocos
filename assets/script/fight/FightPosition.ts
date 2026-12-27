@@ -1,4 +1,4 @@
-const COL_X = 430
+const COL_X = 340
 const ROW_GAP = 370
 const ROW0_Y = 300
 

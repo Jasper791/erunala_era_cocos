@@ -103,10 +103,10 @@ export class ElvesEquipment extends Component {
         if (!this.checkWorn()) return;
         const arms = this._arms!;
         void this.run(async () => {
-            const armsId = arms.length === 1 ? arms[0] : await pickWornArms('选择要卸下的装备', arms);
-            if (!armsId) return '';
-            await ArmsContract.unequip(armsId);
-            return '已卸下';
+            const ids = arms.length === 1 ? arms : await pickWornArms(arms, this.unwearBtn!.node);
+            if (!ids.length) return '';
+            await ArmsContract.unequip(ids);
+            return ids.length > 1 ? `已卸下 ${ids.length} 件` : '已卸下';
         });
     }
 
@@ -139,8 +139,8 @@ export class ElvesEquipment extends Component {
 
     private onRepair() {
         if (!this.checkWorn()) return;
-        // TODO【缺接口】装备合约没有单独的修复方法，只有融合会修复磨损
-        ToastManager.show('装备修复暂未开放');
+        // 合约不允许修复穿戴中的装备
+        ToastManager.show('穿戴中的装备不能修复，请先卸下，再到背包的装备详情里修复');
     }
 
     private checkWorn(): boolean {

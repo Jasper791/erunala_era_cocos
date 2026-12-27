@@ -9,15 +9,18 @@ import { compareUint, formatUnits, isUint, multiplyUint } from "../common/utils/
 import { COST_STORAGE_ABI } from "../elves/ElvesContract";
 
 /**
- * 装备合约 ArmsService：穿戴 equipArms、卸下 unequipArms、升级 upgradeArms、融合 mergeArms。
+ * 装备合约 ArmsService：穿戴、卸下（可批量）、升级、融合、修复（可批量）。
+ * 完整 ABI 见 abis/ArmsService.json，这里只声明用到的方法。
  *
- * TODO【缺数据】文档里的 abis/ArmsService.json 没有放进项目，这里只声明用到的方法。
- *   上面 4 个方法的签名来自文档；费用、等级、穿戴状态的查询方法文档没写，
- *   是对照测试网合约的调用过程确认的，拿到完整 ABI 后核对一次。
+ * TODO【缺数据】ArmsStorage 和费用合约的 ABI 没给，下面这两个合约的查询方法
+ *   是对照测试网合约的调用过程确认的，拿到 ABI 后核对一次。
  */
 const SERVICE_ABI = [
   abiMethod("equipArms", ["uint256", "uint256", "uint256"]),
   abiMethod("unequipArms", ["uint256"]),
+  abiMethod("unequipArmsBatch", ["uint256[]"]),
+  abiMethod("repairArms", ["uint256"], [], "payable"),
+  abiMethod("repairArmsBatch", ["uint256[]"], [], "payable"),
   abiMethod("upgradeArms", ["uint256", "uint256"], [], "payable"),
   abiMethod("mergeArms", ["uint256", "uint256"], [], "payable"),
   abiMethod("MAX_ARMS_LEVEL", [], ["uint256"]),
@@ -27,7 +30,7 @@ const SERVICE_ABI = [
 ];
 
 const ARMS_STORAGE_ABI = [
-  // [1] armsType，[2] 等级
+  // [1] armsType，[2] 等级，[4] 磨损
   abiMethod("getArmsInfo", ["uint256"], Array(11).fill("uint256")),
   abiMethod("isArmsEquipped", ["uint256"], ["bool"]),
   // 英雄 / 精灵身上的装备编号
@@ -44,6 +47,9 @@ const COST_ABI = [
 /** getCostTier 的费用类型 */
 const COST_TYPE_UPGRADE = "5";
 const COST_TYPE_MERGE = "6";
+const COST_TYPE_REPAIR = "7";
+/** 批量卸下、批量修复单次最多件数，与合约 MAX_BATCH 一致 */
+export const ARMS_BATCH_MAX = 20;
 /** 钱包没响应时不能一直等 */
 const READ_TIMEOUT = 8000;
 
@@ -56,6 +62,8 @@ export enum ArmsHostType {
 export interface ArmsState {
   type: number;
   level: number;
+  /** 磨损，0 表示不需要修复 */
+  abrase: number;
   worn: boolean;
 }
 
@@ -110,6 +118,15 @@ export default class ArmsContract {
     return this.query(() => this.readHostArms(hostType, hostId));
   }
 
+  /** 从中找出有磨损的装备 */
+  static getDamaged(armsIds: string[]): Promise<Set<string>> {
+    return this.query(async () => {
+      const storage = await this.storage();
+      const infos: any[] = await Promise.all(armsIds.map(id => storage.methods.getArmsInfo(id).call()));
+      return new Set(armsIds.filter((_, i) => Number(infos[i][4]) > 0));
+    });
+  }
+
   // ================= 穿戴 / 卸下 =================
 
   /** 穿戴装备，等交易上链成功后返回 true；玩家不同意授权时返回 false */
@@ -135,17 +152,56 @@ export default class ArmsContract {
     });
   }
 
-  static unequip(armsId: string): Promise<void> {
+  /** 卸下一件或多件，多件时只签名一次，任何一件失败则全部不卸 */
+  static unequip(armsIds: string[]): Promise<void> {
     return this.exclusive("卸下", () => LoadingManager.run(async () => {
+      this.checkBatch(armsIds);
       const wallet = await this.connect();
-      await this.checkOwner(wallet, armsId);
-      if (!(await this.readState(armsId)).worn) {
-        wornIds.set(armsId, false);
-        throw new Error("该装备没有被穿戴");
-      }
-      await this.send(wallet, "unequipArms", [armsId], "0", "请在钱包中确认卸下");
-      wornIds.set(armsId, false);
+      await Promise.all(armsIds.map(async id => {
+        await this.checkOwner(wallet, id);
+        if ((await this.readState(id)).worn) return;
+        wornIds.set(id, false);
+        throw new Error(`装备 #${id} 没有被穿戴`);
+      }));
+      const [method, arg] = armsIds.length === 1 ? ["unequipArms", armsIds[0]] : ["unequipArmsBatch", armsIds];
+      await this.send(wallet, method as string, [arg], "0", "请在钱包中确认卸下");
+      armsIds.forEach(id => wornIds.set(id, false));
     }, "处理中"));
+  }
+
+  // ================= 修复 =================
+
+  /**
+   * 修复一件或多件，把磨损归零：查费用 → 玩家确认 → 签名 → 等上链。玩家取消时返回 false。
+   * 多件时只签名一次，任何一件失败则全部不修。穿戴中的装备要先卸下
+   */
+  static repair(parent: Node, armsIds: string[]): Promise<boolean> {
+    return this.exclusive("修复", async () => {
+      this.checkBatch(armsIds);
+      const load = async (wallet: string) => {
+        const states = await Promise.all(armsIds.map(id => this.checkFree(wallet, id)));
+        const intact = states.findIndex(s => s.abrase === 0);
+        if (intact >= 0) throw new Error(`装备 #${armsIds[intact]} 没有磨损，无需修复`);
+        // 多件时单价统一按其中最高等级取档
+        const level = Math.max(...states.map(s => s.level));
+        return this.readFee(wallet, COST_TYPE_REPAIR, level, armsIds.length, "修复");
+      };
+      const fee = await LoadingManager.run(async () => load(await this.connect()), "加载中");
+      const agreed = await util.message.confirmData(parent, {
+        title: "确认修复",
+        message: (armsIds.length === 1 ? `装备 #${armsIds[0]}\n` : `共 ${armsIds.length} 件装备，单价按其中最高等级计算\n`)
+          + `费用：${fee.text}`,
+      });
+      if (!agreed) return false;
+
+      await LoadingManager.run(async () => {
+        const wallet = await this.connect();
+        if ((await load(wallet)).raw !== fee.raw) throw new Error("修复费用已变化，请重新确认");
+        const [method, arg] = armsIds.length === 1 ? ["repairArms", armsIds[0]] : ["repairArmsBatch", armsIds];
+        await this.send(wallet, method as string, [arg], fee.raw, "请在钱包中确认修复");
+      }, "处理中");
+      return true;
+    });
   }
 
   // ================= 升级 =================
@@ -247,7 +303,7 @@ export default class ArmsContract {
     const [info, worn] = await Promise.all([
       storage.methods.getArmsInfo(armsId).call(), storage.methods.isArmsEquipped(armsId).call(),
     ]);
-    return { type: Number(info[1]), level: Number(info[2]), worn: !!worn };
+    return { type: Number(info[1]), level: Number(info[2]), abrase: Number(info[4]), worn: !!worn };
   }
 
   private static async readHostArms(hostType: ArmsHostType, hostId: string): Promise<string[]> {
@@ -257,6 +313,11 @@ export default class ArmsContract {
     return ids.map(String);
   }
 
+  private static checkBatch(armsIds: string[]): void {
+    if (!armsIds.length) throw new Error("请选择装备");
+    if (armsIds.length > ARMS_BATCH_MAX) throw new Error(`一次最多选择 ${ARMS_BATCH_MAX} 件装备`);
+  }
+
   private static async checkOwner(wallet: string, armsId: string): Promise<void> {
     if (!isUint(armsId)) throw new Error("装备编号无效");
     if (!sameAddress(await ContractHelper.nftOwner(ARMS_CONTRACT.Nft, armsId), wallet)) {
@@ -264,7 +325,7 @@ export default class ArmsContract {
     }
   }
 
-  /** 穿戴、升级、融合都要求装备属于当前钱包且没有被穿戴 */
+  /** 穿戴、升级、融合、修复都要求装备属于当前钱包且没有被穿戴 */
   private static async checkFree(wallet: string, armsId: string): Promise<ArmsState> {
     await this.checkOwner(wallet, armsId);
     const state = await this.readState(armsId);
@@ -326,7 +387,7 @@ export default class ArmsContract {
   }
 
   /** 先模拟执行一次，合约会拒绝时直接提示，不让玩家白付网络费用 */
-  private static async send(wallet: string, method: string, args: string[], value: string, loadingText: string): Promise<void> {
+  private static async send(wallet: string, method: string, args: any[], value: string, loadingText: string): Promise<void> {
     const contract = this.service();
     await contract.methods[method](...args).call({ from: wallet, value });
     await ContractHelper.send({ contract, method, args, from: wallet, value, loadingText, waitReceipt: true });

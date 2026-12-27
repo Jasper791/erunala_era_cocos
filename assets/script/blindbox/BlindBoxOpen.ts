@@ -61,6 +61,26 @@ export default class BlindBoxOpen {
   /** 已广播但没拿到最终结果的开盒交易，key 为 boxIdText */
   private static pendingByBox = new Map<string, PendingOpen>();
 
+  /** 合约当前的单次开盒上限，每次查 9-9 时更新；key 为 boxIdText */
+  private static maxCounts = new Map<string, number>();
+
+  /** 最近一次查到的单次开盒上限；还没查到时为 undefined */
+  static getMaxCount(boxIdText: string): number | undefined {
+    return this.maxCounts.get(boxIdText);
+  }
+
+  /** 查询单次开盒上限（9-9 的 openInfo.maxCount，取自链上 openBatchMax） */
+  static async loadMaxCount(boxIdText: string): Promise<number | undefined> {
+    this.saveMaxCount(boxIdText, (await BlindBoxServiceNet.queryBoxDetail(boxIdText)).openInfo?.maxCount);
+    return this.getMaxCount(boxIdText);
+  }
+
+  private static saveMaxCount(boxIdText: string, maxCount: string | undefined): void {
+    const value = Number(maxCount);
+    if (isUint(maxCount) && Number.isSafeInteger(value) && value > 0) this.maxCounts.set(boxIdText, value);
+    else this.maxCounts.delete(boxIdText);
+  }
+
   static getPendingTransaction(boxIdText: string): string | undefined {
     return this.pendingByBox.get(boxIdText)?.transactionHash;
   }
@@ -161,6 +181,7 @@ export default class BlindBoxOpen {
     if (!detail.canOpen) throw new Error(detail.reason || "当前盲盒暂不可开盒");
 
     const info = detail.openInfo!;
+    this.saveMaxCount(boxIdText, info.maxCount);
     const parameters = info.parameters.map(value => value.replace(/^_/, "").toLowerCase()).join(",");
     if (parameters !== "boxid,prizetype,count") throw new Error("9-9 返回的 openBox 参数顺序与合约 ABI 不匹配");
     if (info.minCount !== undefined && !(count >= info.minCount)) throw new Error(`开盒数量不能少于 ${info.minCount}`);

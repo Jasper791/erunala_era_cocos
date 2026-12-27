@@ -145,6 +145,7 @@ export class MapComponent extends Component {
         const leftAttack = 12 * bossLv / (bossLv + 20) * bossLv
         common.leftElvesQueue = userElves
             .filter((e: any) => !!e && !!e.id)
+            .slice(0, 6)
             .map((e: any, i: number) => {
                 const baseExtra = e.extra ? { ...e.extra } : {}
                 if (!baseExtra.maxHp) baseExtra.maxHp = leftMaxHp

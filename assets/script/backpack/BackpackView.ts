@@ -17,7 +17,9 @@ import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager
 import { ElveItem } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
 import ArmsContract, { ArmsHostType, isArmsBurned, isArmsWorn } from '../arms/ArmsContract';
 import type { ArmsState } from '../arms/ArmsContract';
-import { armsTypeOf, pickArms, pickIdleElves } from '../arms/ArmsPicker';
+import ExpContract from '../exp/ExpContract';
+import type { ExpPack } from '../exp/ExpContract';
+import { armsTypeOf, pickArms, pickDamagedArms, pickIdleElves } from '../arms/ArmsPicker';
 import { ELVES_SEX_NAME, elvesAttrNameOf, elvesStarOf, elvesStatusOf, loadElvesIcon, toElvesView } from '../elves/ElvesView';
 
 const { ccclass, property } = _decorator;
@@ -26,12 +28,12 @@ const { ccclass, property } = _decorator;
 const TAB_CONFIG: BagAssetType[] = [
     BagAssetType.Prop,
     BagAssetType.Equipment,
-    BagAssetType.Elves,
+    // BagAssetType.Elves,   // 精灵只在精灵页面查看
     // BagAssetType.Hero,
 ];
 
-/** 打开背包时默认选中的分类（文档约定为精灵） */
-const DEFAULT_TAB: BagAssetType = BagAssetType.Elves;
+/** 打开背包时默认选中的分类 */
+const DEFAULT_TAB: BagAssetType = BagAssetType.Prop;
 
 const PAGE_SIZE = 40;
 /** 精灵卡片比道具格子宽，间距收窄到 20 才能一行放 4 张（与精灵列表页一致） */
@@ -366,7 +368,7 @@ export class BackpackView extends Component {
         this._openingDetail = true;
         const token = this._renderToken;
         try {
-            const [detail, icon, arms] = await LoadingManager.run(() => Promise.all([
+            const [detail, icon, arms, pack] = await LoadingManager.run(() => Promise.all([
                 BagServiceNet.queryDetail(vo.assetType, vo.assetId),
                 this.loadIcon(vo),
                 // 服务端扫链有延迟，装备的等级和穿戴状态以链上为准；查不到时用服务端的
@@ -374,10 +376,15 @@ export class BackpackView extends Component {
                     console.warn('[BackpackView] 查询装备链上状态失败', e);
                     return null;
                 }) : null,
+                // 返回 null 表示不是经验包，undefined 表示没查到
+                vo.assetType === BagAssetType.Prop ? ExpContract.getPack(vo.assetId).catch((e): undefined => {
+                    console.warn('[BackpackView] 查询经验包信息失败', e);
+                    return undefined;
+                }) : null,
             ]), '加载中');
             console.log(`[BackpackView] 15-2 物品详情 assetType=${vo.assetType} assetId=${vo.assetId}:`, JSON.parse(JSON.stringify(detail)));
             if (token !== this._renderToken) return;   // 已切换分类或离开页面
-            this.showDetail(arms ? { ...detail, lv: arms.level } : detail, icon, arms);
+            this.showDetail(arms ? { ...detail, lv: arms.level } : detail, icon, arms, pack);
         } catch (e: any) {
             console.error('[BackpackView] 加载物品详情失败', e);
             if (token !== this._renderToken) return;
@@ -394,19 +401,28 @@ export class BackpackView extends Component {
         }
     }
 
-    private showDetail(vo: BagAsset, icon: SpriteFrame | null, arms: ArmsState | null) {
+    private showDetail(vo: BagAsset, icon: SpriteFrame | null, arms: ArmsState | null, pack: ExpPack | null | undefined) {
         if (vo.assetType === BagAssetType.Prop && this.propUsePop) {
+            if (pack?.balance === '0') {
+                this.toast('该经验包已用完，背包数量稍后更新');
+                return;
+            }
             this.propUsePop.openPop(
                 {
                     id: vo.assetId as any,
                     name: assetName(vo),
-                    desc: [vo.description, ...this.attrsOf(vo).map(a => `${a.name} ${a.value}`)].filter(Boolean).join('\n'),
-                    count: Number(vo.quantity),
+                    desc: [
+                        vo.description,
+                        ...this.attrsOf(vo).map(a => `${a.name} ${a.value}`),
+                        pack ? `每个可获得 ${pack.exp} 钱包经验` : '',
+                    ].filter(Boolean).join('\n'),
+                    // 服务端扫链有延迟，经验包数量以链上为准
+                    count: Number(pack?.balance ?? vo.quantity),
                     quality: tierOf(vo),
                     icon,
                 },
-                // 背包接口只读，没有扣除道具的接口，不能在本地假扣数量
-                () => this.toast('道具使用暂未开放'),
+                // 目前只有经验包能使用；没查到时交给 usePack 重新核对
+                (_, count) => pack === null ? this.toast('该道具暂不能使用') : void this.useExpPack(vo.assetId, count),
             );
             return;
         }
@@ -414,10 +430,14 @@ export class BackpackView extends Component {
             const id = vo.assetId;
             const worn = arms?.worn ?? isArmsWorn(id, vo.wear);
             this.equipmentDetail.setEquipCallback(() => this.runArms(() => worn ? this.unequipArms(id) : this.equipArms(id)));
+            this.equipmentDetail.setRepairCallback(() => this.runArms(() => this.repairArms(id)));
             this.equipmentDetail.setGrowCallbacks(
                 () => this.runArms(() => this.upgradeArms(id)),
                 () => this.runArms(() => this.mergeArms(id, arms?.type)),
             );
+            const attrs = this.attrsOf(vo);
+            const damaged = !!arms && arms.abrase > 0;
+            if (damaged) attrs.push({ name: '磨损', value: `${arms.abrase}${worn ? '（卸下后可修复）' : ''}` });
             this.equipmentDetail.show({
                 id: vo.assetId as any,
                 name: assetName(vo),
@@ -426,8 +446,9 @@ export class BackpackView extends Component {
                 icon,
                 level: tierOf(vo),
                 stars: 0,
-                attrs: this.attrsOf(vo),
+                attrs,
                 equipped: worn,
+                repairable: damaged && !worn,
             });
             return;
         }
@@ -443,6 +464,19 @@ export class BackpackView extends Component {
             title: assetName(vo),
             message: lines.filter(Boolean).join('\n') || '暂无介绍',
         });
+    }
+
+    // ================= 道具操作 =================
+
+    private async useExpPack(propId: string, count: number) {
+        try {
+            const gained = await ExpContract.usePack(this.root, propId, count);
+            if (gained === null) return;
+            this.toast(`使用成功，获得 ${gained} 钱包经验`);
+            if (isValid(this.node)) await this.refreshTypes([BagAssetType.Prop]);
+        } catch (e) {
+            this.toast(this.messageOf(e));
+        }
     }
 
     // ================= 装备操作 =================
@@ -472,8 +506,15 @@ export class BackpackView extends Component {
     }
 
     private async unequipArms(id: string): Promise<string | null> {
-        await ArmsContract.unequip(id);
+        await ArmsContract.unequip([id]);
         return '已卸下';
+    }
+
+    /** 还有其他磨损的装备时可以一起修复 */
+    private async repairArms(id: string): Promise<string | null> {
+        const ids = await pickDamagedArms(id, this.equipmentDetail!.equipBtn);
+        if (!ids.length) return null;
+        return await ArmsContract.repair(this.root, ids) ? '修复成功' : null;
     }
 
     private async upgradeArms(id: string): Promise<string | null> {

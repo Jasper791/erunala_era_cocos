@@ -16,7 +16,7 @@ const { ccclass, property } = _decorator;
 const ELF_ITEM_PREFAB_PATH = 'prefab-resource/elves/elves-item/ElveItem';
 const PAGE_SIZE = 40;
 
-/** 两个槽位：A 在上，B 在下 */
+/** 两个槽位：A 在上，固定为当前精灵；B 在下，由玩家选择 */
 interface Slot {
     addBtn: Node;
     holder: Node;
@@ -26,11 +26,11 @@ interface Slot {
 
 /**
  * 精灵详情「融合」面板。节点全部在编辑器里挂载。
- * 上槽默认放当前精灵（空闲时），下槽选择另一只
+ * 上槽固定显示详情页当前精灵，下槽选择另一只同类型的
  */
 @ccclass('ElvesMerge')
 export class ElvesMerge extends Component {
-    @property({ type: Node, tooltip: '上槽 "+" 按钮' })
+    @property({ type: Node, tooltip: '上槽 "+" 按钮（上槽固定为当前精灵，始终隐藏）' })
     addBtnA: Node = null!;
 
     @property({ type: Node, tooltip: '上槽精灵容器（选中后精灵显示在这里）' })
@@ -92,7 +92,8 @@ export class ElvesMerge extends Component {
             { addBtn: this.addBtnA, holder: this.holderA, elf: null, item: null },
             { addBtn: this.addBtnB, holder: this.holderB, elf: null, item: null },
         ];
-        this._slots.forEach((s, i) => s.addBtn?.on(Node.EventType.TOUCH_END, () => this.openPicker(i), this));
+        if (this.addBtnA) this.addBtnA.active = false;
+        this.addBtnB?.on(Node.EventType.TOUCH_END, this.openPicker, this);
         this.mergeBtn?.on(Node.EventType.TOUCH_END, this.onMerge, this);
         this.fillCurrent();
         this.refreshAll();
@@ -106,51 +107,64 @@ export class ElvesMerge extends Component {
             this._current = null;
             this._slots.forEach(s => { s.elf = null; });
         }
-        if (!this._current && data.asset) {
+        if (data.asset && data.asset !== this._current) {   // 重新查过详情时状态可能已变
             this._current = data.asset;
             this.fillCurrent();
         }
         if (this._slots.length) this.refreshAll();   // 还没 onLoad 时由 onLoad 刷新
     }
 
-    /** 上槽空着时放当前精灵；占用中的不能融合，留空由玩家选择 */
+    /** 上槽放当前精灵，头像加载完再刷新一次 */
     private fillCurrent() {
-        const [slot, other] = this._slots;
+        const slot = this._slots[0];
         const vo = this._current;
-        if (!slot || !vo || slot.elf || other.elf?.assetId === vo.assetId || elvesStatusOf(vo)) return;
+        if (!slot || !vo) return;
         slot.elf = vo;
         if (cachedElvesIcon(vo)) return;
         void loadElvesIcon(vo).then(frame => {
-            if (frame && this.isValid && slot.elf === vo) this.refreshSlot(slot, 0);
+            if (frame && this.isValid && slot.elf === vo) this.refreshSlot(slot);
         });
+    }
+
+    /** 当前精灵能否融合，不能时提示原因 */
+    private checkCurrent(): boolean {
+        if (!this._current) {
+            ToastManager.show('精灵数据还在加载，请稍后再试');
+            return false;
+        }
+        const status = elvesStatusOf(this._current);
+        if (status) ToastManager.show(`当前精灵状态：${status.name}，不能融合`);
+        return !status;
     }
 
     // ---------------- 选择精灵弹窗 ----------------
 
     /** 每次打开都重新查 3-5，占用中的精灵由服务端排除，不用背包缓存 */
-    private async openPicker(slotIndex: number) {
-        if (this._opening) return;
+    private async openPicker() {
+        if (this._opening || !this.checkCurrent()) return;
+        const current = this._current!;
         this._opening = true;
         this._candidates.clear();
         try {
             let page = 0;
             let hasMore = true;
-            // 另一个槽已选的要排除，排除后为空时接着查下一页，避免弹窗误以为没有更多
+            // 只留同类型的，过滤后为空时接着查下一页，避免弹窗误以为没有更多
             const next = async (): Promise<ElveData[]> => {
                 while (hasMore) {
                     const result = await ElvesServiceNet.queryElvesByScene(ElvesUseScene.Merge, page + 1, PAGE_SIZE);
                     page = result.current;
                     hasMore = result.list.length > 0 && result.current * result.size < result.total;
-                    const items = await this.addCandidates(result.list, this._slots[1 - slotIndex].elf);
+                    const items = await this.addCandidates(result.list, current);
                     if (items.length) return items;
                 }
                 return [];
             };
             const first = await LoadingManager.run(next, '加载中');
-            if (!this.isValid || !this.node.activeInHierarchy) return;
+            if (!this.isValid || !this.node.activeInHierarchy || this._current?.assetId !== current.assetId) return;
+            const name = current.name || '精灵';
             await ListPopupManager.show<ElveData>({
-                title: '选择精灵',
-                emptyText: '暂无可融合的精灵',
+                title: `选择另一只${name}`,
+                emptyText: `没有其他可融合的${name}`,
                 itemPrefabPath: ELF_ITEM_PREFAB_PATH,
                 items: first,
                 layout: 'grid',
@@ -164,7 +178,7 @@ export class ElvesMerge extends Component {
                         return [];
                     }
                 },
-                onItemClick: data => this.onPick(slotIndex, String(data.id)),
+                onItemClick: data => this.onPick(current, String(data.id)),
             });
         } catch (e) {
             this.showError(e);
@@ -173,19 +187,23 @@ export class ElvesMerge extends Component {
         }
     }
 
-    /** 记录新候选并返回卡片数据；翻页期间数据变动可能重复，按编号去重 */
-    private async addCandidates(list: BagAsset[], other: BagAsset | null): Promise<ElveData[]> {
-        const added = list.filter(vo => vo.assetId !== other?.assetId && !isElvesBurned(vo.assetId) && !this._candidates.has(vo.assetId));
+    /** 记录和当前精灵同类型的候选并返回卡片数据；翻页期间数据变动可能重复，按编号去重 */
+    private async addCandidates(list: BagAsset[], current: BagAsset): Promise<ElveData[]> {
+        const others = list.filter(vo => vo.assetId !== current.assetId && !isElvesBurned(vo.assetId) && !this._candidates.has(vo.assetId));
+        if (!others.length) return [];
+        const types = await ElvesContract.getElvesTypes([current.assetId, ...others.map(vo => vo.assetId)]);
+        const added = others.filter(vo => types.get(vo.assetId) === types.get(current.assetId));
         added.forEach(vo => this._candidates.set(vo.assetId, vo));
         await Promise.all(added.map(vo => loadElvesIcon(vo)));
         return added.map(vo => ({ ...toElvesView(vo), icon: cachedElvesIcon(vo) }));
     }
 
-    private onPick(slotIndex: number, assetId: string) {
+    private onPick(current: BagAsset, assetId: string) {
         const elf = this._candidates.get(assetId);
         if (!elf || !this.isValid) return;
-        this._slots[slotIndex].elf = elf;
         ListPopupManager.close();
+        if (this._current?.assetId !== current.assetId) return;   // 选择期间换了精灵
+        this._slots[1].elf = elf;
         this.refreshAll();
     }
 
@@ -199,25 +217,26 @@ export class ElvesMerge extends Component {
         ToastManager.show(msg);
     }
 
-    /** 点击槽位里已选中的精灵，取消选择，恢复 "+" */
-    private onSlotItemClick(slotIndex: number) {
-        this._slots[slotIndex].elf = null;
+    /** 点击下槽里已选中的精灵，取消选择，恢复 "+" */
+    private clearPicked() {
+        this._slots[1].elf = null;
         this.refreshAll();
     }
 
     // ---------------- 刷新 ----------------
 
     private refreshAll() {
-        this._slots.forEach((s, i) => this.refreshSlot(s, i));
+        this._slots.forEach(s => this.refreshSlot(s));
         this.refreshStats();
 
         const btn = this.mergeBtn?.getComponent(Button);
         if (btn) btn.interactable = this._slots.every(s => !!s.elf);
     }
 
-    /** 有精灵：隐藏 +，显示精灵；没有：显示 +，隐藏精灵 */
-    private refreshSlot(slot: Slot, index: number) {
-        if (slot.addBtn) slot.addBtn.active = !slot.elf;
+    /** 有精灵：隐藏 +，显示精灵；没有：隐藏精灵，只有下槽显示 + */
+    private refreshSlot(slot: Slot) {
+        const pickable = slot === this._slots[1];
+        if (slot.addBtn) slot.addBtn.active = pickable && !slot.elf;
 
         if (!slot.elf) {
             if (slot.item) slot.item.node.active = false;
@@ -227,7 +246,7 @@ export class ElvesMerge extends Component {
             const node = instantiate(this.slotItemPrefab);
             node.parent = slot.holder;
             slot.item = node.getComponent(EquipmentItem)!;
-            slot.item.setClickCallback(() => this.onSlotItemClick(index));
+            if (pickable) slot.item.setClickCallback(() => this.clearPicked());
         }
         slot.item.node.active = true;
         slot.item.setData(this.toItemData(slot.elf));
@@ -265,9 +284,10 @@ export class ElvesMerge extends Component {
 
     private async onMerge() {
         if (!this._slots.every(s => !!s.elf)) {
-            ToastManager.show('请先选择两只精灵');
+            ToastManager.show('请先选择另一只同类型的精灵');
             return;
         }
+        if (!this.checkCurrent()) return;
         const [a, b] = this._slots.map(s => s.elf!.assetId);
         try {
             const result = await ElvesContract.merge(this.node, a, b);

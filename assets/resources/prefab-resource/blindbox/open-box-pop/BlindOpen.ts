@@ -9,6 +9,8 @@ const { ccclass, property } = _decorator;
 export interface BlindOpenOptions {
     /** 当前持有的盲盒数量 */
     own: string;
+    /** 合约的单次开盒上限，即“拆N次”的 N；不传或为 1 时只显示“拆1次” */
+    maxCount?: number;
     /** 背景图、盒子图、发光图、消耗图标，不传则用预制体里的图 */
     background?: SpriteFrame | null;
     box?: SpriteFrame | null;
@@ -16,7 +18,7 @@ export interface BlindOpenOptions {
     costIcon?: SpriteFrame | null;
     /** 是否淡入显示，默认是 */
     fade?: boolean;
-    /** 点击“拆1次 / 拆10次” */
+    /** 点击“拆1次 / 拆N次” */
     onDraw: (count: DrawCount) => void;
     /** 点击“查看链上任务” */
     onCheckTask?: (transactionHash: string) => void;
@@ -47,7 +49,8 @@ export class BlindOpen extends Component {
     @property({ type: Button, tooltip: 'footer/btns/chai-1-btn' })
     openOneBtn: Button | null = null;
 
-    @property({ type: Button, tooltip: 'footer/btns/chai-10-btn' })
+    /** 节点名沿用 chai-10-btn，实际次数是合约的单次上限 */
+    @property({ type: Button, tooltip: 'footer/btns/chai-10-btn，拆N次，N 为合约的单次上限' })
     openTenBtn: Button | null = null;
 
     @property({ type: Label, tooltip: 'footer/progress-tip/progress-tip-text，提示文字' })
@@ -67,6 +70,10 @@ export class BlindOpen extends Component {
     private _onCancel: (() => void) | null = null;
     private _transactionHash = '';
 
+    private get _maxCount(): number {
+        return this._options?.maxCount ?? 1;
+    }
+
     get isShowing(): boolean {
         return this.node.active && !!this._options;
     }
@@ -80,7 +87,7 @@ export class BlindOpen extends Component {
 
         this.closeBtn?.node.on(Button.EventType.CLICK, this.close, this);
         this.openOneBtn?.node.on(Button.EventType.CLICK, () => this._onClickDraw(1), this);
-        this.openTenBtn?.node.on(Button.EventType.CLICK, () => this._onClickDraw(10), this);
+        this.openTenBtn?.node.on(Button.EventType.CLICK, () => this._onClickDraw(this._maxCount), this);
         this.checkTaskBtn?.node.on(Button.EventType.CLICK, this._onClickCheckTask, this);
         // 没有调用 open 时先隐藏
         if (!this._options) this.node.active = false;
@@ -106,6 +113,13 @@ export class BlindOpen extends Component {
         }
         this.stopDraw();
         this._fadeIn(options.fade ?? true);
+    }
+
+    /** 合约上限变化后更新“拆N次” */
+    setMaxCount(maxCount: number | undefined) {
+        if (!this._options) return;
+        this._options.maxCount = maxCount;
+        this._refresh();
     }
 
     /** 开始拆盒：播放动画，隐藏拆盒按钮。玩家中途点关闭时调用 onCancel */
@@ -176,7 +190,13 @@ export class BlindOpen extends Component {
             if (num) num.string = costText(own, count);
         };
         refreshBtn(this.openOneBtn, 1);
-        refreshBtn(this.openTenBtn, 10);
+        const max = this._maxCount;
+        refreshBtn(this.openTenBtn, max);
+        if (this.openTenBtn) {
+            const label = this.openTenBtn.node.getChildByName('Label')?.getComponent(Label);
+            if (label) label.string = `拆${max}次`;
+            this.openTenBtn.node.active = max > 1;
+        }
         if (this.closeBtn) this.closeBtn.interactable = true;
 
         const canCheck = this._drawing && !!this._transactionHash && !!this._options?.onCheckTask;

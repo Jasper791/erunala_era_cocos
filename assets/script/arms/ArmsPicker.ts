@@ -1,6 +1,7 @@
-import { SpriteFrame } from 'cc';
+import { Button, instantiate, Label, Node, SpriteFrame } from 'cc';
 import { util } from '../../common/util/Util';
 import type { ElveData } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
+import { EquipmentItem } from '../../resources/prefab-resource/equipment/EquipmentItem';
 import type { EquipmentData } from '../../resources/prefab-resource/equipment/EquipmentItem';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 import { ListPopupManager } from '../../resources/prefab-resource/popup-summary/list-pupop/ListPopupManager';
@@ -11,7 +12,7 @@ import type { BagAsset, BagPage } from '../../serviceNet/BagServiceNet';
 import ElvesServiceNet, { ElvesUseScene } from '../../serviceNet/ElvesServiceNet';
 import { isElvesBurned } from '../elves/ElvesContract';
 import { cachedElvesIcon, loadElvesIcon, loadRemoteFrame, toElvesView } from '../elves/ElvesView';
-import { isArmsBurned, isArmsWorn } from './ArmsContract';
+import ArmsContract, { ARMS_BATCH_MAX, isArmsBurned, isArmsWorn } from './ArmsContract';
 
 /** 穿戴、卸下、融合时选择装备或精灵的弹窗，背包和精灵详情共用 */
 
@@ -55,27 +56,36 @@ export function pickIdleElves(): Promise<string | null> {
     }));
 }
 
+const queryArms = (page: number) => BagServiceNet.queryPage(BagAssetType.Equipment, page, PAGE_SIZE);
+const isFree = (vo: BagAsset) => !isArmsBurned(vo.assetId) && !isArmsWorn(vo.assetId, vo.wear);
+
 /** 选一件没有穿戴的装备，返回编号；关闭弹窗返回 null */
 export function pickArms(title: string, emptyText: string, filter: (vo: BagAsset) => boolean = () => true): Promise<string | null> {
-    const query = (page: number) => BagServiceNet.queryPage(BagAssetType.Equipment, page, PAGE_SIZE);
-    const usable = (vo: BagAsset) => !isArmsBurned(vo.assetId) && !isArmsWorn(vo.assetId, vo.wear) && filter(vo);
-    return pick<EquipmentData>(title, emptyText, ARMS_ITEM_PATH, pager(query, usable, toArmsItem));
+    return pick<EquipmentData>(title, emptyText, ARMS_ITEM_PATH, pager(queryArms, vo => isFree(vo) && filter(vo), toArmsItem));
 }
 
-/** 从已穿戴的装备里选一件 */
-export function pickWornArms(title: string, armsIds: string[]): Promise<string | null> {
-    let loaded = false;
-    return pick<EquipmentData>(title, '', ARMS_ITEM_PATH, async () => {
-        if (loaded) return [];
-        const items = await Promise.all(armsIds.map(async id => {
-            // 查不到详情时也要能选中，只是没有图标
-            const vo = await BagServiceNet.queryDetail(BagAssetType.Equipment, id)
-                .catch((): BagAsset => ({ assetType: BagAssetType.Equipment, assetId: id, quantity: '1' }));
-            return toArmsItem(vo);
-        }));
-        loaded = true;
-        return items;
+/** 从已穿戴的装备里选要卸下的，默认全选；关闭弹窗返回 [] */
+export async function pickWornArms(armsIds: string[], button: Node): Promise<string[]> {
+    const items = await LoadingManager.run(() => Promise.all(armsIds.map(armsItemOf)), '加载中');
+    return pickMany({ title: '选择要卸下的装备', action: '卸下', button, items, selected: armsIds });
+}
+
+/** 选要修复的装备，默认选中 armsId；没有其他磨损的装备时不弹窗，直接返回这一件。关闭弹窗返回 [] */
+export async function pickDamagedArms(armsId: string, button: Node): Promise<string[]> {
+    const next = pager(queryArms, vo => vo.assetId !== armsId && isFree(vo), toArmsItem, async list => {
+        const damaged = await ArmsContract.getDamaged(list.map(vo => vo.assetId));
+        return list.filter(vo => damaged.has(vo.assetId));
     });
+    const [current, others] = await LoadingManager.run(() => Promise.all([armsItemOf(armsId), next()]), '加载中');
+    if (!others.length) return [armsId];
+    return pickMany({ title: '选择要修复的装备', action: '修复', button, items: [current, ...others], selected: [armsId], next });
+}
+
+/** 查不到详情时也要能选中，只是没有图标 */
+async function armsItemOf(id: string): Promise<EquipmentData> {
+    const vo = await BagServiceNet.queryDetail(BagAssetType.Equipment, id)
+        .catch((): BagAsset => ({ assetType: BagAssetType.Equipment, assetId: id, quantity: '1' }));
+    return toArmsItem(vo);
 }
 
 async function toArmsItem(vo: BagAsset): Promise<EquipmentData> {
@@ -102,8 +112,11 @@ async function loadArmsIcon(vo: BagAsset): Promise<SpriteFrame | null> {
     return frame;
 }
 
-/** 按页查询；一页过滤后为空时接着查下一页，避免弹窗误以为没有更多。返回 [] 表示查完 */
-function pager<T>(query: (page: number) => Promise<BagPage>, filter: (vo: BagAsset) => boolean, toItem: (vo: BagAsset) => Promise<T>) {
+/** 按页查询，refine 用于需要再查一次才能判断的条件；一页过滤后为空时接着查下一页，避免弹窗误以为没有更多。返回 [] 表示查完 */
+function pager<T>(
+    query: (page: number) => Promise<BagPage>, filter: (vo: BagAsset) => boolean, toItem: (vo: BagAsset) => Promise<T>,
+    refine?: (list: BagAsset[]) => Promise<BagAsset[]>,
+) {
     const seen = new Set<string>();   // 翻页期间数据变动可能重复
     let page = 0;
     let hasMore = true;
@@ -112,12 +125,22 @@ function pager<T>(query: (page: number) => Promise<BagPage>, filter: (vo: BagAss
             const result = await query(page + 1);
             page = result.current;
             hasMore = result.list.length > 0 && result.current * result.size < result.total;
-            const list = result.list.filter(vo => !seen.has(vo.assetId) && filter(vo));
+            let list = result.list.filter(vo => !seen.has(vo.assetId) && filter(vo));
             list.forEach(vo => seen.add(vo.assetId));
+            if (refine && list.length) list = await refine(list);
             if (list.length) return Promise.all(list.map(toItem));
         }
         return [];
     };
+}
+
+async function loadMore<T>(next: () => Promise<T[]>): Promise<T[]> {
+    try {
+        return await next();
+    } catch (e) {
+        ToastManager.show(`加载失败：${e instanceof Error ? e.message : e}`);
+        return [];
+    }
 }
 
 async function pick<T extends { id: number | string }>(
@@ -133,19 +156,72 @@ async function pick<T extends { id: number | string }>(
             layout: 'grid',
             gridColumns: 4,
             gridGap: 20,
-            onLoadMore: async () => {
-                try {
-                    return await next();
-                } catch (e) {
-                    ToastManager.show(`加载失败：${e instanceof Error ? e.message : e}`);
-                    return [];
-                }
-            },
+            onLoadMore: () => loadMore(next),
             onItemClick: data => {
                 resolve(String(data.id));
                 ListPopupManager.close();
             },
             onClose: () => resolve(null),
         }).then(popup => { if (!popup) resolve(null); });
+    });
+}
+
+/** 多选装备，底部按钮确认；button 是用来克隆的按钮，样式跟随所在页面。关闭弹窗返回 [] */
+function pickMany(options: {
+    title: string;
+    /** 按钮文字 */
+    action: string;
+    button: Node;
+    items: EquipmentData[];
+    selected: string[];
+    next?: () => Promise<EquipmentData[]>;
+}): Promise<string[]> {
+    const { title, action, next } = options;
+    const selected = new Set(options.selected);
+    const footer = instantiate(options.button);
+    footer.active = true;
+    footer.setPosition(0, 0, 0);
+    footer.setScale(1, 1, 1);
+    const refresh = () => {
+        const label = footer.getComponentInChildren(Label);
+        if (label) label.string = `${action}(${selected.size})`;
+        const btn = footer.getComponent(Button);
+        if (btn) btn.interactable = selected.size > 0;
+    };
+    refresh();
+
+    const toItem = (item: EquipmentData): EquipmentData => ({ ...item, checkable: true, checked: selected.has(String(item.id)) });
+    return new Promise(resolve => {
+        footer.on(Node.EventType.TOUCH_END, () => {
+            if (!selected.size) return;
+            resolve([...selected]);
+            ListPopupManager.close();
+        });
+        void ListPopupManager.show<EquipmentData>({
+            title,
+            itemPrefabPath: ARMS_ITEM_PATH,
+            items: options.items.map(toItem),
+            layout: 'grid',
+            gridColumns: 4,
+            gridGap: 20,
+            footer,
+            onLoadMore: next && (async () => (await loadMore(next)).map(toItem)),
+            onItemClick: (data, node) => {
+                const item = node.getComponent(EquipmentItem)!;   // 点击时已自动切换勾选
+                const id = String(data.id);
+                if (!item.checked) selected.delete(id);
+                else if (selected.size < ARMS_BATCH_MAX) selected.add(id);
+                else {
+                    item.setChecked(false);
+                    ToastManager.show(`一次最多选择 ${ARMS_BATCH_MAX} 件`);
+                }
+                refresh();
+            },
+            onClose: () => resolve([]),
+        }).then(popup => {
+            if (popup) return;
+            footer.destroy();
+            resolve([]);
+        });
     });
 }

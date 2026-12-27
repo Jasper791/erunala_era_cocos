@@ -115,6 +115,8 @@ export class ImageLoader {
             const origin = /^https?:\/\/[^/]+/i.exec(apiHost)?.[0] ?? '';
             return origin + (s.startsWith('/') ? s : '/' + s);
         }
+        // 服务端占位符: avatar_default 表示无头像, 交给调用方用预制体默认头像
+        if (s === 'avatar_default') return '';
         return s;
     }
 

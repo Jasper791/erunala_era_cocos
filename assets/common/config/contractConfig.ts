@@ -51,3 +51,14 @@ export const ARMS_CONTRACT = {
     /** 装备 NFT，穿戴和融合前要全部授权给 Service。文档没写，从 Service 的链上配置读到 */
     Nft: "0xbd9bedc3e78fef103b53065879fb9ecf8fe353f4",
 };
+
+/**
+ * 经验合约（代理地址）。
+ * TODO【缺数据】目前只有开发环境地址，pre / prod 上线前需要按 envMode 区分。
+ */
+export const EXP_CONTRACT = {
+    /** ExpService：使用经验包 */
+    Service: "0xc8329991c701D7B0B52195d133B8f2c2aCc6D7FC",
+    /** 道具合约 Prop_1155，使用经验包前要授权给 Service。文档没写，从 Service 的链上配置读到 */
+    Prop: "0x28f6db558b66422c19c9595ab55c35c7b3a344f2",
+};

@@ -270,6 +270,14 @@ export class LevelMainPage extends Component {
 
         console.log(`[LevelMainPage] 挑战校验 stageId=${detail.stageId}, 编队 nftIds=`, nftIds);
 
+        if (!detail.isHero) {
+            console.log('[LevelMainPage] ===== 布阵精灵详情 =====');
+            detail.playerFormation.forEach((fighter, index) => {
+                console.log(`[LevelMainPage] 布阵[${index}] 站位=${fighter.uid} NFT编号=${fighter.fighterId} 模板=${fighter.templateId} 名称=${fighter.name} 等级=${fighter.lv} 星级=${fighter.star} 属性=${fighter.attr}(0无1火2水3草) 职业=${fighter.voca} HP=${fighter.hp}/${fighter.maxHp}`);
+            });
+            console.log('[LevelMainPage] ===== 布阵精灵详情结束 =====');
+        }
+
         let reason = '';
         for (const nftId of nftIds) {
             let result: { canChallenge?: boolean; cannotChallengeReason?: string } | null = null;
@@ -301,6 +309,7 @@ export class LevelMainPage extends Component {
                 return;
             }
             console.warn(`[LevelMainPage] ${nftId} 不可挑战:`, cannotReason);
+            ToastManager.show(cannotReason || '精灵不可挑战');
             reason ||= cannotReason;
         }
 
@@ -338,6 +347,7 @@ export class LevelMainPage extends Component {
             }
         }
 
+        ToastManager.show(reason || '当前无法挑战');
         throw new Error(reason || '当前无法挑战');
     }
 

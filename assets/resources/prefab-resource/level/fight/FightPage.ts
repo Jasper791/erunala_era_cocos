@@ -9,6 +9,7 @@ import {
     BlockInputEvents,
     Button,
     Component,
+    director,
     isValid,
     Label,
     Layout,
@@ -99,6 +100,12 @@ export class FightPage extends Component {
     @property({ type: Button, displayName: '战斗开始按钮', tooltip: 'begin-fight-btn' })
     beginBtn: Button | null = null;
 
+    @property({ type: Node, displayName: '返回按钮', tooltip: 'GoBack' })
+    goBackBtn: Node | null = null;
+
+    @property({ type: Node, displayName: '遮罩层', tooltip: 'Mask' })
+    maskNode: Node | null = null;
+
     @property({ type: Label, displayName: '回合数', tooltip: 'fight-num/Label' })
     roundLabel: Label | null = null;
 
@@ -137,6 +144,8 @@ export class FightPage extends Component {
         this.userInfo ??= root.getChildByName('user-wrap')?.getComponent(FightUserInfo) ?? null;
         this.fightArea ??= root.getChildByName('fight-area');
         this.beginBtn ??= root.getChildByName('begin-fight-btn')?.getComponent(Button) ?? null;
+        this.goBackBtn ??= root.getChildByName('GoBack');
+        this.maskNode ??= root.getChildByName('Mask');
         this.roundLabel ??= labelAt('fight-num/Label');
         this.damageLabel ??= labelAt('footer/shanhai/Label');
         this.speedBtn ??= root.getChildByPath('footer/beishu-btn');
@@ -150,6 +159,7 @@ export class FightPage extends Component {
         if (!this.getComponent(BlockInputEvents)) this.addComponent(BlockInputEvents);
 
         this.beginBtn?.node.on(Button.EventType.CLICK, this.begin, this);
+        this.bindClick(this.goBackBtn, this.onGoBack);
         this.bindClick(this.speedBtn, this.toggleSpeed);
         this.bindClick(this.skipBtn, this.onSkip);
     }
@@ -185,9 +195,28 @@ export class FightPage extends Component {
         this.setDamage(0);
         this.applySpeed();
         this.setBeginVisible(true);
+
+        // 打印预览阵容 (参考 PVP FightComponent 日志风格)
+        const fmt = (f: PveFighter, isEnemy: boolean) => {
+            const sa = f.serverAttr;
+            const hp = sa?.maxHp ?? f.maxHp;
+            const atk = sa?.attack ?? f.ad ?? '?';
+            const def = sa?.defence ?? f.defenceGrowth ?? '?';
+            const crit = sa?.critical ?? f.critical ?? '?';
+            const dod = sa?.dodge ?? f.dodge ?? '?';
+            const spd = sa?.speed ?? f.speed ?? '?';
+            return `${f.name}(id=${f.fighterId},Lv${f.lv},星${f.star},HP=${f.hp}/${hp},攻=${atk},防=${def},暴=${crit},闪=${dod},速=${spd},uid=${f.uid})`;
+        };
+        console.log('[PVE] ═══════════════════════════════════════════');
+        console.log(`[PVE] ✅ 战斗页已显示, stageId=${detail.stageId}, nftId=${data.nftId}`);
+        console.log(`[PVE]    我方(${detail.playerFormation?.length ?? 0}): ${(detail.playerFormation ?? []).map(f => fmt(f, false)).join(' | ')}`);
+        console.log(`[PVE]    敌方(${detail.enemyFormation?.length ?? 0}): ${(detail.enemyFormation ?? []).map(f => fmt(f, true)).join(' | ')}`);
+        console.log('[PVE] ═══════════════════════════════════════════');
     }
 
     hide() {
+        // 销毁子节点前先清理所有单位的 Spine WASM 内存, 防止渲染管理器访问已释放的内存
+        this._units.forEach(unit => unit.dispose());
         this._units.clear();
         this.fightArea?.destroyAllChildren();
         this.node.active = false;
@@ -283,6 +312,24 @@ export class FightPage extends Component {
         this.renderUsers(room);
         this.setRound(Math.max(1, room.roundNumber));
         this.setDamage(room.totalDamage);
+
+        // 打印服务端真实阵容 (参考 PVP FightComponent 日志风格)
+        const fmt = (f: PveFighter) => {
+            const sa = f.serverAttr;
+            const hp = sa?.maxHp ?? f.maxHp;
+            const atk = sa?.attack ?? f.ad ?? '?';
+            const def = sa?.defence ?? f.defenceGrowth ?? '?';
+            const crit = sa?.critical ?? f.critical ?? '?';
+            const dod = sa?.dodge ?? f.dodge ?? '?';
+            const spd = sa?.speed ?? f.speed ?? '?';
+            return `${f.name}(id=${f.fighterId},Lv${f.lv},星${f.star},HP=${f.hp}/${hp},攻=${atk},防=${def},暴=${crit},闪=${dod},速=${spd},uid=${f.uid})`;
+        };
+        console.log('[PVE] ═══════════════════════════════════════════');
+        console.log(`[PVE] ✅ 房间已创建, roomId=${room.roomId}, battleId=${room.battleId}`);
+        console.log(`[PVE]    我方(${players.length}): ${players.map(fmt).join(' | ')}`);
+        console.log(`[PVE]    敌方(${enemies.length}): ${enemies.map(fmt).join(' | ')}`);
+        console.log(`[PVE]    我方战力=${room.playerPower}, 敌方战力=${room.enemyPower}`);
+        console.log('[PVE] ═══════════════════════════════════════════');
     }
 
     private async showResult(end: PveBattleEnd) {
@@ -291,6 +338,16 @@ export class FightPage extends Component {
         this._units.forEach(unit => {
             if (!unit.isDead && unit.slot.isEnemy !== win) unit.loop('win_loop');
         });
+
+        // 打印战斗结束信息 (参考 PVP FightComponent 日志风格)
+        const aliveMy = [...this._units.values()].filter(u => !u.slot.isEnemy && !u.isDead).length;
+        const aliveEn = [...this._units.values()].filter(u => u.slot.isEnemy && !u.isDead).length;
+        console.log('[PVE] ═══════════════════════════════════════════');
+        console.log(`[PVE] 🏁 战斗结束 | 结果=${win ? '我方胜利🎉' : '敌方胜利💀'} | 回合=${end.round} | 星级=${end.star}星`);
+        console.log(`[PVE]    我方存活=${aliveMy} | 敌方存活=${aliveEn} | 总伤害=${end.totalDamage}`);
+        console.log(`[PVE]    奖励上链状态=${end.chainStatus} | 有下一关=${end.hasNextStage ?? false}${end.nextStageId ? ` → ${end.nextStageName}` : ''}`);
+        console.log('[PVE] ═══════════════════════════════════════════');
+
         if (!this._skip) await this.wait(WIN_TIME);
         if (!this.alive) return;
 
@@ -328,6 +385,12 @@ export class FightPage extends Component {
             if (attacker?.slot.isEnemy) enemyEvents.push(event);
             else myEvents.push(event);
         }
+
+        // 打印回合开始信息 (参考 PVP FightComponent 日志风格)
+        const aliveMy = [...this._units.values()].filter(u => !u.slot.isEnemy && !u.isDead).length;
+        const aliveEn = [...this._units.values()].filter(u => u.slot.isEnemy && !u.isDead).length;
+        console.log(`[PVE] ⚔️ === Round ${round.round} begin | 我方=${aliveMy} 敌方=${aliveEn} | 我方动作=${myEvents.length} 敌方动作=${enemyEvents.length} | winner=${round.winner}`);
+
         // 依次播放我方攻击
         for (const event of myEvents) {
             if (event.eventType === PveEventType.Heal) await this.playHeal(event);
@@ -388,6 +451,19 @@ export class FightPage extends Component {
         // 血量以服务端为准; 反弹等情况下攻击方也会变化
         attacker?.setHp(event.attackerNewHp);
         defender?.setHp(event.isDead ? 0 : event.defenderNewHp);
+
+        // 打印攻击详情 (参考 PVP FightComponent 日志风格)
+        const flags: string[] = [];
+        if (event.dodged) flags.push('闪避');
+        if (event.crit) flags.push('暴击');
+        if (event.blocked) flags.push('格挡');
+        if (event.cohereType === 1) flags.push(`克制(${event.cohere})`);
+        if (event.cohereType === -1) flags.push(`被克制`);
+        const flagStr = flags.length ? ` [${flags.join(',')}]` : '';
+        const atkName = attacker?.slot.fighter?.name ?? event.attackerUid;
+        const defName = defender?.slot.fighter?.name ?? event.defenderUid;
+        const atkCamp = attacker?.slot.isEnemy ? '敌方' : '我方';
+        console.log(`[PVE] ⚔️ ${atkCamp} ${atkName} → ${defName} | dmg=${event.damage}${flagStr} | 攻击者HP=${event.attackerNewHp} → 防守方HP=${event.defenderNewHp}${event.isDead ? ' 💀阵亡' : ''}`);
     }
 
     private async playHeal(event: PveAttackEvent) {
@@ -474,6 +550,8 @@ export class FightPage extends Component {
 
     private renderUnits(players: PveFighter[], enemies: PveFighter[]) {
         const area = this.fightArea;
+        // 销毁旧节点前先清理 Spine WASM 内存
+        this._units.forEach(unit => unit.dispose());
         this._units.clear();
         if (!area) return;
         area.destroyAllChildren();
@@ -508,5 +586,14 @@ export class FightPage extends Component {
 
     private setBeginVisible(visible: boolean) {
         if (this.beginBtn) this.beginBtn.node.active = visible;
+        if (this.goBackBtn) this.goBackBtn.active = visible;
+        if (this.maskNode) this.maskNode.active = visible;
+    }
+
+    /** 返回上一场景 */
+    private onGoBack() {
+        if (this._fighting) return;
+        this.hide();
+        director.loadScene('LevelMap');
     }
 }
