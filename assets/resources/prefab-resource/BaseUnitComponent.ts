@@ -337,7 +337,15 @@ export abstract class BaseUnitComponent extends Component {
         complete: any = null
     ) {
         if (this.$fightMap && !this.$fightMap.playAnimation) return
+        if (!this.node || !this.node.isValid) {
+            complete && complete()
+            return true
+        }
         if (!this.node.active) {
+            complete && complete()
+            return true
+        }
+        if (this.$state?.mateData?.animationType == null) {
             complete && complete()
             return true
         }
@@ -348,13 +356,17 @@ export abstract class BaseUnitComponent extends Component {
         const isLoop = times == null ? (name === "rest" || name === "standby_loop" || name === "run_loop" || name === "win_loop") : times <= 0
         let animationControl: dragonBones.ArmatureDisplay|sp.Skeleton
         try {
+            const drangoNode = this.node.getChildByName("DrangoNode")
+            if (!drangoNode || !drangoNode.isValid) {
+                complete && complete()
+                return true
+            }
             if (this.$state.mateData.animationType === "DragonBones") {
-                animationControl =
-                    this.node.getChildByName("DrangoNode").getComponent(dragonBones.ArmatureDisplay);
+                animationControl = drangoNode.getComponent(dragonBones.ArmatureDisplay);
+                if (!animationControl) { complete && complete(); return true }
                 animationControl.playAnimation(name , isLoop ? -1 : (times ?? 1))
             } else if (this.$state.mateData.animationType === "Spine") {
-                animationControl =
-                    this.node.getChildByName("DrangoNode").getComponent(sp.Skeleton);
+                animationControl = drangoNode.getComponent(sp.Skeleton);
                 if (!animationControl || !animationControl.enabled) {
                     complete && complete()
                     return true
@@ -377,7 +389,14 @@ export abstract class BaseUnitComponent extends Component {
                     complete && complete()
                     return true
                 }
-                animationControl.setAnimation(0 , name , isLoop)
+                try {
+                    animationControl.setAnimation(0 , name , isLoop)
+                } catch (eSet) {
+                    console.warn('[playCharacterAnimation] setAnimation wasm crashed, skip:', name, eSet)
+                    try { (animationControl as any).enabled = false } catch {}
+                    complete && complete()
+                    return true
+                }
             } else {
                 complete && complete()
                 return true
@@ -398,37 +417,83 @@ export abstract class BaseUnitComponent extends Component {
             return true
         }
 
-        const animTimeout = 5000 / Math.max(0.5, this.$animationTimeScale);
+        // 读取动画实际时长（秒），失败时回退到 5 秒
+        let animDurationSec = 5
+        try {
+            if (animationControl instanceof sp.Skeleton) {
+                const skData: any = (animationControl as any).skeletonData
+                if (skData?.getAnimation) {
+                    const anim = skData.getAnimation(name)
+                    if (anim?.duration != null && anim.duration > 0) {
+                        animDurationSec = anim.duration
+                        console.log(`[Fight] 🎬 动画 "${name}" 实际时长: ${animDurationSec.toFixed(2)}s`)
+                    }
+                }
+            }
+        } catch (eDur) {
+            console.warn(`[Fight] 获取动画 "${name}" 时长失败, 回退 5s:`, eDur)
+        }
+        // 精确等待 = 动画实际时长（不使用 *3+2 的兜底，避免动画播完后傻等17秒）
+        // complete 事件先触发则提前 resolve，未触发则按动画实际时长精确 resolve
+        const waitMs = (animDurationSec * 1000) / Math.max(0.5, this.$animationTimeScale);
+        console.log(`[Fight] ⏱️ 动画 "${name}" 等待完成 (精确时长: ${animDurationSec.toFixed(2)}s, 实际等待: ${(waitMs/1000).toFixed(2)}s, timescale=${this.$animationTimeScale})`)
         return new Promise(res => {
-            const timer = setTimeout(() => {
-                complete && complete()
-                res(true)
-            }, animTimeout)
-            const done = () => {
-                clearTimeout(timer)
-                complete && complete()
+            let settled = false
+            let animCompleted = false
+            const safeComplete = () => {
+                if (settled) return
+                settled = true
+                try { complete && complete() } catch {}
                 res(true)
             }
-            if (animationControl instanceof dragonBones.ArmatureDisplay) {
-                animationControl.once(dragonBones.EventObject.COMPLETE , () => {
-                    if (animationControl instanceof dragonBones.ArmatureDisplay)
-                        animationControl.playAnimation("rest" , -1)
-                    done()
-                } , this)
-            } else if (animationControl instanceof sp.Skeleton) {
-                animationControl.setCompleteListener((trackEntry: sp.spine.TrackEntry) => {
-                    try {
-                        let spineAnimationName: any = trackEntry?.animation?.name ?? "";
-                        if(name === spineAnimationName && animationControl instanceof sp.Skeleton) {
-                            animationControl.setAnimation(0 , this.restAnimation , true)
-                            done()
+            const timer = setTimeout(() => {
+                if (!animCompleted) {
+                    console.log(`[Fight] ⏱️ 动画 "${name}" 时长到达 (${animDurationSec.toFixed(2)}s)，结束等待进入下一行动`)
+                }
+                safeComplete()
+            }, waitMs)
+            const done = (isFromComplete: boolean) => {
+                clearTimeout(timer)
+                if (isFromComplete) {
+                    animCompleted = true
+                    console.log(`[Fight] ✅ 动画 "${name}" 播放完成`)
+                }
+                safeComplete()
+            }
+            try {
+                if (animationControl instanceof dragonBones.ArmatureDisplay) {
+                    animationControl.once(dragonBones.EventObject.COMPLETE , () => {
+                        try {
+                            if (animationControl instanceof dragonBones.ArmatureDisplay && animationControl.isValid)
+                                animationControl.playAnimation("rest" , -1)
+                        } catch {}
+                        done(true)
+                    } , this)
+                } else if (animationControl instanceof sp.Skeleton) {
+                    animationControl.setCompleteListener((trackEntry: sp.spine.TrackEntry) => {
+                        try {
+                            if (!animationControl || !animationControl.isValid) { done(false); return }
+                            // 检查节点是否还 active（单位可能已在动画播放期间被打死）
+                            if (!this.node || !this.node.isValid || !this.node.active) {
+                                done(false); return
+                            }
+                            let spineAnimationName: any = trackEntry?.animation?.name ?? "";
+                            if(name === spineAnimationName) {
+                                try { animationControl.setAnimation(0 , this.restAnimation , true) } catch {}
+                                done(true)
+                            }
+                        } catch (e) {
+                            console.warn('[playCharacterAnimation] completeListener err:', e)
+                            done(false)
                         }
-                    } catch (e) {
-                        console.warn('[playCharacterAnimation] completeListener err:', e)
-                        done()
-                    }
-                    return
-                })
+                        return
+                    })
+                } else {
+                    done(true)
+                }
+            } catch (eReg) {
+                console.warn('[playCharacterAnimation] register listener failed:', name, eReg)
+                done(false)
             }
         })
     }

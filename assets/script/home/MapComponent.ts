@@ -133,13 +133,18 @@ export class MapComponent extends Component {
         }
         const isAvailable = (e: any) => !!e && !!e.id && !!ElvesEnum[e.id] && (!e.extra || e.extra.action == null || e.extra.action === 0)
         common.leftCharacterQueue = []
-        const allElves = config.userData.elves || []
-        const cleanElves = []
-        for (let i = 0; i < allElves.length; i++) {
-            if (isAvailable(allElves[i])) cleanElves.push(allElves[i])
+        // 优先使用用户布阵出战的精灵队列(elvesQueue), 为空时回退到钱包全部精灵(elves)
+        let formationElves = config.userData.elvesQueue || []
+        if (!formationElves || formationElves.length === 0) {
+            console.warn('[MapComponent] ⚠️ 用户布阵队列为空, 回退到钱包全部精灵')
+            formationElves = config.userData.elves || []
         }
-        config.userData.elves = cleanElves
-        const userElves = shuffle(cleanElves)
+        const cleanElves = []
+        for (let i = 0; i < formationElves.length; i++) {
+            if (isAvailable(formationElves[i])) cleanElves.push(formationElves[i])
+        }
+        // 布阵数据按用户布阵顺序直接使用, 不再洗牌
+        const userElves = cleanElves
         const leftMaxHp = 120 * bossLv / (bossLv + 20) * bossLv
         const leftDefence = 10 * bossLv / (bossLv + 20) * bossLv
         const leftAttack = 12 * bossLv / (bossLv + 20) * bossLv
@@ -161,7 +166,7 @@ export class MapComponent extends Component {
                     clo: (i % 3) + 1,
                 }
             })
-        console.log(`[MapComponent] leftElvesQueue ids: ${common.leftElvesQueue.map((q: any) => q.id).join(', ')}`)
+        console.log(`[MapComponent] 布阵加载 leftElvesQueue ids: ${common.leftElvesQueue.map((q: any) => q.id).join(', ')}`)
         if (common.leftElvesQueue.length === 0 && common.leftCharacterQueue.length === 0) {
             ToastManager.show("请先出战至少一只精灵或英雄")
             return

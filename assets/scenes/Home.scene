@@ -3858,7 +3858,7 @@
       "a": 255
     },
     "_spriteFrame": {
-      "__uuid__": "38ddb89c-97c6-4844-a5b3-ac020c5495fd@f9941",
+      "__uuid__": "cd379a6a-3fc2-490e-8994-7bd5a43ec035@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_type": 0,
@@ -5618,7 +5618,7 @@
       "a": 255
     },
     "_spriteFrame": {
-      "__uuid__": "d6224342-9c10-4e73-97d9-d63f4d633612@f9941",
+      "__uuid__": "88bd61c6-1a78-4298-af0f-07d67424d7fa@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_type": 0,
@@ -13622,7 +13622,7 @@
       "a": 255
     },
     "_spriteFrame": {
-      "__uuid__": "5c9d02d3-eb6a-42f7-b8af-d546725c1ed9@f9941",
+      "__uuid__": "00a2ce3a-da67-4a91-940a-3ff6f296ef15@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_type": 0,
@@ -14161,7 +14161,7 @@
       "a": 255
     },
     "_spriteFrame": {
-      "__uuid__": "a2015b5a-2acc-42b8-88fd-22a78c21753d@f9941",
+      "__uuid__": "078e2764-c236-41f1-9472-5d08d85e95d2@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_type": 0,

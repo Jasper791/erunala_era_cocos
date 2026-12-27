@@ -224,6 +224,8 @@ export class FightMapComponent extends Component {
         }
         const atkRaw = JSON.parse(row.atkUnitsJson || "[]") || [];
         const defRaw = JSON.parse(row.defUnitsJson || "[]") || [];
+        log('[Replay] atkRaw样例=', JSON.stringify(atkRaw[0]));
+        log('[Replay] defRaw样例=', JSON.stringify(defRaw[0]));
 
         const sortByPosition = (units: any[]) => {
             return units.sort((a, b) => {
@@ -266,8 +268,21 @@ export class FightMapComponent extends Component {
             const fighter = fighterOf(u);
             const row = u.row ?? 2;
             const clo = u.clo ?? 2;
-            if (u.type === "elves") {
-                const enumId = elfKeys[elfCounter++ % elfKeys.length];
+            // 兼容不同的type字段命名：elves/elf/spirit/精灵 → 精灵类型；其他走英雄类型
+            const unitType = String(u.type ?? "").toLowerCase();
+            const isElf = unitType === "elves" || unitType === "elf" || unitType === "spirit" || u.kind === "elves";
+            log('[Replay] 单位创建 direction=', direction, ' type=', u.type, ' isElf=', isElf, ' row=', row, ' clo=', clo);
+            if (isElf) {
+                // 优先使用服务端下发的精灵模板ID，没有的话再轮询兜底
+                const serverTemplateId = String(u.templateId ?? u.elfId ?? u.id ?? "").trim();
+                let enumId = "";
+                if (serverTemplateId && ElvesEnum[serverTemplateId]) {
+                    enumId = serverTemplateId;
+                } else {
+                    enumId = elfKeys[elfCounter++ % elfKeys.length];
+                    log('[Replay] 精灵模板ID兜底轮询 server=', serverTemplateId, ' 使用=', enumId);
+                }
+                log('[Replay] 创建精灵 serverId=', u.serverId ?? u.id, ' 模板ID=', enumId, ' row=', row, ' clo=', clo);
                 const prefab = await util.resource.loadResource<Prefab>("prefab-resource/Elves", Prefab);
                 return await new Promise<BaseUnitComponent | null>((res) => {
                     prefab.createNode(async (err, node) => {
@@ -302,7 +317,16 @@ export class FightMapComponent extends Component {
                     });
                 });
             } else {
-                const enumId = heroKeys[heroCounter++ % heroKeys.length];
+                // 优先使用服务端下发的英雄模板ID，没有的话再轮询兜底
+                const serverHeroId = String(u.templateId ?? u.heroId ?? u.id ?? "").trim();
+                let enumId = "";
+                if (serverHeroId && CharacterEnum[serverHeroId]) {
+                    enumId = serverHeroId;
+                } else {
+                    enumId = heroKeys[heroCounter++ % heroKeys.length];
+                    log('[Replay] 英雄模板ID兜底轮询 server=', serverHeroId, ' 使用=', enumId);
+                }
+                log('[Replay] 创建英雄 serverId=', u.serverId ?? u.id, ' 模板ID=', enumId, ' row=', row, ' clo=', clo);
                 const prefab = await util.resource.loadResource<Prefab>("prefab-resource/Character", Prefab);
                 return await new Promise<BaseUnitComponent | null>((res) => {
                     prefab.createNode(async (err, node) => {
@@ -599,17 +623,30 @@ export class FightMapComponent extends Component {
             unit.getOwnLiveQueue(this).delete(unit);
             unit.direction === "left" ? this.leftQueuePopulation-- : this.rightQueuePopulation--;
 
-            unit.node.active = false;
             try {
                 const drangoNode = unit.node.getChildByName("DrangoNode")
                 if (drangoNode) {
                     const skel = drangoNode.getComponent(sp.Skeleton)
                     if (skel) {
+                        // 清除 complete listener，防止动画完成时回调到已死亡单位
+                        try { skel.setCompleteListener(null) } catch {}
+                        // 停止所有动画轨道，防止 WASM 内部状态不一致
+                        try { skel.clearTracks() } catch {}
+                        // 禁用 Spine 组件
                         skel.enabled = false
-                        skel.clearTracks()
                     }
                 }
             } catch {}
+            // 立即禁用节点
+            unit.node.active = false;
+            // 延迟到下一帧销毁节点，让 Cocos 渲染管理器有时间从 dirty 列表中移除组件
+            // 这是阻止 WASM 内存访问崩溃的关键：节点销毁后，渲染管理器不再遍历到这个 Spine
+            const deadNode = unit.node
+            setTimeout(() => {
+                try {
+                    if (deadNode && deadNode.isValid) deadNode.destroy()
+                } catch {}
+            }, 0)
             unit.state.onDead(unit, null, this);
             res();
         });
