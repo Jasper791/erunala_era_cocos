@@ -8,6 +8,7 @@ import { util } from '../../common/util/Util';
 import ElvesServiceNet, { ElvesUseScene } from '../../serviceNet/ElvesServiceNet';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
+import { MergeSuccess } from '../../resources/prefab-resource/merge-success/MergeSuccess';
 import { elvesStatusOf } from '../elves/ElvesView';
 import ElvesContract, { isElvesBurned } from '../elves/ElvesContract';
 import BagServiceNet, { BagAssetType } from '../../serviceNet/BagServiceNet';
@@ -498,9 +499,11 @@ export class MergeScene extends Component {
             return;
         }
         try {
-            const result = await ElvesContract.merge(this.node, String(a.raw.serverId), String(b.raw.serverId));
+            const ids = [String(a.raw.serverId), String(b.raw.serverId)];
+            const before = MergeSuccess.snapshot(ids);   // 要在融合前开始查
+            const result = await ElvesContract.merge(this.node, ids[0], ids[1]);
             if (!result) return;
-            this.toast('融合成功！');
+            void MergeSuccess.show(result, before);
             if (!this.isValid) return;
             this._selectedIds = [];
             await this.reloadElves();

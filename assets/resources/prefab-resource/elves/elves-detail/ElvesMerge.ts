@@ -11,6 +11,7 @@ import type { ElveData } from '../elves-item/ElveItem';
 import ElvesContract, { isElvesBurned } from '../../../../script/elves/ElvesContract';
 import type { MergeResult } from '../../../../script/elves/ElvesContract';
 import { EquipmentItem, EquipmentData } from '../../equipment/EquipmentItem';
+import { MergeSuccess } from '../../merge-success/MergeSuccess';
 const { ccclass, property } = _decorator;
 
 const ELF_ITEM_PREFAB_PATH = 'prefab-resource/elves/elves-item/ElveItem';
@@ -290,9 +291,10 @@ export class ElvesMerge extends Component {
         if (!this.checkCurrent()) return;
         const [a, b] = this._slots.map(s => s.elf!.assetId);
         try {
+            const before = MergeSuccess.snapshot([a, b]);   // 要在融合前开始查
             const result = await ElvesContract.merge(this.node, a, b);
             if (!result) return;
-            ToastManager.show('融合成功');
+            void MergeSuccess.show(result, before);
             if (!this.isValid) return;
             this._slots.forEach(s => { s.elf = null; });
             this._current = null;

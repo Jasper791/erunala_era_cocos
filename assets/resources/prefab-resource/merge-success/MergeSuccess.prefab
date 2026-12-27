@@ -44,10 +44,13 @@
       },
       {
         "__id__": 292
+      },
+      {
+        "__id__": 294
       }
     ],
     "_prefab": {
-      "__id__": 294
+      "__id__": 296
     },
     "_lpos": {
       "__type__": "cc.Vec3",
@@ -164,8 +167,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 8.073999999999955,
-      "y": -507.37,
+      "x": 8.074000000000012,
+      "y": -368.929,
       "z": 0
     },
     "_lrot": {
@@ -322,7 +325,7 @@
     "_left": 0,
     "_right": 0,
     "_top": 0,
-    "_bottom": 425.42999999999995,
+    "_bottom": 243.87100000000004,
     "_horizontalCenter": 0,
     "_verticalCenter": 0,
     "_isAbsLeft": true,
@@ -368,8 +371,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 1080,
-      "height": 1920
+      "width": 720,
+      "height": 1280
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -502,8 +505,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -33.923,
-      "y": 551.2460000000001,
+      "x": -29.339,
+      "y": 427.48800000000006,
       "z": 0
     },
     "_lrot": {
@@ -585,7 +588,7 @@
     },
     "_type": 0,
     "_fillType": 0,
-    "_sizeMode": 1,
+    "_sizeMode": 0,
     "_fillCenter": {
       "__type__": "cc.Vec2",
       "x": 0,
@@ -679,7 +682,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": -34.053,
-      "y": 276.4680000000001,
+      "y": 189.37900000000002,
       "z": 0
     },
     "_lrot": {
@@ -951,7 +954,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": -35.90499999999997,
-      "y": 193.88699999999994,
+      "y": 88.46299999999997,
       "z": 0
     },
     "_lrot": {
@@ -1152,8 +1155,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 3.590000000000032,
-      "y": 82.5809999999999,
+      "x": 3.589999999999975,
+      "y": 9.243000000000052,
       "z": 0
     },
     "_lrot": {
@@ -1373,7 +1376,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 568,
+      "width": 208,
       "height": 4
     },
     "_anchorPoint": {
@@ -1401,8 +1404,8 @@
     },
     "_alignFlags": 40,
     "_target": null,
-    "_left": 259.59000000000003,
-    "_right": 252.40999999999997,
+    "_left": 259.59,
+    "_right": 252.41000000000003,
     "_top": 0,
     "_bottom": 0,
     "_horizontalCenter": 0,
@@ -1451,7 +1454,7 @@
     },
     "_type": 0,
     "_fillType": 0,
-    "_sizeMode": 1,
+    "_sizeMode": 0,
     "_fillCenter": {
       "__type__": "cc.Vec2",
       "x": 0,
@@ -1520,8 +1523,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 3.9020000000000437,
-      "y": -101.45000000000005,
+      "x": 3.901999999999987,
+      "y": -165.62099999999998,
       "z": 0
     },
     "_lrot": {
@@ -6880,8 +6883,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 1080,
-      "height": 1920
+      "width": 720,
+      "height": 1280
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -6929,6 +6932,67 @@
   {
     "__type__": "cc.CompPrefabInfo",
     "fileId": "66QkG7+T1E17p6CBW2ONXY"
+  },
+  {
+    "__type__": "4b251ef9iNOooBDWbqt3cif",
+    "_name": "",
+    "_objFlags": 0,
+    "__editorExtras__": {},
+    "node": {
+      "__id__": 1
+    },
+    "_enabled": true,
+    "__prefab": {
+      "__id__": 295
+    },
+    "mask": {
+      "__id__": 2
+    },
+    "icon": {
+      "__id__": 32
+    },
+    "nameLabel": {
+      "__id__": 43
+    },
+    "curLabels": [
+      {
+        "__id__": 85
+      },
+      {
+        "__id__": 129
+      },
+      {
+        "__id__": 173
+      },
+      {
+        "__id__": 217
+      },
+      {
+        "__id__": 261
+      }
+    ],
+    "nextLabels": [
+      {
+        "__id__": 101
+      },
+      {
+        "__id__": 145
+      },
+      {
+        "__id__": 189
+      },
+      {
+        "__id__": 233
+      },
+      {
+        "__id__": 277
+      }
+    ],
+    "_id": ""
+  },
+  {
+    "__type__": "cc.CompPrefabInfo",
+    "fileId": "07RepcSp9PLb8WMGo+M7+u"
   },
   {
     "__type__": "cc.PrefabInfo",

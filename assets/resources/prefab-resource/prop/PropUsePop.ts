@@ -1,6 +1,8 @@
-import { _decorator, Button, Component, Node, Label, SpriteFrame, EventTouch, RichText } from 'cc';
+import { _decorator, Button, Component, Node, Label, Layout, SpriteFrame, EventTouch, RichText } from 'cc';
 import { PropItem, PropItemData } from './PropItem';
 import { NumberInput } from '../number-input/NumberInput';
+import { PopupAnim } from '../popup-summary/PopupAnim';
+import { ToastManager } from '../toast/ToastManager';
 const { ccclass, property } = _decorator;
 
 /** 道具数据 */
@@ -38,9 +40,23 @@ export class PropUsePop extends Component {
     @property({ type: Node, tooltip: '遮罩 (mask)，点击关闭。必须是 content 的下层兄弟节点，不要作为 content 的父节点' })
     mask: Node | null = null;
 
+    @property({ type: Node, tooltip: '面板 (content)，开关动画移动它' })
+    content: Node = null!;
+
+    @property({ type: Button, tooltip: '最小按钮 (content/input/minButton)' })
+    minButton: Button = null!;
+
+    @property({ type: Button, tooltip: '最大按钮 (content/input/maxButton)' })
+    maxButton: Button = null!;
+
+    @property({ type: Button, tooltip: '使用按钮 (content/use-button)' })
+    useButton: Button = null!;
+
     // ---------- 内部状态 ----------
     private _data: PropData | null = null;
     private _onUse: UseCallback | null = null;
+    private _anim: PopupAnim | null = null;
+    private _closing = false;
 
     private readonly MIN_COUNT = 1;
 
@@ -50,19 +66,16 @@ export class PropUsePop extends Component {
             console.warn('[PropUsePop] mask 未绑定，无法点击空白处关闭，请绑定 mask 或使用关闭按钮 onClickCloseBtn');
         }
         this.mask?.on(Node.EventType.TOUCH_END, this.onMaskTouchEnd, this);
-        this.bindButton('content/use-button', this.onClickUseBtn);
-        this.bindButton('content/input/minButton', this.onClickMinBtn);
-        this.bindButton('content/input/maxButton', this.onClickMaxBtn);
+        // 加减按钮绑定在 NumberInput 组件上，由它自己处理点击
+        this.useButton?.node.on(Button.EventType.CLICK, this.onClickUseBtn, this);
+        this.minButton?.node.on(Button.EventType.CLICK, this.onClickMinBtn, this);
+        this.maxButton?.node.on(Button.EventType.CLICK, this.onClickMaxBtn, this);
+        this.numberInput?.node.on('reach-limit', this.showLimitTip, this);
     }
 
-    /** 预制体里没有给按钮配置点击事件，在这里绑定；编辑器里配置过的不重复绑定 */
-    private bindButton(path: string, handler: () => void) {
-        const button = this.node.getChildByPath(path)?.getComponent(Button);
-        if (!button) {
-            console.error(`[PropUsePop] 找不到按钮 ${path}`);
-            return;
-        }
-        if (button.clickEvents.length === 0) button.node.on(Button.EventType.CLICK, handler, this);
+    onDisable() {
+        this._anim?.stop();
+        this._closing = false;
     }
 
     onDestroy() {
@@ -72,10 +85,15 @@ export class PropUsePop extends Component {
     // ---------- 弹窗开关 ----------
     /** 关闭弹窗 */
     closePop() {
-        if (!this.node.active) return;
-        this.node.active = false;
+        if (!this.node.active || this._closing) return;
         this._data = null;
         this._onUse = null;
+        if (!this._anim || !this.node.activeInHierarchy) {
+            this.node.active = false;
+            return;
+        }
+        this._closing = true;
+        this._anim.close(() => { this.node.active = false; });
     }
 
     /**
@@ -92,6 +110,12 @@ export class PropUsePop extends Component {
         this.updatePopContent();
         // 新数据打开时，数量重置为最小值
         if (data) this.numberInput?.setValue(this.MIN_COUNT, false);
+
+        // 内容填完、高度确定后再播动画；关闭动画没播完时重新打开也从这里接上
+        this.content?.getComponent(Layout)?.updateLayout();
+        this._closing = false;
+        this._anim = this._anim ?? new PopupAnim(this.node, this.content);
+        this._anim.open();
     }
 
     /** 刷新弹窗内容 */
@@ -148,11 +172,24 @@ export class PropUsePop extends Component {
 
     /** 点击 MAX 按钮 */
     onClickMaxBtn() {
-        this.numberInput?.setMax();
+        if (!this.numberInput) return;
+        if (this.numberInput.value >= this.numberInput.maxValue) this.showLimitTip('max');
+        else this.numberInput.setMax();
     }
 
     /** 点击 MIN 按钮 */
     onClickMinBtn() {
-        this.numberInput?.setMin();
+        if (!this.numberInput) return;
+        if (this.numberInput.value <= this.numberInput.minValue) this.showLimitTip('min');
+        else this.numberInput.setMin();
+    }
+
+    /** 数量已到上限或下限，点了不会变，提示原因 */
+    private showLimitTip(limit: 'min' | 'max') {
+        if (!this._data || !this.numberInput) return;
+        ToastManager.instance.clear();   // 连续点击时不排队
+        ToastManager.show(limit === 'max'
+            ? `最多可使用 ${this.numberInput.maxValue} 个`
+            : `最少使用 ${this.numberInput.minValue} 个`);
     }
 }

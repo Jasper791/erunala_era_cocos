@@ -117,11 +117,20 @@ export class NumberInput extends Component {
         }
     }
 
+    /** 已到边界时数值不变，发出 reach-limit 事件，由外部决定怎么提示 */
     private onPlus() {
+        if (this._value >= this.maxValue) {
+            this.node.emit('reach-limit', 'max');
+            return;
+        }
         this.setValue(this._value + this.step);
     }
 
     private onMinus() {
+        if (this._value <= this.minValue) {
+            this.node.emit('reach-limit', 'min');
+            return;
+        }
         this.setValue(this._value - this.step);
     }
 

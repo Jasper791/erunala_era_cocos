@@ -1,7 +1,7 @@
 [
   {
     "__type__": "cc.SceneAsset",
-    "_name": "mine",
+    "_name": "Mine",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_native": "",
@@ -56,7 +56,7 @@
     "_globals": {
       "__id__": 244
     },
-    "_id": "9047ee90-507e-44bc-a124-0ddaf3bbee12"
+    "_id": "13444d58-e3a8-453a-aa09-40489c40dbaf"
   },
   {
     "__type__": "cc.Node",

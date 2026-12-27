@@ -660,7 +660,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "plus-button",
+    "_name": "minus-button",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -928,7 +928,7 @@
       "a": 255
     },
     "_spriteFrame": {
-      "__uuid__": "82708c49-1800-4004-a90a-b290f37e4285@f9941",
+      "__uuid__": "c20dbfbd-1c49-4a81-9576-1552094b43aa@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_type": 1,
@@ -1062,7 +1062,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "minus-button",
+    "_name": "plus-button",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -1330,7 +1330,7 @@
       "a": 255
     },
     "_spriteFrame": {
-      "__uuid__": "c20dbfbd-1c49-4a81-9576-1552094b43aa@f9941",
+      "__uuid__": "82708c49-1800-4004-a90a-b290f37e4285@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_type": 1,
@@ -1542,10 +1542,10 @@
       "__id__": 21
     },
     "plusButton": {
-      "__id__": 26
+      "__id__": 42
     },
     "minusButton": {
-      "__id__": 42
+      "__id__": 26
     },
     "minValue": 0,
     "maxValue": 99,
