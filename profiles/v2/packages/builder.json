@@ -209,8 +209,8 @@
         "progress": 1,
         "state": "success",
         "stage": "build",
-        "message": "2026-12-28 11:01:21 build success in 29 s!",
-        "detailMessage": "builder:build-project-total (29476ms)\r",
+        "message": "2026-12-28 14:29:45 build success in 30 s!",
+        "detailMessage": "handle single json\r",
         "options": {
           "name": "erunala_era_cocos",
           "server": "",
@@ -391,12 +391,12 @@
           "__version__": "1.3.8",
           "__version": "1.3.8",
           "buildMode": "normal",
-          "__builderUiTaskNavigation": "my6u9pyy-eowdp3edf8:3",
-          "__builderUiTaskTime": 1798435851776,
+          "__builderUiTaskNavigation": "my71pp07-9vjy5eg8xx4:3",
+          "__builderUiTaskTime": 1798448354240,
           "logDest": "project://temp/builder/log/web-mobile2026-12-16 10-06.log",
           "taskId": "1797386791782"
         },
-        "time": "2026-12-28 11:00:51",
+        "time": "2026-12-28 14:29:14",
         "dirty": false
       }
     }

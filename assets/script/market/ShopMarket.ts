@@ -65,6 +65,7 @@ export class ShopMarket implements MarketSource {
             id: itemId,
             name: item.name || `商品 #${itemId}`,
             desc: `商品编号：${itemId}`,
+            image: item.image || undefined,
             // 价格为 0 表示不支持该币种
             options: [this.pay(itemId, 'ERG', item.priceErg), this.pay(itemId, 'ERA', item.priceEra)]
                 .filter(option => option.price !== '0'),

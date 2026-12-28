@@ -18,6 +18,8 @@ export interface MarketEntry {
     id: string;
     name: string;
     desc: string;
+    /** 商品图片地址；不传则显示预制体默认图 */
+    image?: string;
     /** 空数组表示暂不支持购买 */
     options: PayOption[];
     /** 单次最多可买件数 */

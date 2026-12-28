@@ -207,6 +207,7 @@ export class Market extends Component {
             desc: entry.cancelTask ? '我的挂单' : second ? `或 ${MarketPrice.text(second)}` : '',
             price: !first ? '暂不支持购买' : icon ? MarketPrice.amount(first) : MarketPrice.text(first),
             currencyIcon: icon,
+            icon: entry.image ?? null,
             num: entry.stock,
         };
     }
@@ -266,6 +267,7 @@ export class Market extends Component {
                 if (detail && !detail.cancelTask) await MarketPrice.load(detail.options);
                 return detail;
             }, '加载中');
+            console.log('latest',latest)
             if (!this.isValid) return;
             if (!latest) {
                 this.toast('商品已下架或已售出');
@@ -303,6 +305,7 @@ export class Market extends Component {
         this.buyPop.show({
             name: entry.name,
             desc: entry.desc,
+            icon: entry.image,
             maxCount: entry.maxCount,
             options: options.map(option => ({
                 symbol: option.symbol,

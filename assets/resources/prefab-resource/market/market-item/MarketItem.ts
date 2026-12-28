@@ -34,6 +34,8 @@ export class MarketItem extends BaseListItem<MarketData> {
 
     private _soldOut = false;
     private _iconVersion = 0;    // 用于丢弃过期的异步加载结果
+    private _iconPath = '';      // 当前显示或正在加载的图片，相同时不重复加载
+    private _defaultIcon: SpriteFrame | null | undefined;   // 预制体上的默认图，undefined 表示还没记录
     // 基类已有 private _onClick，这里换名避免冲突
     private _clickCb: ((item: MarketItem) => void) | null = null;
 
@@ -77,22 +79,24 @@ export class MarketItem extends BaseListItem<MarketData> {
         this.setSoldOut(data.soldOut ?? false);
     }
 
-    /** 设置商品图标：支持远程 URL、resources 下路径、SpriteFrame */
+    /** 设置商品图标：支持远程 URL、resources 下路径、SpriteFrame；为空、加载中或加载失败时显示预制体默认图 */
     setIcon(icon: string | SpriteFrame | null) {
-        const version = ++this._iconVersion;
         const sprite = this.goodsIcon;
         if (!sprite) return;
+        if (this._defaultIcon === undefined) this._defaultIcon = sprite.spriteFrame;
+
+        // 列表会用同样的数据反复刷新，图片没变就不重新加载，避免闪烁
+        const path = typeof icon === 'string' ? icon : '';
+        if (path && path === this._iconPath) return;
+        this._iconPath = path;
+        const version = ++this._iconVersion;
 
         // 固定使用节点尺寸，避免图片原始大小撑开布局
         sprite.sizeMode = Sprite.SizeMode.CUSTOM;
 
-        if (typeof icon !== 'string') {
-            sprite.spriteFrame = icon;
-            return;
-        }
-
-        sprite.spriteFrame = null;   // 加载期间先清空，避免显示上一个商品的图
-        if (!icon) return;
+        // 先换成默认图，避免显示上一个商品的图
+        sprite.spriteFrame = icon instanceof SpriteFrame ? icon : this._defaultIcon;
+        if (typeof icon !== 'string' || !icon) return;
 
         const apply = (frame: SpriteFrame) => {
             // item 已销毁，或期间又设置了别的图标，则丢弃
@@ -107,6 +111,7 @@ export class MarketItem extends BaseListItem<MarketData> {
             assetManager.loadRemote<ImageAsset>(icon, options, (err, image) => {
                 if (err) {
                     console.warn(`[MarketItem] 图标加载失败: ${icon}`, err);
+                    if (version === this._iconVersion) this._iconPath = '';   // 下次刷新时重试
                     return;
                 }
                 apply(SpriteFrame.createWithImage(image));
@@ -115,6 +120,7 @@ export class MarketItem extends BaseListItem<MarketData> {
             resources.load(`${icon}/spriteFrame`, SpriteFrame, (err, frame) => {
                 if (err) {
                     console.warn(`[MarketItem] 图标加载失败: ${icon}`, err);
+                    if (version === this._iconVersion) this._iconPath = '';   // 下次刷新时重试
                     return;
                 }
                 apply(frame);
