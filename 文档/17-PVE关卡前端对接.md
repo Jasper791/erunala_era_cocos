@@ -94,6 +94,10 @@ RequestProto.Data 为业务对象 JSON.stringify 一次的字符串，响应成�
 
 ### 12-7 地图
 
+地图以后台扫链表 `exp_stage.stage_id` 关联本地节点。前端只绘制返回的节点，按 stageNo 定位，不能使用数组下标补关。没有节点的章节不出现在 12-6。关闭或战斗配置待同步的节点显示为灰色（status=3），删除后台配置后隐藏节点，重新配置相同编号时恢复原进度。
+
+每章 30 个位置。第 1～30 关在第一章，第 31 关是第二章第 1 个位置，第 200 关是第七章第 20 个位置。仅有 1～10 关时返回一章十个节点。默认按编号逐关解锁，缺号不会跳过前置关。坐标按 720 宽、左下角原点提供，已有自定义坐标优先。
+
 | 请求字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | chapterId | int32 | 是 | 取 12-6 的 chapterList[].chapterId，必须为正整数 |
@@ -105,7 +109,7 @@ RequestProto.Data 为业务对象 JSON.stringify 一次的字符串，响应成�
 | chapterId | int32 | 本次查询的章节编号 |
 | chapterName | string | 本章名称 |
 | background | string | 本章地图背景资源名 |
-| stageList | Stage[] | 按关卡 sort、stageNo 升序排列，未配置时为 [] |
+| stageList | Stage[] | 按关卡 sort、stageNo 升序排列，只包含后台已有配置的节点 |
 
 #### Stage 关卡字段（12-7 列表元素和 12-8 顶层共用）
 
@@ -143,16 +147,23 @@ Data 示例 `{"stageId":1,"nftId":"42"}`。stageId 是必填正整数。nftId �
 | playerName / playerAvatar | string | 昵称与默认头像资源 |
 | playerFormation / enemyFormation | Fighter[] | 已保存的可用阵容和敌方单位，boss 为首个敌人 |
 | formationReady / maxFormationCount | bool / int | 有可用阵容、上阵上限 6。精灵凭证须在阵中 |
-| playerPower / enemyPower | number | 双方展示战力 |
+| formationLevelPassed | bool | 实际出战阵容非空且每只精灵等级均达到 minLv 时为 true，英雄凭证关卡同样适用 |
+| underLevelElves | object[] | 按出战顺序列出所有等级不足的精灵，无不达标精灵时为空数组 |
+| underLevelElves[].unitId / name | string / string | 精灵 NFT 编号（十进制字符串）、名称。同名时按 unitId 区分 |
+| underLevelElves[].lv / requiredLv | int / int | 当前等级、关卡最低等级 |
+| underLevelElves[].row / col | int / int | 布阵行、列，与 playerFormation 对应，可用于标红 |
+| playerPower / enemyPower | number | 双方战力。普通关 enemyPower 为本场敌方各单位倍率生效后的战力之和，recommendPower 仍为关卡推荐值 |
 | maxRound / twoStarRound / threeStarRound | int | 回合上限、二星及三星的最大胜利回合 |
 | firstPassed / energyCost / healPerRound | bool / number / number | 是否已通关、体力消耗 0、每回合恢复量 |
-| normalMin / normalMax / normalCount | number | 普通敌方类型 ID 区间、数量，按区间循环选取 |
+| normalMin / normalMax / normalCount | number | 普通关从闭区间内随机抽取指定数量的不同类型。相同玩家、同一关卡的详情、交易预览和建房沿用同一组类型及站位，建房成功后下次挑战重新抽取。类型不足时返回配置错误 |
 | bossTypeId / bossHp / bossAtk / bossDef / bossSpd | number | 单体敌人类型、生命、攻击、防御、速度 |
 | chainId / storage | number / string | 网络编号和经验存储合约地址 |
 | dropRewards | array | 每项 propId、minAmount、maxAmount 为十进制字符串，dropRate 为万分比整数。仅预览 |
 | canChallenge / cannotChallengeReason | bool / string | 是否允许建房、不可用原因。选择凭证后刷新 |
 | challengeNft | object | 校验通过后含 nftId 字符串、lv 等级、isHero 类型 |
 | dailyCount / remainingCount | number | 链上今日已用和剩余次数，-1 表示剩余不限。校验失败可能缺失 |
+
+12-8 未选择凭证时也检查等级。空阵容提示「请先布阵」。等级不足时 canChallenge 为 false，直接展示 cannotChallengeReason，例如「关卡要求10级，以下精灵等级不足：火焰龙 #10001（8级）、火焰龙 #10002（6级）」。等级通过后仍需校验凭证，挑战按钮以 canChallenge 为准。12-0 主线建房会重新读取阵容，等级不足时通过原错误通道返回提示，不创建房间。
 
 ### 12-9 进度
 
@@ -221,7 +232,7 @@ Data 示例 `{"stageId":1,"nftId":"42"}`。stageId 是必填正整数。nftId �
 | uid / unitId | string | 站位唯一键 P_1、E_1 等，以及业务编号字符串。重复模板按 uid 区分 |
 | position / row / col / unitType / power | number | 位置、行列、单位类别、战力 |
 | fighterId | int64 | BOSS、英雄或精灵的业务编号，对应回合事件中的攻守双方编号 |
-| templateId | string | 客户端单位模板编号，保留前导零 |
+| templateId | string | 客户端单位模板编号，保留前导零。普通关敌方使用精灵类型 ID，unitType 仍为 3，fighterId 为类型 ID。事件定位使用 uid，不能把类型 ID 当作玩家 NFT ID |
 | name | string | 单位显示名称 |
 | lv | int32 | 单位等级 |
 | star | int32 | 单位自身星级，与关卡评分独立 |
@@ -248,6 +259,8 @@ Data 示例 `{"stageId":1,"nftId":"42"}`。stageId 是必填正整数。nftId �
 | speed、block、curePercent | 同名属性 |
 
 ### 12-2 推进回合、12-3 重试结算、12-5 快速完成
+
+每回合我方先攻一次，敌方若仍有存活单位则反击一次。双方各自按阵容顺序循环出手，跳过阵亡单位，始终攻击对方首个存活单位。速度不再触发连击。若我方首击击杀敌方第一只，敌方第二只可在本回合反击。任一方全灭立即结束，未结束时才处理回合恢复。12-5 使用相同规则。
 
 三个接口均只需传 `{"roomId":123}`。roomId 为必填 int64，取自 12-0。不要上传胜负、星级或奖励。
 
@@ -320,7 +333,28 @@ Data 传 `{"pageNum":1}`，页码默认 1。返回 pageNum、pageSize（固定 3
 
 ## 部署与联调
 
-1. 同链同库，先具备扫链基础表，再依次执行 pve-stage.sql、pve-stage-v2.sql、pve-chain.sql。已有基础表按版本增量执行。pve-stage-demo.sql 仅供空测试库生成 7 章 200 关示例，正式服需配置地图坐标、模板、资源和礼包。stage_id 与 exp_stage 对齐，缺少配置保持关闭。
-2. 扫链开启 scan.exp-stage.enabled，确认 exp_stage_battle、exp_stage_reward 和后台详情一致。核对服务、存储地址及最新同步块。若已有历史交易，按需回扫对应区块。
-3. 游戏服默认禁用发奖。测试网核实奖励账户 REWARDER_ROLE、经验服务的 OPERATOR_ROLE（经验存储）和 MINTER_ROLE（道具）后，配置 pve.reward.chain-id、pve.reward.service、pve.reward.max-gas-price-wei，安全注入专用账户环境变量 PVE_REWARD_PRIVATE_KEY，最后启用 pve.reward.enabled。默认确认数 12，轮询间隔 5000 毫秒。专用账户不要同时用于其他转账。
+1. 同链同库。已有扫链基础表、boss、pve-stage.sql、pve-stage-v2.sql 和 pve-chain.sql 时，依次执行 [pve-stage-auto-map.sql](pve-stage-auto-map.sql) 和 [pve-elf-battle.sql](pve-elf-battle.sql)，再发布管理后台及游戏服。迁移会回填已有配置，并在后续插入、更新 exp_stage 时自动补齐缺失节点。扫链写入账号需要读取 boss 及读写地图表的权限。不要在正式库执行 pve-stage-demo.sql。
+   - 新建章节默认使用 map_01、scene_01、battle_01 等资源键。前七章对应原型美术，扩章时需提供对应资源。已有地图和节点保留原布局，遇到位置冲突请检查数据库警告。
+   - 普通关按抽中的类型读取游戏资源页保存的 ElvesResource.default_value._battleAttr。缺少名称、属性不完整或类型重复时提示配置错误。精英及首领沿用 pve_stage_enemy 和关卡备用 boss 模板，生命、攻击、防御、速度由合约决定。自动关联不会生成经验、掉落、里程碑或在线礼包配置。
+   - 精灵资源页维护基础属性，经验关卡 → 战斗与奖励维护普通关倍率。普通角色需要 scan:expStage:query 和 scan:expStage:editRate 权限。倍率范围为 1%～1000%，新关默认 100%。生命、攻击、防御、战力分别乘倍率向下取整，防御再按玩家规则乘 70% 向下取整。其余属性保持原值。
+   - 初始化脚本为现有 1～13 号资源补齐属性，首次加列时将第 1～5 普通关设为 100%、120%、150%、180%、200%。重跑保留已配置属性和倍率。当前普通关抽取范围仍为 1～10，新增类型需在合约范围内才会出战。
+   - 预览后若属性发生变化，建房提示重新预览，客户端重新请求 12-8 或 12-14 后再建房。已保存的房间使用原阵容快照。升级前只有类型列表的预览也需要刷新一次。
+2. 扫链服务自动同步关卡战斗配置和奖励事件，无需单独配置开关。每扫描一个区块，最多额外补齐一个缺失的关卡配置。核对合约地址、最新同步块以及 exp_stage_battle、exp_stage_reward 和后台详情。历史奖励事件仍需按需回扫对应区块。
+3. 发奖钱包使用 RSA-3072 + AES-256-GCM，预发布与生产均在根目录运行 `mvn clean package -DskipTests`。上传 game-starter/target 下的可执行 JAR，启动时沿用对应的 Spring 环境，例如 `java -jar game-starter-3.0.0.io.jar --spring.profiles.active=pre`。不需要钱包环境变量、额外启动脚本或外部密码文件。
+   - 预发布使用 application-pre.yml 中的 pve.reward.wallet.address、encrypted-private-key 和 rsa-private-key（PKCS#8 DER 的 Base64）。contract.network 必须为 pre。无需在构建机或服务器准备密钥文件。缺少测试密钥或解密失败会停用发奖。拥有源码或含此配置的制品即可还原测试钱包，禁止复用至生产。
+   - Maven 不再读取构建账户的 RSA 私钥。生产发奖仍需在运行时通过类路径提供独立密钥，详见下文。
+   - 检查专用发奖账户 REWARDER_ROLE、Gas 余额、经验服务 OPERATOR_ROLE（经验存储）和 MINTER_ROLE（道具）。账户解密成功即每 5 秒轮询待处理订单，含历史订单。确认数 12。
+   - 仅当 `contract.network=pre` 且链 ID 为 1320 时，发奖 Gas 单价上限为 25,000 Gwei，其他环境和链保持 50 Gwei。按节点实际报价签名，预估用量增加 20% 后不得超过 300 万 Gas，超限暂停签名并等待重试。
 4. 预执行由合约检查归属、闲置、次数与奖励。确认时校验网络、合约、交易、玩家、关卡、NFT 和掉落事件。订单卡住先检查签名、RPC、链上回执和扫链进度，避免重复发奖。
+
+## 生产钱包配置
+
+在独立的生产构建账户下操作。使用 game-logic 测试源码中的 CreatePveWallet 主类。每个环境独立使用 RSA 密钥对和专用发奖账户，不复用预发布私钥。
+
+1. 首次运行 `--init`，生成 RSA-3072 密钥对。请使用仅构建账户能访问的用户目录，私钥 reward-rsa.pk8 留在构建账户并安全备份，只将公钥 reward-rsa.pub 提供给钱包管理人员。已有文件不会覆盖。
+2. 在支持隐藏输入的终端运行 `--encrypt prod <公钥文件路径>`，提示后输入 64 位十六进制钱包私钥，允许 0x 前缀。不在命令行参数、源码或日志中填写明文私钥。prod 必须与目标环境的 contract.network 完全一致。
+3. 将工具输出的两项 `pve.reward.wallet.address`、`pve.reward.wallet.encrypted-private-key` 复制到 application-prod.yml。确认生产合约及 RPC 配置均指向生产网络。不要单独替换地址或密文。
+4. 预发布可运行 `--verify <可执行JAR路径> pre` 离线核对地址。生产密钥不打入 JAR，无法仅凭 JAR 校验生产钱包。生产服务器需将独立密钥放入仅服务账户可读的类路径目录，例如 `/opt/game/keys/erunala-internal/reward-rsa.pk8`，Linux 启动示例为 `java -cp "/opt/game/keys:game-starter-3.0.0.io.jar" org.springframework.boot.loader.JarLauncher --spring.profiles.active=prod`。缺少密钥时不能签名发奖。
+5. 换钱包时可继续使用原 RSA 公钥重新加密。轮换 RSA 密钥对时必须重新生成钱包密文。
+
+加密工具每次生成随机 32 字节 AES 密钥和 12 字节 IV。使用 AES-GCM 加密钱包私钥，将版本、网络和地址作为认证数据，再用 RSA-OAEP（SHA-256，MGF1-SHA256）封装 AES 密钥。v1: 后的 Base64 依次保存封装密钥、IV、密文和 16 字节认证标签。启动时反向解密并复核地址，数据损坏或环境错配时停止发奖。
