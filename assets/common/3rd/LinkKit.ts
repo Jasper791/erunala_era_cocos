@@ -2,6 +2,7 @@
 import { _decorator, Component, log } from 'cc'
 import { mode, chain_data } from '../../resources/config-rerouce/chain-config'
 import { apiHost } from '../config/NetConfig'
+import { isWalletRejected, WALLET_REJECTED_TEXT } from '../util/WalletError'
 import devContractConfig from '../../resources/config-rerouce/contract-config/contract_dev'
 import preContractConfig from '../../resources/config-rerouce/contract-config/contract_pre'
 const { ccclass, property } = _decorator;
@@ -214,6 +215,11 @@ export class LinkKit {
     /** 最近一次获取钱包地址失败的原因，供上层展示 */
     get lastWalletError() { return this._lastWalletError }
 
+    /** 最近一次连接失败是否因为玩家在钱包里点了取消 */
+    private _lastWalletRejected: boolean = false
+
+    get lastWalletRejected() { return this._lastWalletRejected }
+
     // coin 为18为精度
     private _precisionBvtStr: string = '1000000000000000000'
     get precisionBvtStr(): string {
@@ -412,6 +418,7 @@ export class LinkKit {
      * 3. 4100 / -32603 / not connected 等错误退避重试
      */
     async connectWallet(): Promise<string | null> {
+        this._lastWalletRejected = false
         const eth = this.provider
         if (!eth || typeof eth.request !== 'function') {
             this._lastWalletError = "未检测到钱包插件，请安装 MetaMask 后刷新页面"
@@ -476,6 +483,9 @@ export class LinkKit {
             // 扩展重载/升级后页面残留旧 content script，会持续报这个错且无法自愈
             if (errMsg.includes("Could not establish connection") || errMsg.includes("Receiving end does not exist")) {
                 this._lastWalletError = "钱包扩展后台失联，请重新加载 MetaMask 扩展或重启浏览器后刷新本页面重试"
+            } else if (isWalletRejected(err)) {
+                this._lastWalletRejected = true
+                this._lastWalletError = WALLET_REJECTED_TEXT
             } else {
                 this._lastWalletError = err && err.message
                     ? `钱包连接失败：${err.message}`

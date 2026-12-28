@@ -6,6 +6,7 @@ import type { MiningAction, MiningTxResult } from "../../serviceNet/MiningServic
 import UserTokenManager from "../../serviceNet/mgr/UserTokenManager";
 import ContractHelper, { abiMethod, sameAddress } from "../common/ContractHelper";
 import { addUint, formatUnits, isUint } from "../common/utils/number";
+import { WALLET_REJECTED_TEXT } from "../../common/util/WalletError";
 
 /** MiningService：只声明用到的方法 */
 const MINING_POOL_ABI = [
@@ -149,7 +150,7 @@ export default class MiningContract {
       return await this.runInternal(action, request, parent);
     } catch (err: any) {
       console.error(`[MiningContract] ${action} failed:`, err);
-      if (ContractHelper.isRejected(err)) return { status: "cancelled", message: "已取消签名" };
+      if (ContractHelper.isRejected(err)) return { status: "cancelled", message: WALLET_REJECTED_TEXT };
       return { status: "failed", message: `${ACTION_TEXT[action]}失败：${err?.message ?? err}` };
     }
   }

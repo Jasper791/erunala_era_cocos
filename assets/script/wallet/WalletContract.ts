@@ -6,6 +6,7 @@ import UserTokenManager from "../../serviceNet/mgr/UserTokenManager";
 import ContractHelper, { abiMethod } from "../common/ContractHelper";
 import TokenBalance from "../common/TokenBalance";
 import { compareUint, formatUnits, isUint, parseUnits } from "../common/utils/number";
+import { WALLET_REJECTED_TEXT } from "../../common/util/WalletError";
 
 /**
  * 资产页合约：ERA / ERG 单币质押 + ERA⇄ERG 兑换。
@@ -274,7 +275,7 @@ export default class WalletContract {
 
   private static friendly(err: any, action: string): string {
     const msg = String(err?.message ?? err ?? "");
-    if (ContractHelper.isRejected(err) || msg === "已取消签名") return "已取消签名";
+    if (ContractHelper.isRejected(err)) return WALLET_REJECTED_TEXT;
     if (/insufficient funds/i.test(msg)) return "钱包主币不足以支付网络费用";
     if (/reverted|revert/i.test(msg)) {
       // TODO【缺数据】合约 revert 原因文档没给，拿到错误码表后在这里翻译成中文

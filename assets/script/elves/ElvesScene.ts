@@ -5,7 +5,7 @@ import type { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
 import { util } from '../../common/util/Util';
 import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
 import { CategoryFilters } from '../../resources/prefab-resource/category-filters/CategoryFilters';
-import { ElveAttr, ElveData, ElveItem, ElveLevel } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
+import { ElveAttr, elveAttrImage, ElveData, ElveItem, ElveLevel } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { ElvesDetailScene } from './ElvesDetailScene';
@@ -14,19 +14,10 @@ import { elvesAttrOf, elvesStatusNameOf, elvesStatusOf } from './ElvesView';
 import BagServiceNet, { BagAssetType } from '../../serviceNet/BagServiceNet';
 const { ccclass, property } = _decorator;
 
-/**
- * 阵营文案 → CategoryFilters.keys 里的 key。
- * 只要 category-filters 的 Keys 里有对应 key，就会按 Keys 的顺序分配 category 下标，
- * 所以图标顺序、Keys 顺序改了，这里不用动。
- */
-const CAMP_TO_KEY: Record<string, string> = {
-    '普通 ORDINARY': 'ordinary',
-    '神圣 SACRED': 'sacred',
-    '深渊 ABYSS': 'abyss',
-    '机械 MACHINE': 'machine',
-    '自然 NATURE': 'nature',
-    '暗夜 DARK': 'dark',
-};
+/** 底部筛选：第一个是“全部”，后面依次为金木水火土 */
+const FILTER_ATTRS = [ElveAttr.GOLD, ElveAttr.WOOD, ElveAttr.WATER, ElveAttr.FIRE, ElveAttr.EARTH];
+const FILTER_KEYS = ['all', 'gold', 'wood', 'water', 'fire', 'earth'];
+const FILTER_ALL_IMAGE = 'ui-resource/elves/icon-all';
 
 const PAGE_SIZE = 40;
 /** 详情里连续左右切换时，停下来才刷新 */
@@ -76,7 +67,7 @@ export class ElvesScene extends Component {
     @property({ type: Label, tooltip: '可选：持有精灵总数' })
     countLabel: Label | null = null;
 
-    private currentTab = 0;           // 0 = 全部，其余 = category-filters 的下标
+    private currentTab = 0;           // 0 = 全部，1~5 = 金木水火土
     private allElves: ElvesListEntry[] = [];
     private items = new Map<string, ElveItem>();   // entryKey → 正在显示的卡片
     private hasMore = false;
@@ -92,6 +83,7 @@ export class ElvesScene extends Component {
         // 场景里预放的详情节点，进场时先隐藏
         // if (this.detail) this.bindDetail(this.detail, false);
 
+        void this.initFilters();
         // events 在构造时就创建好了，这里订阅不受组件 start 顺序影响
         this.categoryFilters?.events.on(CategoryFilters.EVENT_CHANGE, this.onCategoryChange, this);
         this.scrollView?.node.on(ScrollView.EventType.SCROLL_TO_BOTTOM, this.loadMore, this);
@@ -161,8 +153,7 @@ export class ElvesScene extends Component {
 
     private toEntry(raw: ElvesCreateData): ElvesListEntry {
         const view = this.toElveData(raw);
-        const camp: string = ElvesEnum[raw.id]?.camp || '';
-        return { raw, view, category: this.campToCategory(camp) };
+        return { raw, view, category: this.attrToCategory(view.attr) };
     }
 
     /** ElvesCreateData → 卡片显示数据（与 ElvesAllCharacterComponent 一致） */
@@ -191,12 +182,46 @@ export class ElvesScene extends Component {
 
     // ================= 分类 =================
 
-    /** 阵营 → category 下标（= 该阵营 key 在 category-filters.keys 里的位置，0 为"全部"，找不到则只在"全部"里出现） */
-    private campToCategory(camp: string): number {
-        const key = CAMP_TO_KEY[camp];
-        const keys = this.categoryFilters?.keys ?? [];
-        const index = key ? keys.indexOf(key) : -1;
-        return index > 0 ? index : 0;
+    /** 用五行图标配置筛选条；它的列表项在 start 里生成，所以图标加载完再激活 */
+    private async initFilters() {
+        // 绑定的筛选条被隐藏时，改用页面上显示的那个
+        if (!this.categoryFilters?.node.active) {
+            this.categoryFilters = this.getComponentsInChildren(CategoryFilters).find(c => c.node.active) ?? this.categoryFilters;
+        }
+        const filters = this.categoryFilters;
+        if (!filters) return;
+        filters.node.active = false;
+        const images = [FILTER_ALL_IMAGE, ...FILTER_ATTRS.map(elveAttrImage)];
+        const icons = await Promise.all(images.map(path => this.loadFrame(path)));
+        if (!this.isValid || !filters.isValid) return;
+        filters.keys = FILTER_KEYS.slice();
+        filters.icons = icons as SpriteFrame[];
+        this.centerFilters(filters.node, icons.length);
+        filters.node.active = true;
+    }
+
+    /** 筛选条的 Layout 从左边开始排，用左边距让图标整体居中 */
+    private centerFilters(node: Node, count: number) {
+        const layout = node.getComponent(Layout);
+        const itemWidth = node.children[0]?.getComponent(UITransform)?.width ?? 0;
+        if (!layout || !itemWidth) return;
+        const used = itemWidth * count + layout.spacingX * (count - 1);
+        layout.paddingLeft = Math.max(0, (node.getComponent(UITransform)!.width - used) / 2);
+    }
+
+    /** 加载失败返回 null，该项保留模板图标，不影响筛选 */
+    private loadFrame(path: string): Promise<SpriteFrame | null> {
+        return new Promise(resolve => {
+            resources.load(`${path}/spriteFrame`, SpriteFrame, (err, frame) => {
+                if (err) console.warn(`[ElvesScene] 筛选图标加载失败: ${path}`, err);
+                resolve(err ? null : frame);
+            });
+        });
+    }
+
+    /** 五行 → 筛选下标；0 为“全部”，五行未同步的精灵只在“全部”里出现 */
+    private attrToCategory(attr: ElveAttr | null): number {
+        return attr === null ? 0 : FILTER_ATTRS.indexOf(attr) + 1;
     }
 
     /** category-filters 选中变化 */

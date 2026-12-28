@@ -17,8 +17,10 @@ import { BlindboxRecordItem } from '../../resources/prefab-resource/blindbox/bli
 import { BlindboxBuyPop } from '../../resources/prefab-resource/blindbox/buy-blindbox/BlindboxBuyPop';
 import { BlindBoxResultPage } from '../../resources/prefab-resource/blindbox/box-result/BlindBoxResultPage';
 import { BlindOpen } from '../../resources/prefab-resource/blindbox/open-box-pop/BlindOpen';
+import { EmptyTip } from '../../resources/prefab-resource/empty-tip/EmptyTip';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
+import { WALLET_REJECTED_TEXT } from '../../common/util/WalletError';
 
 const { ccclass, property } = _decorator;
 
@@ -84,7 +86,7 @@ export class BlindBoxTab {
  * 盲盒页面：进入后显示我的盲盒列表，点哪一行就拆哪个盲盒。
  * 拆盒流程：点“拆盲盒” → 拆盒页面 blind-open（静止）→ 点拆1次 / 拆N次（N 为合约的单次上限）后播放动画
  *   → 成功后显示结果页 blinde-box-result；取消或异常时停止动画，留在拆盒页面。
- * 列表、标题、数量、页签和三个弹窗没有拖引用时，会按场景里的节点名自动查找。
+ * 列表、标题、数量、页签、空提示和三个弹窗没有拖引用时，会按场景里的节点名自动查找。
  */
 @ccclass('BlindBox')
 export class BlindBox extends Component {
@@ -126,6 +128,9 @@ export class BlindBox extends Component {
 
     @property({ type: Label, displayName: '可拆总数', tooltip: 'summary-wrap/Label-001' })
     numLabel: Label | null = null;
+
+    @property({ type: EmptyTip, displayName: '空提示', tooltip: '场景里的 EmptyTip，当前页签没有盲盒时显示' })
+    emptyTip: EmptyTip | null = null;
 
     @property({ type: Button, displayName: '购买盲盒按钮' })
     buyBtn: Button | null = null;
@@ -196,6 +201,7 @@ export class BlindBox extends Component {
         this.listView = this.listView || this.getComponentInChildren(ScrollView);
         this.titleLabel = this.titleLabel || (summary?.getChildByName('Label')?.getComponent(Label) ?? null);
         this.numLabel = this.numLabel || (summary?.getChildByName('Label-001')?.getComponent(Label) ?? null);
+        this.emptyTip = this.emptyTip || this.getComponentInChildren(EmptyTip);
         this.buyPop = this.buyPop || page.getComponentInChildren(BlindboxBuyPop);
         this.openPage = this.openPage || page.getComponentInChildren(BlindOpen);
         this.resultPage = this.resultPage || page.getComponentInChildren(BlindBoxResultPage);
@@ -288,7 +294,7 @@ export class BlindBox extends Component {
         return this.tabList.find(tab => !tab.showAll && tab.type === type);
     }
 
-    /** 刷新标题、总数、列表 */
+    /** 刷新标题、总数、列表、空提示 */
     private _refresh() {
         const boxes = this._own ? this._visibleBoxes() : [];
         if (this.titleLabel) this.titleLabel.string = this._tab?.title || '全部盲盒';
@@ -297,6 +303,19 @@ export class BlindBox extends Component {
             this.numLabel.string = `可拆共${total}个`;
         }
         this._renderList(boxes);
+        this._refreshEmptyTip(boxes.length === 0);
+    }
+
+    /** 当前页签没有盲盒时显示空提示；数据还没拿到（加载中或请求失败）时不显示 */
+    private _refreshEmptyTip(isEmpty: boolean) {
+        if (!this.emptyTip) return;
+        const visible = !!this._own && isEmpty;
+        if (visible) {
+            const tab = this._tab;
+            const typeName = tab && !tab.showAll ? TYPE_NAMES[tab.type] ?? '' : '';
+            this.emptyTip.setMessage(`暂无${typeName}盲盒`);
+        }
+        this.emptyTip.node.active = visible;
     }
 
     /** 复用已有的行，多余的隐藏 */
@@ -523,7 +542,7 @@ export class BlindBox extends Component {
             }
             // 关掉页面后再在钱包里取消，不用提示
             if (ContractHelper.isRejected(err)) {
-                if (!closed) ToastManager.show('已取消开盒');
+                if (!closed) ToastManager.show(WALLET_REJECTED_TEXT);
             } else {
                 ToastManager.show(`开盒失败：${errorText(err)}`);
             }

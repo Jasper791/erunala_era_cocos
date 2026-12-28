@@ -10,6 +10,7 @@ import { formatBlindBoxAmount, loadBlindBoxPrice } from '../../../../script/blin
 import type { BlindBoxPrice } from '../../../../script/blindbox/BlindBoxPrice';
 import BlindBoxPurchase from '../../../../script/blindbox/BlindBoxPurchase';
 import { loadFirstIcon } from '../../../../script/blindbox/BlindBoxReward';
+import { PopupAdapter } from '../../../../script/common/PopupAdapter';
 import ContractHelper from '../../../../script/common/ContractHelper';
 import { shortAmount } from '../../../../script/common/TokenBalance';
 import { formatUnits } from '../../../../script/common/utils/number';
@@ -93,6 +94,8 @@ export class BlindboxBuyPop extends Component {
 
     onLoad() {
         this._bindNodes();
+        // 手机键盘弹起时保持面板宽度；要在记录 panel 位置之前
+        if (!this.getComponent(PopupAdapter)) this.addComponent(PopupAdapter);
         this._opacity = this.getComponent(UIOpacity) || this.addComponent(UIOpacity);
         if (this.panel) this._panelPos.set(this.panel.position);
         this.mask?.on(Node.EventType.TOUCH_END, this.close, this);
@@ -145,6 +148,7 @@ export class BlindboxBuyPop extends Component {
 
         try {
             const list = await LoadingManager.run(() => BlindBoxServiceNet.queryBoxList(), '加载中');
+            console.log('blindbox list', list)
             if (!this.isValid || session !== this._session) return;
             this._boxes = list.filter(box => box.isOpen !== false);
             this._renderList();

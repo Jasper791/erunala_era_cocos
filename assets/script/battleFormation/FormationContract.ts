@@ -4,6 +4,7 @@ import { chainInfo } from "../../resources/config-rerouce/chain-config";
 import UserTokenManager from "../../serviceNet/mgr/UserTokenManager";
 import ContractHelper from "../common/ContractHelper";
 import { isUint } from "../common/utils/number";
+import { WALLET_REJECTED_TEXT } from "../../common/util/WalletError";
 
 /** 阵型里的一个单位；unitId 是 NFT 的 tokenId，行列都是 1~3 */
 export interface FormationUnit {
@@ -157,7 +158,7 @@ export default class FormationContract {
 
   private static friendly(err: any): string {
     const msg = String(err?.message ?? err ?? "");
-    if (ContractHelper.isRejected(err)) return "已取消签名";
+    if (ContractHelper.isRejected(err)) return WALLET_REJECTED_TEXT;
     if (/insufficient funds/i.test(msg)) return "钱包主币不足以支付网络费用";
     if (/revert/i.test(msg)) {
       const reason = msg.match(/reverted:?\s*([^,\n{]+)/i)?.[1]?.trim();

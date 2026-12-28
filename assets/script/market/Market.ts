@@ -113,6 +113,7 @@ export class Market extends Component {
         this._loadingMore = false;
         try {
             const page = await LoadingManager.run(() => this._source.load(1), '加载中');
+            console.log('market data', page)
             if (!this.isValid || version !== this._version) return;
             this._page = 1;
             this._hasMore = page.hasMore;

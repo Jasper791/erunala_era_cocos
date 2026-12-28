@@ -6,6 +6,7 @@ import ContractHelper, { abiMethod, sameAddress } from "../common/ContractHelper
 import { isUint, multiplyUint } from "../common/utils/number";
 import { clearBlindBoxPrice, queryBlindBoxPreview } from "./BlindBoxPrice";
 import type { BlindBoxPreview, BlindBoxPrice } from "./BlindBoxPrice";
+import { WALLET_REJECTED_TEXT } from "../../common/util/WalletError";
 
 export interface BlindBoxPurchaseItem {
   id: string | number;
@@ -38,7 +39,7 @@ export default class BlindBoxPurchase {
       ({ submitted, message } = await LoadingManager.run(() => this.buy(box, count, shownPrice), "正在查询报价"));
     } catch (err: any) {
       console.error("[BlindBoxPurchase] purchase failed:", err);
-      message = ContractHelper.isRejected(err) ? "已取消购买" : `购买失败：${err?.message ?? err}`;
+      message = ContractHelper.isRejected(err) ? WALLET_REJECTED_TEXT : `购买失败：${err?.message ?? err}`;
     }
     // 带交易哈希的提示内容多，停留久一点
     ToastManager.show(message, { duration: message.includes("交易哈希") ? 4 : 2 });

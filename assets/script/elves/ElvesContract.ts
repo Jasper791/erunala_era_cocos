@@ -9,6 +9,7 @@ import UserTokenManager from "../../serviceNet/mgr/UserTokenManager";
 import ContractHelper, { abiMethod, sameAddress } from "../common/ContractHelper";
 import { compareUint, formatUnits, isUint } from "../common/utils/number";
 import { elvesStatusOf } from "./ElvesView";
+import { WALLET_REJECTED_TEXT } from "../../common/util/WalletError";
 
 /**
  * 精灵合约 ElvesService：合成 mergeElves、升级 upgradeElves。
@@ -321,7 +322,7 @@ export default class ElvesContract {
 
   private static friendly(err: any, action: string): string {
     const msg = String(err?.message ?? err ?? "");
-    if (ContractHelper.isRejected(err)) return "已取消签名";
+    if (ContractHelper.isRejected(err)) return WALLET_REJECTED_TEXT;
     if (/insufficient funds/i.test(msg)) return "钱包主币不足以支付费用和网络费用";
     if (/exp insufficient/i.test(msg)) return "经验不足";
     if (/交易哈希/.test(msg)) return `${action}失败，请在钱包中核对交易，勿重复操作`;

@@ -206,11 +206,11 @@
       "1797386791782": {
         "type": "build",
         "id": "1797386791782",
-        "progress": 0.6363636363636364,
-        "state": "processing",
+        "progress": 1,
+        "state": "success",
         "stage": "build",
-        "message": "runtime-bridge:(onAfterBuild) in 822 ms ✓",
-        "detailMessage": "// ---- build task adsense-h5g-plugin：onAfterBuild ----\r",
+        "message": "2026-12-28 10:16:11 build success in 31 s!",
+        "detailMessage": "handle single json\r",
         "options": {
           "name": "erunala_era_cocos",
           "server": "",
@@ -306,6 +306,10 @@
               "uuid": "c6ea1d56-dbe4-4586-b67e-75cc83aa975a"
             },
             {
+              "url": "db://assets/scenes/LevelTemp.scene",
+              "uuid": "d36f7e4d-de0b-43d4-8cbe-9d7d8aaab26e"
+            },
+            {
               "url": "db://assets/scenes/Login.scene",
               "uuid": "b750d81b-7135-4cf4-bbca-60fc7dc9800c"
             },
@@ -362,10 +366,6 @@
               "uuid": "301b0fca-d69b-4a08-905d-e47039b8b977"
             },
             {
-              "url": "db://assets/scenes/mine.scene",
-              "uuid": "9047ee90-507e-44bc-a124-0ddaf3bbee12"
-            },
-            {
               "url": "db://assets/scenes/Challenge/SpriteChallenge.scene",
               "uuid": "09c85609-a16c-4e13-8577-abcd70bdb944"
             },
@@ -382,8 +382,8 @@
               "uuid": "a2bd64e8-7b9a-4c3e-9c69-d71a9b22c9f4"
             },
             {
-              "url": "db://assets/scenes/LevelTemp.scene",
-              "uuid": "d36f7e4d-de0b-43d4-8cbe-9d7d8aaab26e"
+              "url": "db://assets/scenes/Mine.scene",
+              "uuid": "13444d58-e3a8-453a-aa09-40489c40dbaf"
             }
           ],
           "wasmCompressionMode": false,
@@ -391,12 +391,12 @@
           "__version__": "1.3.8",
           "__version": "1.3.8",
           "buildMode": "normal",
-          "__builderUiTaskNavigation": "my48p98d-gj3pkm5z6s:3",
-          "__builderUiTaskTime": 1798278693384,
+          "__builderUiTaskNavigation": "my6snl5v-knhc5gyxkzr:3",
+          "__builderUiTaskTime": 1798433140074,
           "logDest": "project://temp/builder/log/web-mobile2026-12-16 10-06.log",
           "taskId": "1797386791782"
         },
-        "time": "2026-12-26 17:51:33",
+        "time": "2026-12-28 10:15:40",
         "dirty": false
       }
     }

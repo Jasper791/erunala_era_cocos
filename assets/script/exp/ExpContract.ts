@@ -7,6 +7,7 @@ import { LoadingManager } from "../../resources/prefab-resource/loading/LoadingM
 import UserTokenManager from "../../serviceNet/mgr/UserTokenManager";
 import ContractHelper, { abiMethod } from "../common/ContractHelper";
 import { compareUint, isUint, multiplyUint } from "../common/utils/number";
+import { WALLET_REJECTED_TEXT } from "../../common/util/WalletError";
 
 /**
  * 经验合约 ExpService：使用经验包，烧掉道具换成钱包经验（精灵升级消耗的就是它）。
@@ -134,7 +135,7 @@ export default class ExpContract {
 
   private static friendly(err: any): string {
     const msg = String(err?.message ?? err ?? "");
-    if (ContractHelper.isRejected(err)) return "已取消签名";
+    if (ContractHelper.isRejected(err)) return WALLET_REJECTED_TEXT;
     if (/insufficient funds/i.test(msg)) return "钱包主币不足以支付网络费用";
     if (/交易哈希/.test(msg)) return "使用失败，请在钱包中核对交易，勿重复操作";
     if (/not exp pack/i.test(msg)) return "该道具不是经验包，暂不能使用";

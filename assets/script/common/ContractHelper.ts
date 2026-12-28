@@ -1,4 +1,5 @@
 import { LinkKit } from "../../common/3rd/LinkKit";
+import { isWalletRejected, WALLET_REJECTED_CODE, WALLET_REJECTED_TEXT } from "../../common/util/WalletError";
 import { LoadingManager } from "../../resources/prefab-resource/loading/LoadingManager";
 import UserTokenManager from "../../serviceNet/mgr/UserTokenManager";
 import { compareUint, isUint } from "./utils/number";
@@ -41,8 +42,6 @@ const ERC721_ABI = [
   abiMethod("setApprovalForAll", ["address", "bool"]),
 ];
 
-const REJECTED_CODE = 4001;
-
 export interface SendOptions {
   contract: any;
   method: string;
@@ -83,7 +82,11 @@ export default class ContractHelper {
     const linkKit = LinkKit.instance;
     if (!linkKit.web3 || !linkKit.hasWalletProvider) throw new Error("未检测到可用钱包，请连接钱包后重试");
     const wallet = await linkKit.connectWallet();
-    if (!wallet) throw new Error(linkKit.lastWalletError || "钱包连接失败");
+    if (!wallet) {
+      const error: any = new Error(linkKit.lastWalletError || "钱包连接失败");
+      if (linkKit.lastWalletRejected) error.code = WALLET_REJECTED_CODE;
+      throw error;
+    }
     if (!sameAddress(wallet, UserTokenManager.address)) throw new Error("当前钱包与登录钱包不一致，请重新登录");
     return wallet;
   }
@@ -146,9 +149,10 @@ export default class ContractHelper {
     return null;
   }
 
-  /** 是否为玩家在钱包里点了拒绝 */
+  /** 是否为玩家在钱包里点了取消或拒绝 */
   static isRejected(err: any): boolean {
-    return err?.code === REJECTED_CODE;
+    // send 抛出的错误带交易哈希时，交易已经发出去了，不算取消
+    return !/交易哈希/.test(String(err?.message ?? "")) && isWalletRejected(err);
   }
 
   // ================= 余额与授权 =================
@@ -275,9 +279,10 @@ export default class ContractHelper {
 
   private static toError(err: any, method: string, txHash: string): Error {
     const message = err?.message ? String(err.message) : `${method} 交易失败`;
-    const rejected = err?.code === REJECTED_CODE || /user (rejected|denied)/i.test(message);
-    const error: any = new Error(rejected ? "已取消签名" : `${message}${txHash ? `，交易哈希：${txHash}` : ""}`);
-    error.code = rejected ? REJECTED_CODE : err?.code;
+    // 已经有交易哈希说明交易发出去了，不能再提示“已取消”，否则玩家会重复操作
+    const rejected = !txHash && isWalletRejected(err);
+    const error: any = new Error(rejected ? WALLET_REJECTED_TEXT : `${message}${txHash ? `，交易哈希：${txHash}` : ""}`);
+    error.code = rejected ? WALLET_REJECTED_CODE : txHash ? undefined : err?.code;
     return error;
   }
 }

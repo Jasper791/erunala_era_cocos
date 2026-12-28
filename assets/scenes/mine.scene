@@ -11,7 +11,7 @@
   },
   {
     "__type__": "cc.Scene",
-    "_name": "mine",
+    "_name": "Mine",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": null,
@@ -4089,7 +4089,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": 387.2560000000001,
+      "y": 392.5,
       "z": 0
     },
     "_lrot": {
@@ -4562,7 +4562,7 @@
     },
     "_enabled": true,
     "__prefab": null,
-    "_alignFlags": 40,
+    "_alignFlags": 41,
     "_target": null,
     "_left": 0,
     "_right": 0,
@@ -4579,7 +4579,7 @@
     "_originalWidth": 100,
     "_originalHeight": 0,
     "_alignMode": 2,
-    "_lockFlags": 0,
+    "_lockFlags": 1,
     "_id": "d45OCJ+elJoLK7RMNdvYSy"
   },
   {
@@ -4690,7 +4690,7 @@
     "propertyPath": [
       "_lockFlags"
     ],
-    "value": 40
+    "value": 45
   },
   {
     "__type__": "cc.TargetInfo",

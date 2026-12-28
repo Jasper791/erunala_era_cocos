@@ -7,6 +7,7 @@ import type { MarketStep } from "../../serviceNet/MarketServiceNet";
 import SystemServiceNet from "../../serviceNet/SystemServiceNet";
 import UserTokenManager from "../../serviceNet/mgr/UserTokenManager";
 import ContractHelper, { abiMethod, sameAddress } from "../common/ContractHelper";
+import { WALLET_REJECTED_TEXT } from "../../common/util/WalletError";
 
 const APPROVE = abiMethod("approve", ["address", "uint256"]);
 const PENDING_KEY = "erunala_market_pending_tx";
@@ -62,7 +63,7 @@ export default class MarketTx {
       return await this.runInternal(task, parent);
     } catch (err: any) {
       console.error(`[MarketTx] ${task.key} 失败:`, err);
-      if (ContractHelper.isRejected(err)) return { status: "cancelled", message: `已取消${task.action}` };
+      if (ContractHelper.isRejected(err)) return { status: "cancelled", message: WALLET_REJECTED_TEXT };
       return { status: "failed", message: `${task.action}失败：${err?.message ?? err}` };
     }
   }

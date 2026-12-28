@@ -7,6 +7,7 @@ import { LoadingManager } from "../../resources/prefab-resource/loading/LoadingM
 import ContractHelper, { abiMethod, sameAddress } from "../common/ContractHelper";
 import { compareUint, formatUnits, isUint, multiplyUint } from "../common/utils/number";
 import { COST_STORAGE_ABI } from "../elves/ElvesContract";
+import { WALLET_REJECTED_TEXT } from "../../common/util/WalletError";
 
 /**
  * 装备合约 ArmsService：穿戴、卸下（可批量）、升级、融合、修复（可批量）。
@@ -408,7 +409,7 @@ export default class ArmsContract {
 
   private static friendly(err: any, action: string): string {
     const msg = String(err?.message ?? err ?? "");
-    if (ContractHelper.isRejected(err)) return "已取消签名";
+    if (ContractHelper.isRejected(err)) return WALLET_REJECTED_TEXT;
     if (/insufficient funds|insufficient native/i.test(msg)) return "钱包主币不足以支付费用和网络费用";
     if (/交易哈希/.test(msg)) return `${action}失败，请在钱包中核对交易，勿重复操作`;
     if (/in (battle|challenge)/i.test(msg)) return `英雄或精灵正在战斗或挑战中，暂时不能${action}`;
