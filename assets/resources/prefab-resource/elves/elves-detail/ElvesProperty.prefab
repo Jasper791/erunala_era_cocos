@@ -7708,6 +7708,39 @@
     "__prefab": {
       "__id__": 327
     },
+    "levelLabel": {
+      "__id__": 14
+    },
+    "sexLabel": {
+      "__id__": 30
+    },
+    "expLabel": {
+      "__id__": 46
+    },
+    "hpLabel": {
+      "__id__": 83
+    },
+    "defenceLabel": {
+      "__id__": 113
+    },
+    "attackLabel": {
+      "__id__": 151
+    },
+    "apdefLabel": {
+      "__id__": 179
+    },
+    "apLabel": {
+      "__id__": 217
+    },
+    "infoContent": {
+      "__id__": 61
+    },
+    "upgradeCostLabel": {
+      "__id__": 278
+    },
+    "upgradeBtn": {
+      "__id__": 296
+    },
     "_id": ""
   },
   {

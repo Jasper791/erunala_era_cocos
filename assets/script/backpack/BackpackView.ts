@@ -407,6 +407,7 @@ export class BackpackView extends Component {
                 this.toast('该经验包已用完，背包数量稍后更新');
                 return;
             }
+
             this.propUsePop.openPop(
                 {
                     id: vo.assetId as any,

@@ -13,7 +13,7 @@ import type { BagAsset } from '../../serviceNet/BagServiceNet';
  */
 
 export const ELVES_ATTR_NAME = ['金', '木', '水', '火', '土'];
-export const ELVES_SEX_NAME = ['未知', '男', '女'];
+export const ELVES_SEX_NAME = ['未知', '雄', '雌'];
 
 const ELVES_STATUS_NAME: Record<number, string> = {
     [ElvesStatus.Unknown]: '未知',

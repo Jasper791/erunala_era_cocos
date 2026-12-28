@@ -6,6 +6,9 @@ export class DetailTabItem {
     @property({ type: Node, tooltip: '按钮节点 (InfoBtn / ArmsBtn / MergeBtn)' })
     btnNode: Node = null!;
 
+    @property({ type: Label, tooltip: '按钮文字 (按钮节点下的 Label)' })
+    label: Label | null = null;
+
     @property({ type: Node, tooltip: '该页签对应的内容面板 (可选)' })
     content: Node = null!;
 }
@@ -89,9 +92,8 @@ export class DetailTabs extends Component {
         }
 
         // 2. 文字颜色
-        const label = node.getChildByName('Label')?.getComponent(Label);
-        if (label) {
-            label.color = active ? this.activeLabelColor : this.normalLabelColor;
+        if (tab.label) {
+            tab.label.color = active ? this.activeLabelColor : this.normalLabelColor;
         }
 
         // 3. 内容面板显隐

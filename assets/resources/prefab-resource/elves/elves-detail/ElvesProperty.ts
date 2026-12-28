@@ -6,7 +6,7 @@ import { ELVES_SEX_NAME, elvesAttrNameOf, elvesStarOf, elvesStatusOf } from '../
 import ElvesContract from '../../../../script/elves/ElvesContract';
 import type { UpgradeInfo } from '../../../../script/elves/ElvesContract';
 import { ToastManager } from '../../toast/ToastManager';
-const { ccclass } = _decorator;
+const { ccclass, property } = _decorator;
 
 /** 连续左右切换时，停下来才查升级信息 */
 const UPGRADE_DELAY = 150;
@@ -18,9 +18,42 @@ function textOf(value: unknown): string {
     return value === null || value === undefined || value === '' ? PLACEHOLDER : String(value);
 }
 
-/** 精灵详情「属性」面板，节点按预制体里的名字查找 */
+/** 精灵详情「属性」面板。节点全部在编辑器里挂载 */
 @ccclass('ElvesProperty')
 export class ElvesProperty extends Component {
+    @property({ type: Label, displayName: '等级', tooltip: 'info-sub/level-num' })
+    levelLabel: Label | null = null;
+
+    @property({ type: Label, displayName: '性别', tooltip: 'info-sub/sex' })
+    sexLabel: Label | null = null;
+
+    @property({ type: Label, displayName: '经验', tooltip: 'info-sub/jinyan' })
+    expLabel: Label | null = null;
+
+    @property({ type: Label, displayName: '生命值', tooltip: 'Row-1/ExpImg/Value' })
+    hpLabel: Label | null = null;
+
+    @property({ type: Label, displayName: '物理防护', tooltip: 'Row-1/AddefImg/Value' })
+    defenceLabel: Label | null = null;
+
+    @property({ type: Label, displayName: '物理攻击', tooltip: 'Row-2/AdImg/Value' })
+    attackLabel: Label | null = null;
+
+    @property({ type: Label, displayName: '魔法防护', tooltip: 'Row-2/ApdefImg/Value' })
+    apdefLabel: Label | null = null;
+
+    @property({ type: Label, displayName: '魔法攻击', tooltip: 'Row-3/ApImg/Value' })
+    apLabel: Label | null = null;
+
+    @property({ type: Node, displayName: '属性列表', tooltip: 'Info/ScrollView/view/content，五行、状态等信息接在它后面' })
+    infoContent: Node | null = null;
+
+    @property({ type: Label, displayName: '升级消耗', tooltip: 'shenji-tip/Label-001' })
+    upgradeCostLabel: Label | null = null;
+
+    @property({ type: Button, displayName: '升级按钮', tooltip: 'operate-btns/shengji-btn' })
+    upgradeBtn: Button | null = null;
+
     /** 五行、星级、特征等预制体里没有对应节点的信息，接在属性列表后面 */
     private _extraLabel: Label | null = null;
     private _elvesId = '';
@@ -31,7 +64,7 @@ export class ElvesProperty extends Component {
     onUpgraded: ((elvesId: string, level: number) => void) | null = null;
 
     protected onLoad() {
-        this.node.getChildByPath('operate-btns/shengji-btn')?.on(Button.EventType.CLICK, this.onUpgrade, this);
+        this.upgradeBtn?.node.on(Button.EventType.CLICK, this.onUpgrade, this);
     }
 
     protected onEnable() {
@@ -46,17 +79,16 @@ export class ElvesProperty extends Component {
         // 15-2 还没返回或查询失败时，先用列表里的数据
         const vo = data.asset ?? this.fromRaw(data.raw!);
 
-        this.setText('info-sub/level-num', String(vo.lv ?? 1));
-        this.setText('info-sub/sex', `性别:${ELVES_SEX_NAME[vo.sex ?? 0] ?? '未知'}`);
-        this.setText('info-sub/jinyan', `经验:${textOf(vo.exp)}`);
+        this.setText(this.levelLabel, String(vo.lv ?? 1));
+        this.setText(this.sexLabel, `性别:${ELVES_SEX_NAME[vo.sex ?? 0] ?? '未知'}`);
+        this.setText(this.expLabel, `经验:${textOf(vo.exp)}`);
 
-        const rows = 'Info/ScrollView/view/content';
-        this.setText(`${rows}/Row-1/ExpImg/Value`, textOf(vo.hp));
+        this.setText(this.hpLabel, textOf(vo.hp));
         // 接口 15 没有攻防属性，用登录时拉取的精灵数据
-        this.setText(`${rows}/Row-1/AddefImg/Value`, textOf(extra.defence));
-        this.setText(`${rows}/Row-2/AdImg/Value`, textOf(extra.attack));
-        this.setText(`${rows}/Row-2/ApdefImg/Value`, textOf(extra.apdef));
-        this.setText(`${rows}/Row-3/ApImg/Value`, textOf(extra.ap));
+        this.setText(this.defenceLabel, textOf(extra.defence));
+        this.setText(this.attackLabel, textOf(extra.attack));
+        this.setText(this.apdefLabel, textOf(extra.apdef));
+        this.setText(this.apLabel, textOf(extra.ap));
 
         const elvesId = String(data.raw?.serverId ?? data.asset?.assetId ?? '');
         if (elvesId !== this._elvesId) {
@@ -64,8 +96,8 @@ export class ElvesProperty extends Component {
             void this.loadUpgradeInfo();
         }
 
-        const label = this.extraLabel(rows);
-        if (label) label.string = this.extraLines(vo, !!data.asset).join('\n');
+        // const label = this.extraLabel();
+        // if (label) label.string = this.extraLines(vo, !!data.asset).join('\n');
     }
 
     // ---------------- 升级 ----------------
@@ -74,13 +106,13 @@ export class ElvesProperty extends Component {
     private async loadUpgradeInfo() {
         const token = ++this._upgradeToken;
         const id = this._elvesId;
-        this.setText('shenji-tip/Label-001', PLACEHOLDER);
+        this.setText(this.upgradeCostLabel, PLACEHOLDER);
         if (!id) return;
         await new Promise(resolve => setTimeout(resolve, UPGRADE_DELAY));
         if (!this.isValid || token !== this._upgradeToken) return;
         try {
             const info = await ElvesContract.getUpgradeInfo(id);
-            if (this.isValid && token === this._upgradeToken) this.setText('shenji-tip/Label-001', this.upgradeText(info));
+            if (this.isValid && token === this._upgradeToken) this.setText(this.upgradeCostLabel, this.upgradeText(info));
         } catch (e) {
             console.warn('[ElvesProperty] 查询升级信息失败', e);
         }
@@ -138,15 +170,14 @@ export class ElvesProperty extends Component {
         return lines;
     }
 
-    private setText(path: string, text: string) {
-        const label = this.node.getChildByPath(path)?.getComponent(Label);
+    private setText(label: Label | null, text: string) {
         if (label) label.string = text;
     }
 
-    private extraLabel(rows: string): Label | null {
+    private extraLabel(): Label | null {
         if (this._extraLabel?.isValid) return this._extraLabel;
-        const content = this.node.getChildByPath(rows);
-        const style = content?.getChildByPath('Row-1/ExpImg/Value')?.getComponent(Label);
+        const content = this.infoContent;
+        const style = this.hpLabel;   // 字号和颜色与属性数值一致
         if (!content || !style) return null;
 
         const node = new Node('Extra');

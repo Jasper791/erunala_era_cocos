@@ -1,17 +1,19 @@
-import { _decorator, Button, Component, EventTouch, find, instantiate, Label, Layout, Node, Prefab, resources, ScrollView, SpriteFrame, Vec3 } from 'cc';
+import { _decorator, Button, Component, EventTouch, find, instantiate, Label, Layout, Node, Prefab, resources, ScrollView, SpriteFrame, UITransform, Vec3, view, Widget } from 'cc';
 import { getConfig, stockConfig } from '../../common/Config';
 import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
 import type { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
 import { util } from '../../common/util/Util';
 import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
+import { CategoryFilters } from '../../resources/prefab-resource/category-filters/CategoryFilters';
 import { FormationItemContent } from '../../resources/prefab-resource/battle-formation/FormationItemContent';
 import { ElveData, ElveItem, ElveLevel } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
 import { EmptyTip } from '../../resources/prefab-resource/empty-tip/EmptyTip';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
+import { attrFilterIndex, setupAttrFilters } from '../common/AttrFilters';
 import FormationService from '../common/FormationService';
 import type { SavedFormation } from '../common/FormationService';
-import { elvesAttrOf, elvesStatusOf } from '../elves/ElvesView';
+import { ELVES_ATTR_NAME, elvesAttrOf, elvesStatusOf } from '../elves/ElvesView';
 import BagServiceNet, { BagAssetType } from '../../serviceNet/BagServiceNet';
 import FormationContract from './FormationContract';
 import type { FormationUnit } from './FormationContract';
@@ -67,6 +69,7 @@ function powerOf(raw: ElvesCreateData): number {
  * - 点列表里的精灵：上阵到第一个空格子，再点一次下阵
  * - 点格子里的精灵：下阵
  * - 拖格子里的精灵到另一个格子：移动 / 互换
+ * - 底部按五行筛选只影响列表显示，不影响已上阵的精灵
  * - 点"保存布阵"：先写入布阵合约（钱包签名），上链成功后再同步本地和服务端
  * 进页面时显示 14-2 已保存的阵容；链上阵容只用来判断要不要发交易，14-2 没有数据时才拿来显示
  */
@@ -84,6 +87,9 @@ export class BattleFormationScene extends Component {
     @property({ type: EmptyTip, tooltip: '没有精灵时的空提示 EmptyTip' })
     emptyTip: EmptyTip | null = null;
 
+    @property({ type: CategoryFilters, tooltip: '五行筛选 category-filters' })
+    categoryFilters: CategoryFilters | null = null;
+
     @property({ type: Label, tooltip: '可选：总战力文字' })
     powerLabel: Label | null = null;
 
@@ -93,6 +99,7 @@ export class BattleFormationScene extends Component {
     @property({ type: Prefab, tooltip: '格子内容 formation-item-content.prefab，不填自动加载' })
     contentPrefab: Prefab | null = null;
 
+    private filterIndex = 0;          // 0 = 全部，1~5 = 金木水火土
     private entries: FormationEntry[] = [];
     private slots: Node[] = [];
     private contents: (FormationItemContent | null)[] = [];
@@ -126,6 +133,11 @@ export class BattleFormationScene extends Component {
             this.emptyTip.setMessage('暂无精灵');
             this.emptyTip.node.active = false;   // 加载完再决定显不显示
         }
+
+        if (!this.categoryFilters) {
+            this.categoryFilters = this.findByName(root, 'category-filters')?.getComponent(CategoryFilters) ?? null;
+        }
+        this.initFilters();
 
         for (let i = 1; ; i++) {
             const slot = this.formationWrap?.getChildByName(`formation-item-${i}`);
@@ -304,17 +316,51 @@ export class BattleFormationScene extends Component {
 
     // ================= 列表 =================
 
+    private initFilters() {
+        const filters = this.categoryFilters;
+        if (!filters) return;
+        filters.events.on(CategoryFilters.EVENT_CHANGE, this.onFilterChange, this);
+
+        // 场景里按 1280 高摆放，长屏上要跟着底部走，否则会飘到列表中间
+        const node = filters.node;
+        const height = node.getComponent(UITransform)!.height;
+        let widget = node.getComponent(Widget);
+        if (!widget) {
+            const bottom = view.getDesignResolutionSize().height / 2 + node.position.y - height / 2;
+            widget = node.addComponent(Widget);
+            widget.isAlignBottom = true;
+            widget.bottom = bottom;
+        }
+        // 筛选条盖在列表上，列表底部留出空间，最后一排才能滑到它上面
+        const layout = this.scrollView?.content?.getComponent(Layout);
+        const listBottom = this.scrollView?.getComponent(Widget)?.bottom ?? 0;
+        if (layout) layout.paddingBottom = Math.max(layout.paddingBottom, widget.bottom + height - listBottom + 20);
+
+        void setupAttrFilters(filters);
+    }
+
+    private onFilterChange(index: number) {
+        this.filterIndex = index;
+        // 还没加载完时只记下选择，加载完会按它显示
+        if (this.ready) this.refreshList();
+    }
+
     private refreshList() {
-        if (this.emptyTip) this.emptyTip.node.active = this.entries.length === 0;
+        const entries = this.entries.filter(e => this.filterIndex === 0 || attrFilterIndex(e.view.attr) === this.filterIndex);
+        if (this.emptyTip) {
+            const attrName = this.entries.length ? ELVES_ATTR_NAME[this.filterIndex - 1] : '';
+            this.emptyTip.setMessage(attrName ? `暂无${attrName}属性的精灵` : '暂无精灵');
+            this.emptyTip.node.active = entries.length === 0;
+        }
         const content = this.scrollView?.content;
         if (!content || !this.elfPrefab) return;
-        this.entries.forEach((entry, i) => {
+        entries.forEach((entry, i) => {
             const card = this.cards[i] ?? this.createCard(content);
             card.entry = entry;
             card.item.node.active = true;
             this.renderCard(card, entry);
         });
-        for (let i = this.entries.length; i < this.cards.length; i++) {
+        for (let i = entries.length; i < this.cards.length; i++) {
             this.cards[i].entry = null;
             this.cards[i].item.node.active = false;
         }
