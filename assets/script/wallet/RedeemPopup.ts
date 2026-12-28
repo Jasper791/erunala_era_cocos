@@ -140,7 +140,9 @@ export class RedeemPopup extends Component {
     /** "全部赎回":填入全部持仓 */
     private onAll() {
         if (!this.amountInput) return;
-        this.amountInput.string = this.fmtPlain(this._opts.holdAmount);
+        // 截断不四舍五入，否则可能比持仓多，被判成超出数量
+        const p = Math.pow(10, this._opts.decimals);
+        this.amountInput.string = this.fmtPlain(Math.floor(this._opts.holdAmount * p + 1e-6) / p);
         this.updatePreview();
         this.setTip('');
     }

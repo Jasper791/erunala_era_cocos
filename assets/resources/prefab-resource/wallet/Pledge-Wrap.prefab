@@ -883,7 +883,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "yesterday",
+    "_name": "StakingPeriod",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -1044,7 +1044,7 @@
       "b": 125,
       "a": 255
     },
-    "_string": "昨日收益",
+    "_string": "质押周期",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
     "_actualFontSize": 24,
@@ -5099,7 +5099,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "yesterday",
+    "_name": "StakingPeriod",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -5260,7 +5260,7 @@
       "b": 125,
       "a": 255
     },
-    "_string": "昨日收益",
+    "_string": "质押周期",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
     "_actualFontSize": 24,

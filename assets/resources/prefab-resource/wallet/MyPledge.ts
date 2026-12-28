@@ -1,17 +1,18 @@
 import { _decorator, Component, Label, Button, Sprite, SpriteFrame } from 'cc';
 import type { MyPledge as MyPledgeData } from '../../../script/wallet/WalletService';
 import { formatTime } from '../../../script/wallet/WalletContract';
-import { checkBindings, fmt, numOrDash, setFrame, setText } from './WalletUtil';
+import { checkBindings, fmt, fmtPeriod, numOrDash, setFrame, setText } from './WalletUtil';
 const { ccclass, property } = _decorator;
 
 /**
  * 我的质押（挂在 my-pledge.prefab 根节点）
- * setData(null) 时隐藏整张卡片（该代币没有质押）；点"赎回"回调 onRedeem(data)，点"领取"回调 onClaim(data)。
- * 由 WalletScene 在 my-pledge-wrap 容器里按 ERA、ERG 各生成一张。
+ * 一张卡片对应一条质押记录；setData(null) 时隐藏整张卡片；点"赎回"回调 onRedeem(data)，点"领取"回调 onClaim(data)。
+ * 由 WalletScene 在 my-pledge-wrap 容器里按记录数生成。
  *
  * 编辑器绑定：
  *   icon ← token/icon   nameLabel ← token/symbol   amountLabel ← token/pledge-num   daysLabel ← token/pledge-time
- *   heldNum ← content/column-held/held-num         yesterdayNum ← content/column-yesterday/yesterday-num
+ *   heldNum ← content/row/column-held/held-num（质押周期）   yesterdayNum ← content/row/column-24H/yesterday-num（近24小时收益）
+ *   这两个属性名没改，避免编辑器里的绑定丢失
  *   totalNum ← content/column-total/total-num      apyNum ← content/column-apy/APY-Num
  *   redeemBtn ← shuhui-btn
  *   eraFrame / ergFrame ← ERA、ERG 图标（SpriteFrame），按 data.symbol 自动切换，ERA/ERG 共用这一个预制体
@@ -25,8 +26,8 @@ export class MyPledge extends Component {
     @property({ type: Label, tooltip: 'token/symbol' }) nameLabel: Label = null!;
     @property({ type: Label, tooltip: 'token/pledge-num' }) amountLabel: Label = null!;
     @property({ type: Label, tooltip: 'token/pledge-time' }) daysLabel: Label = null!;
-    @property({ type: Label, tooltip: 'content/column-held/held-num 持仓估值' }) heldNum: Label = null!;
-    @property({ type: Label, tooltip: 'content/column-yesterday/yesterday-num 昨日收益' }) yesterdayNum: Label = null!;
+    @property({ type: Label, displayName: '质押周期', tooltip: 'content/row/column-held/held-num' }) heldNum: Label = null!;
+    @property({ type: Label, displayName: '近24小时收益', tooltip: 'content/row/column-24H/yesterday-num' }) yesterdayNum: Label = null!;
     @property({ type: Label, tooltip: 'content/column-total/total-num 累计收益' }) totalNum: Label = null!;
     @property({ type: Label, tooltip: 'content/column-apy/APY-Num' }) apyNum: Label = null!;
     @property({ type: Button, tooltip: 'shuhui-btn 赎回' }) redeemBtn: Button = null!;
@@ -67,15 +68,15 @@ export class MyPledge extends Component {
         const locked = Date.now() < data.unlockAt;
         setFrame(this.icon, (data.symbol === 'ERA' ? this.eraFrame : this.ergFrame) ?? icon);
         setText(this.nameLabel, data.name);
-        setText(this.amountLabel, `质押数量 ${fmt(data.amount, 0)} ${data.symbol}`);
+        setText(this.amountLabel, `质押数量 ${fmt(data.amount, Number.isInteger(data.amount) ? 0 : 2)} ${data.symbol}`);
         // 质押时间在数量下面单独一行，数量再长也不会重叠
         setText(this.daysLabel, locked
             ? `已质押 ${data.days} 天 · ${formatTime(data.unlockAt)} 解锁`
             : `已质押 ${data.days} 天`);
-        setText(this.heldNum, numOrDash(data.held));
-        setText(this.yesterdayNum, numOrDash(data.yesterday, 4));
+        setText(this.heldNum, fmtPeriod(data.lockDuration));
+        setText(this.yesterdayNum, numOrDash(data.income24h, 4));
         setText(this.totalNum, numOrDash(data.total, 4));
-        setText(this.apyNum, data.apy != null ? `${fmt(data.apy, 1)}%` : '--');
+        setText(this.apyNum, data.apy != null ? `${fmt(data.apy)}%` : '--');
         // 锁定期内按钮保持可点，点了提示解锁时间（比置灰更直观）
         if (this.redeemBtn) this.redeemBtn.interactable = true;
         if (this.claimBtn) this.claimBtn.interactable = data.pending > 0;

@@ -3,7 +3,7 @@ import type { TokenSymbol } from "../../common/config/contractConfig";
 import { chainInfo } from "../../resources/config-rerouce/chain-config";
 import { LoadingManager } from "../../resources/prefab-resource/loading/LoadingManager";
 import UserTokenManager from "../../serviceNet/mgr/UserTokenManager";
-import ContractHelper, { abiMethod } from "../common/ContractHelper";
+import ContractHelper, { abiMethod, sameAddress } from "../common/ContractHelper";
 import TokenBalance from "../common/TokenBalance";
 import { compareUint, formatUnits, isUint, parseUnits } from "../common/utils/number";
 import { WALLET_REJECTED_TEXT } from "../../common/util/WalletError";
@@ -12,21 +12,38 @@ import { WALLET_REJECTED_TEXT } from "../../common/util/WalletError";
  * 资产页合约：ERA / ERG 单币质押 + ERA⇄ERG 兑换。
  * 签名来自《ERA质押 / ERG质押 / swap兑换》接口文档（2026/12/18 Constantin）。
  *
- * TODO【缺数据】文档里的 abis/StakingPool.json、abis/StakingPoolERG.json、abis/SwapPool.json
- *   没有放进项目，这里按项目约定用 abiMethod 只声明用到的方法；拿到完整 ABI 后核对一次签名。
+ * 质押池完整 ABI 见 common/config/abis/StakingPool.json、StakingPoolERG.json，这里只声明用到的方法。
+ * 每次质押是一条独立的记录（stakeId），利率和锁定期在质押时冻结，赎回、领取都按记录操作。
+ * TODO【缺数据】abis/SwapPool.json 没有放进项目，拿到后核对一次签名。
  */
 const STAKING_POOL_ABI = [
-  abiMethod("lockDuration", [], ["uint256"]),
-  abiMethod("minStakeAmount", [], ["uint256"]),
-  abiMethod("rewardRatePerDay", [], ["uint256"]),
-  abiMethod("totalStaked", [], ["uint256"]),
-  // amount / stakedAt / lastRewardAt / accumulated
-  abiMethod("stakes", ["address"], ["uint256", "uint256", "uint256", "uint256"]),
+  // minStake / lockDuration / ratePerDay / totalStaked / poolBalance / decayFactor / actualRatePerDay / actualApy
+  // 文档返回的是全 uint256 的 tuple，编码和 8 个 uint256 一样
+  abiMethod("getPoolInfo", [], Array(8).fill("uint256")),
   abiMethod("getPendingReward", ["address"], ["uint256"]),
-  abiMethod("claimReward", []),
   abiMethod("stake", ["uint256"]),
-  abiMethod("unstake", ["uint256"]),
+  // (stakeId, 赎回数量)，合约会同时发放这条记录的全部未领利息
+  abiMethod("unstakePosition", ["uint256", "uint256"]),
+  abiMethod("claimPosition", ["uint256"]),
+  // owner / amount / stakedAt / lastRewardAt / ratePerDay / lockDuration
+  abiMethod("positions", ["uint256"], ["address", "uint256", "uint256", "uint256", "uint256", "uint256"]),
+  // (钱包, 跳过条数, 每页条数) → (记录列表, 总数)，最新的在最前
+  {
+    type: "function", name: "getPositionsPaged", stateMutability: "view",
+    inputs: ["address", "uint256", "uint256"].map((type, i) => ({ name: `arg${i}`, type })),
+    outputs: [
+      {
+        name: "page", type: "tuple[]",
+        components: ["stakeId", "amount", "stakedAt", "lockEnd", "stakedDays", "pending", "last24h", "ratePerDay", "lockDuration"]
+          .map(name => ({ name, type: "uint256" })),
+      },
+      { name: "total", type: "uint256" },
+    ],
+  },
 ];
+
+/** 质押记录每页条数，合约单页上限默认也是 20 */
+const POSITION_PAGE_SIZE = 20;
 
 const SWAP_POOL_ABI = [
   // 手续费率，基点制（30 = 0.3%），常量
@@ -45,7 +62,7 @@ const ERC20_ABI = [
 /** 默认滑点 1%；TODO【待确认】产品没给滑点值，也没有滑点设置入口 */
 export const DEFAULT_SLIPPAGE_BPS = 100n;
 
-const ACTION_TEXT = { stake: "质押", unstake: "赎回", claimReward: "领取收益", swap: "兑换" };
+const ACTION_TEXT = { stake: "质押", unstake: "赎回", claimPosition: "领取收益", swap: "兑换" };
 
 /** 质押池的链上参数（金额均为最小单位字符串） */
 export interface PoolChainInfo {
@@ -56,22 +73,26 @@ export interface PoolChainInfo {
   minStakeRaw: string;
   /** 每日奖励率：相对 1 个代币本金的日产出（最小单位）。TODO【待确认】精度是否固定 1e18 */
   rewardRatePerDayRaw: string;
+  /** 衰减后的实际日利率，精度同上 */
+  actualRatePerDayRaw: string;
   totalStakedRaw: string;
 }
 
-/** 当前钱包在某个池子的质押 */
-export interface UserStakeChainInfo {
+/** 一条质押记录 */
+export interface StakePosition {
   symbol: TokenSymbol;
   decimals: number;
+  stakeId: string;
   amountRaw: string;
-  /** 质押时间，秒级时间戳。TODO【待确认】文档类型写的是「整数(wei)」，按秒级时间戳处理；追加质押是否会重置也未说明 */
+  /** 质押时间、解锁时间，秒级时间戳 */
   stakedAt: number;
-  /** 上次计息时间，秒 */
-  lastRewardAt: number;
-  /** 已结转利息（最小单位） */
-  accumulatedRaw: string;
-  /** getPendingReward：当前可领取利息（预估，最小单位） */
+  lockEnd: number;
+  /** 质押时冻结的锁定期（秒）和日利率 */
+  lockDuration: number;
+  ratePerDayRaw: string;
+  /** 当前可领取利息、近 24 小时收益（最小单位） */
   pendingRaw: string;
+  last24hRaw: string;
 }
 
 /** 兑换池储备（最小单位）和手续费率 */
@@ -100,41 +121,52 @@ export default class WalletContract {
   }
 
   static async getPoolInfo(symbol: TokenSymbol): Promise<PoolChainInfo> {
-    const { methods } = this.pool(symbol);
-    const [decimals, lock, min, rate, total] = await Promise.all([
+    const [decimals, info] = await Promise.all([
       this.decimals(symbol),
-      methods.lockDuration().call(),
-      methods.minStakeAmount().call(),
-      methods.rewardRatePerDay().call(),
-      methods.totalStaked().call(),
+      this.pool(symbol).methods.getPoolInfo().call(),
     ]);
     return {
       symbol, decimals,
-      lockDuration: Number(lock),
-      minStakeRaw: this.uint(min),
-      rewardRatePerDayRaw: this.uint(rate),
-      totalStakedRaw: this.uint(total),
+      minStakeRaw: this.uint(info[0]),
+      lockDuration: Number(info[1]),
+      rewardRatePerDayRaw: this.uint(info[2]),
+      totalStakedRaw: this.uint(info[3]),
+      actualRatePerDayRaw: this.uint(info[6]),
     };
   }
 
-  /** 没登录时返回 null；没质押时 amountRaw 为 "0" */
-  static async getUserStake(symbol: TokenSymbol): Promise<UserStakeChainInfo | null> {
+  /** 当前钱包在这个池子的全部待领取利息（最小单位）；没登录时返回 null */
+  static async getPendingReward(symbol: TokenSymbol): Promise<string | null> {
     const owner = UserTokenManager.address;
-    if (!owner) return null;
+    return owner ? this.uint(await this.pool(symbol).methods.getPendingReward(owner).call()) : null;
+  }
+
+  /** 当前钱包在这个池子的全部质押记录，最新的在最前；没登录时为空 */
+  static async getPositions(symbol: TokenSymbol): Promise<StakePosition[]> {
+    const owner = UserTokenManager.address;
+    if (!owner) return [];
     const { methods } = this.pool(symbol);
-    const [decimals, s, pending] = await Promise.all([
-      this.decimals(symbol),
-      methods.stakes(owner).call(),
-      methods.getPendingReward(owner).call(),
-    ]);
-    return {
-      symbol, decimals,
-      amountRaw: this.uint(s[0]),
-      stakedAt: Number(s[1]),
-      lastRewardAt: Number(s[2]),
-      accumulatedRaw: this.uint(s[3]),
-      pendingRaw: this.uint(pending),
-    };
+    const decimals = await this.decimals(symbol);
+    const list = new Map<string, StakePosition>();   // 翻页期间有新质押时，前一页的记录会重复出现
+    for (let offset = 0; ;) {
+      const result = await methods.getPositionsPaged(owner, offset, POSITION_PAGE_SIZE).call();
+      const page: any[] = result[0];
+      page.forEach(p => {
+        const stakeId = this.uint(p.stakeId);
+        list.set(stakeId, {
+          symbol, decimals, stakeId,
+          amountRaw: this.uint(p.amount),
+          stakedAt: Number(p.stakedAt),
+          lockEnd: Number(p.lockEnd),
+          lockDuration: Number(p.lockDuration),
+          ratePerDayRaw: this.uint(p.ratePerDay),
+          pendingRaw: this.uint(p.pending),
+          last24hRaw: this.uint(p.last24h),
+        });
+      });
+      offset += page.length;
+      if (page.length === 0 || offset >= Number(result[1])) return [...list.values()];
+    }
   }
 
   /** 兑换池储备 getReserves() + 手续费率 FEE_BPS() */
@@ -191,26 +223,30 @@ export default class WalletContract {
     });
   }
 
-  /** 赎回本金，合约会同时发放全部未领利息 */
-  static unstake(symbol: TokenSymbol, amount: number): Promise<string> {
-    return this.run("unstake", async () => {
-      const [info, mine] = await Promise.all([this.getPoolInfo(symbol), this.getUserStake(symbol)]);
-      if (!mine || mine.amountRaw === "0") throw new Error("当前没有质押");
-      const unlockAt = (mine.stakedAt + info.lockDuration) * 1000;
+  /** 赎回一条质押记录的本金（可部分赎回），合约会同时发放这条记录的全部未领利息 */
+  static unstake(symbol: TokenSymbol, stakeId: string, amount: number): Promise<string> {
+    return this.run("unstake", async wallet => {
+      const [decimals, position] = await Promise.all([
+        this.decimals(symbol),
+        this.pool(symbol).methods.positions(stakeId).call(),
+      ]);
+      const hold = this.uint(position[1]);
+      if (hold === "0" || !sameAddress(position[0], wallet)) throw new Error("这笔质押不存在或已赎回，请刷新页面");
+      const unlockAt = (Number(position[2]) + Number(position[5])) * 1000;
       if (Date.now() < unlockAt) throw new Error(`锁定期未满，${formatTime(unlockAt)} 后可赎回`);
-      const raw = this.toRaw(amount, info.decimals, mine.amountRaw);
-      if (compareUint(raw, mine.amountRaw) > 0) throw new Error("赎回数量不能超过持仓数量");
-      return { contract: this.pool(symbol), method: "unstake", args: [raw] };
+      let raw = this.toRaw(amount, decimals, hold);
+      if (compareUint(raw, hold) > 0) throw new Error("赎回数量不能超过持仓数量");
+      // 输入框只有 2 位小数，「全部赎回」会剩下不到 0.01 的零头，这时按全部赎回处理
+      if (BigInt(hold) - BigInt(raw) < pow10(Math.max(decimals - 2, 0))) raw = hold;
+      return { contract: this.pool(symbol), method: "unstakePosition", args: [stakeId, raw] };
     });
   }
 
-  /** 单独领取利息，不动本金 */
-  static claim(symbol: TokenSymbol): Promise<string> {
-    return this.run("claimReward", async () => {
-      const mine = await this.getUserStake(symbol);
-      if (!mine || mine.pendingRaw === "0") throw new Error("暂无可领取收益");
-      return { contract: this.pool(symbol), method: "claimReward", args: [] };
-    });
+  /** 单独领取一条质押记录的利息，不动本金 */
+  static claim(symbol: TokenSymbol, stakeId: string): Promise<string> {
+    return this.run("claimPosition", async () => (
+      { contract: this.pool(symbol), method: "claimPosition", args: [stakeId] }
+    ));
   }
 
   /** 兑换：from 为支付币种，amount 为支付数量；按当前储备和滑点算最少到账 */

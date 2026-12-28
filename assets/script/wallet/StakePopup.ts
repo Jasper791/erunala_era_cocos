@@ -212,7 +212,7 @@ export class StakePopup extends Component {
         else if (o.dailyRate != null) income = amount * o.dailyRate;
 
         this.incomeValueLabel.string =
-            income == null || isNaN(income) ? '--' : `${this.fmtThousand(income)} ${o.symbol}`;
+            income == null || isNaN(income) ? '--' : `${this.fmtThousand(income, 4)} ${o.symbol}`;
     }
 
     private setTip(msg: string) {
@@ -233,9 +233,9 @@ export class StakePopup extends Component {
         return rounded > n ? Number((rounded - Math.pow(10, -digits)).toFixed(digits)) : rounded;
     }
 
-    /** 12389 -> "12,389.00"(固定两位小数,千分位) */
-    private fmtThousand(n: number): string {
-        const [i, d] = n.toFixed(2).split('.');
+    /** 12389 -> "12,389.00"(默认两位小数,千分位) */
+    private fmtThousand(n: number, digits = 2): string {
+        const [i, d] = n.toFixed(digits).split('.');
         return i.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + d;
     }
 

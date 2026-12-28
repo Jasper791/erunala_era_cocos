@@ -39,6 +39,15 @@ export function fmtDecimal(amount: string, min = 4, max = 6): string {
     return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${kept}`;
 }
 
+/** 质押周期：0 -> "活期"，604800 -> "7天"，不是整天时用小时或分钟 */
+export function fmtPeriod(seconds: number | null | undefined): string {
+    if (seconds == null || !isFinite(seconds) || seconds < 0) return '--';
+    if (seconds === 0) return '活期';
+    if (seconds % 86400 === 0) return `${seconds / 86400}天`;
+    if (seconds >= 3600) return `${Number((seconds / 3600).toFixed(1))}小时`;
+    return `${Math.max(1, Math.round(seconds / 60))}分钟`;
+}
+
 /** 数值为空时显示 "--"（合约暂缺的字段用） */
 export function numOrDash(n: number | null | undefined, digits = 2): string {
     return n == null ? '--' : fmt(n, digits);

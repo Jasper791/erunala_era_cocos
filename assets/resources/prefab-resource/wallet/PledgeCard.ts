@@ -1,6 +1,6 @@
 import { _decorator, Component, Label, Button } from 'cc';
 import type { StakePool } from '../../../script/wallet/WalletService';
-import { checkBindings, fmt, numOrDash, setText } from './WalletUtil';
+import { checkBindings, fmt, fmtPeriod, numOrDash, setText } from './WalletUtil';
 const { ccclass, property } = _decorator;
 
 /**
@@ -9,7 +9,7 @@ const { ccclass, property } = _decorator;
  * 编辑器绑定：
  *   nameLabel ← Label        symbolLabel ← symbol（没绑 balanceLabel 时在这里显示 "12,389.00 ERA"）
  *   balanceLabel ← 可选，单独显示可质押数量的节点（预制体里暂无）
- *   yesterdayValue ← yesterday/Value   totalValue ← summary/Value   apyValue ← ary/Value
+ *   yesterdayValue ← infos/StakingPeriod/Value（质押周期，原来的昨日收益；属性名没改，避免编辑器里的绑定丢失）   totalValue ← summary/Value   apyValue ← ary/Value
  *   poolTotalValue ← infos/poolTotalStaked/Value（没绑时按节点路径自动查找）
  *   stakeBtn ← pledge-btn
  */
@@ -18,7 +18,7 @@ export class PledgeCard extends Component {
     @property({ type: Label, tooltip: 'Label 卡片标题' }) nameLabel: Label = null!;
     @property({ type: Label, tooltip: 'symbol' }) symbolLabel: Label = null!;
     @property({ type: Label, tooltip: '可质押数量（可选，不绑则显示在 symbol 上）' }) balanceLabel: Label | null = null;
-    @property({ type: Label, tooltip: 'yesterday/Value 昨日收益' }) yesterdayValue: Label = null!;
+    @property({ type: Label, displayName: '质押周期', tooltip: 'infos/StakingPeriod/Value' }) yesterdayValue: Label = null!;
     @property({ type: Label, tooltip: 'summary/Value 累计收益' }) totalValue: Label = null!;
     @property({ type: Label, tooltip: 'poolTotalStaked/Value 池总质押（不绑按路径查找）' }) poolTotalValue: Label | null = null;
     @property({ type: Label, tooltip: 'ary/Value APY' }) apyValue: Label = null!;
@@ -53,11 +53,11 @@ export class PledgeCard extends Component {
         } else {
             setText(this.symbolLabel, `${symbol}`);
         }
-        setText(this.yesterdayValue, numOrDash(pool?.yesterday, 4));
+        setText(this.yesterdayValue, fmtPeriod(pool?.lockDuration));
         setText(this.totalValue, numOrDash(pool?.total, 4));
         // 全池所有人的质押总量，不是当前用户的
         setText(this.findPoolTotal(), numOrDash(pool?.totalStaked));
-        setText(this.apyValue, pool?.apy != null ? `${fmt(pool.apy, 1)}%` : '--');
+        setText(this.apyValue, pool?.apy != null ? `${fmt(pool.apy)}%` : '--');
         if (this.stakeBtn) this.stakeBtn.interactable = canStake;
     }
 

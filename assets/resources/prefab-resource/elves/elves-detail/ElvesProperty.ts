@@ -106,8 +106,8 @@ export class ElvesProperty extends Component {
             void this.loadUpgradeInfo();
         }
 
-        // const label = this.extraLabel();
-        // if (label) label.string = this.extraLines(vo, !!data.asset).join('\n');
+        const label = this.extraLabel();
+        if (label) label.string = this.extraLines(vo, !!data.asset).join('\n');
     }
 
     // ---------------- 升级 ----------------
@@ -190,9 +190,9 @@ export class ElvesProperty extends Component {
             `状态：${hasStatus ? elvesStatusOf(vo)?.name ?? '空闲' : PLACEHOLDER}　　代数：${textOf(vo.generation)}`,
         ];
         if (tags.length) lines.push(`标记：${tags.join('、')}`);
-        if (vo.description) lines.push(`介绍：${vo.description}`);
+        //if (vo.description) lines.push(`介绍：${vo.description}`);
         // 特征仅展示，战斗暂不结算被动效果
-        (vo.traits ?? []).forEach(t => lines.push(`特征【${t.name}】${t.description ?? ''}`));
+        //(vo.traits ?? []).forEach(t => lines.push(`特征【${t.name}】${t.description ?? ''}`));
         return lines;
     }
 

@@ -1276,7 +1276,7 @@
       "b": 125,
       "a": 255
     },
-    "_string": "持仓估值",
+    "_string": "质押周期",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
     "_actualFontSize": 22,
@@ -1998,7 +1998,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "column-yesterday",
+    "_name": "column-24H",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -2123,7 +2123,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 88,
+      "width": 134.470703125,
       "height": 30.240000000000002
     },
     "_anchorPoint": {
@@ -2159,7 +2159,7 @@
       "b": 125,
       "a": 255
     },
-    "_string": "昨日收益",
+    "_string": "近24小时收益",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
     "_actualFontSize": 22,
