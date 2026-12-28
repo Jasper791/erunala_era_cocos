@@ -544,8 +544,8 @@ export class BackpackView extends Component {
         // 道具的效果值为 0 表示没有该效果
         if (hasValue(vo.hp) && !(isProp && vo.hp === '0')) attrs.push({ name: '生命', value: vo.hp });
         if (hasValue(vo.power) && !(isProp && vo.power === '0')) attrs.push({ name: '战力', value: vo.power });
-        // 精灵经验为整数，道具经验效果值为字符串；精灵经验为 0 也显示
-        if (hasValue(vo.exp) && (isElves || String(vo.exp) !== '0')) attrs.push({ name: '经验', value: String(vo.exp) });
+        // 精灵不显示经验：升级消耗的是钱包经验，不是精灵自己的 exp；道具为 0 表示没有该效果
+        if (!isElves && hasValue(vo.exp) && String(vo.exp) !== '0') attrs.push({ name: '经验', value: String(vo.exp) });
         return attrs;
     }
 

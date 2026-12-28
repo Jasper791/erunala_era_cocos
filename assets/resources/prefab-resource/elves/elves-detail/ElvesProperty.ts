@@ -1,10 +1,12 @@
-import { _decorator, Button, Component, Label, Node, UITransform } from 'cc';
+import { _decorator, Button, Component, Label, Node, RichText, UITransform } from 'cc';
 import { BagAssetType } from '../../../../serviceNet/BagServiceNet';
 import type { BagAsset } from '../../../../serviceNet/BagServiceNet';
 import type { ElvesCreateData } from '../../../../common/game/elves/ElvesCreateData';
 import { ELVES_SEX_NAME, elvesAttrNameOf, elvesStarOf, elvesStatusOf } from '../../../../script/elves/ElvesView';
 import ElvesContract from '../../../../script/elves/ElvesContract';
 import type { UpgradeInfo } from '../../../../script/elves/ElvesContract';
+import { shortAmount } from '../../../../script/common/TokenBalance';
+import { compareUint } from '../../../../script/common/utils/number';
 import { ToastManager } from '../../toast/ToastManager';
 const { ccclass, property } = _decorator;
 
@@ -13,6 +15,11 @@ const UPGRADE_DELAY = 150;
 
 /** 未同步的属性显示占位符 */
 const PLACEHOLDER = '--';
+
+/** 「升级所需经验」的颜色：拥有的经验够用 / 不够，以及其余文字 */
+const ENOUGH_COLOR = '#2ECC9A';
+const LACK_COLOR = '#FF5A5A';
+const TEXT_COLOR = '#242631';
 
 function textOf(value: unknown): string {
     return value === null || value === undefined || value === '' ? PLACEHOLDER : String(value);
@@ -27,7 +34,7 @@ export class ElvesProperty extends Component {
     @property({ type: Label, displayName: '性别', tooltip: 'info-sub/sex' })
     sexLabel: Label | null = null;
 
-    @property({ type: Label, displayName: '经验', tooltip: 'info-sub/jinyan' })
+    @property({ type: Label, displayName: '经验', tooltip: 'info-sub/jinyan，显示钱包经验' })
     expLabel: Label | null = null;
 
     @property({ type: Label, displayName: '生命值', tooltip: 'Row-1/ExpImg/Value' })
@@ -48,8 +55,8 @@ export class ElvesProperty extends Component {
     @property({ type: Node, displayName: '属性列表', tooltip: 'Info/ScrollView/view/content，五行、状态等信息接在它后面' })
     infoContent: Node | null = null;
 
-    @property({ type: Label, displayName: '升级消耗', tooltip: 'shenji-tip/Label-001' })
-    upgradeCostLabel: Label | null = null;
+    @property({ type: RichText, displayName: '升级所需经验', tooltip: 'shenji-tip/RichText' })
+    upgradeCostText: RichText | null = null;
 
     @property({ type: Button, displayName: '升级按钮', tooltip: 'operate-btns/shengji-btn' })
     upgradeBtn: Button | null = null;
@@ -60,10 +67,14 @@ export class ElvesProperty extends Component {
     /** 切换精灵或重新查询后，旧请求的结果作废 */
     private _upgradeToken = 0;
 
+    /** 钱包经验，所有精灵共用，升级消耗的就是它；空串表示还没查到 */
+    private _walletExp = '';
+
     /** 升级成功后回调，由 ElvesDetailScene 设置 */
     onUpgraded: ((elvesId: string, level: number) => void) | null = null;
 
     protected onLoad() {
+        if (!this.upgradeCostText) console.error('[ElvesProperty] 没有拖「升级所需经验」shenji-tip/RichText');
         this.upgradeBtn?.node.on(Button.EventType.CLICK, this.onUpgrade, this);
     }
 
@@ -81,7 +92,6 @@ export class ElvesProperty extends Component {
 
         this.setText(this.levelLabel, String(vo.lv ?? 1));
         this.setText(this.sexLabel, `性别:${ELVES_SEX_NAME[vo.sex ?? 0] ?? '未知'}`);
-        this.setText(this.expLabel, `经验:${textOf(vo.exp)}`);
 
         this.setText(this.hpLabel, textOf(vo.hp));
         // 接口 15 没有攻防属性，用登录时拉取的精灵数据
@@ -102,26 +112,40 @@ export class ElvesProperty extends Component {
 
     // ---------------- 升级 ----------------
 
-    /** 「升级需消耗」显示 所需经验/钱包经验，从合约读取 */
+    /**
+     * 「升级所需经验」显示 钱包经验/所需经验，顶部的经验也显示钱包经验，两处用同一次合约查询的结果。
+     * 不要用接口里精灵自己的 exp：升级不消耗它，显示出来会和这里对不上
+     */
     private async loadUpgradeInfo() {
         const token = ++this._upgradeToken;
         const id = this._elvesId;
-        this.setText(this.upgradeCostLabel, PLACEHOLDER);
+        this.setUpgradeCost(PLACEHOLDER);
+        this.setText(this.expLabel, `经验:${this._walletExp ? shortAmount(this._walletExp) : PLACEHOLDER}`);
         if (!id) return;
         await new Promise(resolve => setTimeout(resolve, UPGRADE_DELAY));
         if (!this.isValid || token !== this._upgradeToken) return;
         try {
             const info = await ElvesContract.getUpgradeInfo(id);
-            if (this.isValid && token === this._upgradeToken) this.setText(this.upgradeCostLabel, this.upgradeText(info));
+            if (!this.isValid || token !== this._upgradeToken) return;
+            this._walletExp = info.ownedExp;
+            this.setText(this.expLabel, `经验:${shortAmount(info.ownedExp)}`);
+            this.renderUpgradeCost(info);
         } catch (e) {
             console.warn('[ElvesProperty] 查询升级信息失败', e);
         }
     }
 
-    private upgradeText(info: UpgradeInfo): string {
-        if (info.level >= info.maxLevel) return '已满级';
-        if (info.needExp === '0') return '暂未开放';
-        return `${info.needExp}/${info.ownedExp} 经验`;
+    /** 例如 88.8万/66.6万：够用时拥有的经验显示绿色，不够显示红色 */
+    private renderUpgradeCost({ level, maxLevel, needExp, ownedExp }: UpgradeInfo) {
+        if (level >= maxLevel) return this.setUpgradeCost('已满级');
+        if (needExp === '0') return this.setUpgradeCost('暂未开放');
+        const color = compareUint(ownedExp, needExp) >= 0 ? ENOUGH_COLOR : LACK_COLOR;
+        this.setUpgradeCost(`/${shortAmount(needExp)}`, `<color=${color}>${shortAmount(ownedExp)}</color>`);
+    }
+
+    /** RichText 没有单独的文字颜色，默认是白色，所以颜色都写在标签里 */
+    private setUpgradeCost(text: string, prefix = '') {
+        if (this.upgradeCostText) this.upgradeCostText.string = `${prefix}<color=${TEXT_COLOR}>${text}</color>`;
     }
 
     private async onUpgrade() {
@@ -135,6 +159,8 @@ export class ElvesProperty extends Component {
             void this.loadUpgradeInfo();
         } catch (e) {
             ToastManager.show(e instanceof Error ? e.message : String(e));
+            // 提示里的经验是刚查的，页面上的也刷新成最新的
+            if (this.isValid) void this.loadUpgradeInfo();
         }
     }
 
