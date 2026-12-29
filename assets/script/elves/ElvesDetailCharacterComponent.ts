@@ -1,4 +1,4 @@
-﻿import {Sprite , SpriteFrame , _decorator, Component, find, Node, Prefab , Label, AudioSource, dragonBones} from 'cc';
+﻿import {Sprite , SpriteFrame , _decorator, Component, Node, Prefab , Label, AudioSource, dragonBones} from 'cc';
 import {ElvesCreateData} from "../../common/game/elves/ElvesCreateData";
 import {util} from "../../common/util/Util";
 import {ElvesComponent} from "../../resources/prefab-resource/ElvesComponent";
@@ -6,6 +6,7 @@ import {ElvesEnum} from "../../common/game/elves/ElvesEnum";
 import {getConfig, stockConfig, syncResourceToServer} from "../../common/Config";
 import {UserResourceUiComponent} from "../../resources/prefab-resource/token-balance/UserResourceUiComponent";
 import { ElvesAllCharacterComponent } from './ElvesAllCharacterComponent';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 
 const { ccclass, property } = _decorator;
 
@@ -280,9 +281,7 @@ export class ElvesDetailCharacterComponent extends Component {
         const soul = this.getLevelUpSoul()
         const config = getConfig()
         if (config.userData.gold < gold || config.userData.soul < soul) {
-            return await util.message.confirmData(find("Canvas") , {
-                message: "金币或灵魂不足" ,
-            })
+            return ToastManager.show("金币或灵魂不足")
         }
         config.userData.gold -= gold
         config.userData.soul -= soul
@@ -310,9 +309,7 @@ export class ElvesDetailCharacterComponent extends Component {
         const diamond = this.getStarUpDiamond()
         const config = getConfig()
         if (config.userData.gold < gold || config.userData.diamond < diamond) {
-            return await util.message.confirmData(find("Canvas") , {
-                message: "金币或钻石不足"
-            })
+            return ToastManager.show("金币或钻石不足")
         }
         config.userData.gold -= gold
         config.userData.diamond -= diamond

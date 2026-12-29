@@ -7,7 +7,6 @@ import { MarketItem } from '../../resources/prefab-resource/market/market-item/M
 import type { MarketData } from '../../resources/prefab-resource/market/market-item/MarketData';
 import { ListPopupManager } from '../../resources/prefab-resource/popup-summary/list-pupop/ListPopupManager';
 import type { BuyRecordData } from '../../resources/prefab-resource/market/buy-record-item/BuyRecordItem';
-import { util } from '../../common/util/Util';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { SceneNavigatorManager } from '../common/sceneNavigator/SceneNavigatorManager';
 import TokenBalance from '../common/TokenBalance';
@@ -18,6 +17,7 @@ import MarketTx from './MarketTx';
 import type { MarketTask } from './MarketTx';
 import type { MarketEntry, MarketSource } from './MarketTypes';
 import { ShopMarket } from './ShopMarket';
+import { DialogManager } from '../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager';
 const { ccclass, property } = _decorator;
 
 /** 购买记录 item 预制体路径（相对 resources，不带扩展名） */
@@ -289,7 +289,7 @@ export class Market extends Component {
 
     private async confirmCancel(entry: MarketEntry) {
         const stock = entry.stock ? `剩余的 ${entry.stock} 件会退回钱包。` : '资产会退回钱包。';
-        const ok = await util.message.confirmData(this.root, {
+        const ok = await DialogManager.show({
             title: '撤销挂单',
             message: `${entry.name}\n这是你自己的挂单，不能购买。\n要撤单吗？${stock}`,
         });

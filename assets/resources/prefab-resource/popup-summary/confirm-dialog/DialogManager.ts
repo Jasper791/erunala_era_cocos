@@ -149,6 +149,8 @@ export class DialogManager extends Component {
             return;
         }
 
+        // 每次打开都移到 Canvas 最上层，避免被之后创建的弹窗挡住
+        this.node.setSiblingIndex(this.node.parent!.children.length - 1);
         this.node.addChild(node);
         node.setSiblingIndex(this.node.children.length - 1);
         this._current = dialog;

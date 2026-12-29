@@ -1,4 +1,4 @@
-﻿import {Sprite , SpriteFrame , _decorator, Component, find, Node, NodeEventType , sp, Prefab , Animation , Label,AudioSource} from 'cc';
+﻿import {Sprite , SpriteFrame , _decorator, Component, Node, NodeEventType , sp, Prefab , Animation , Label,AudioSource} from 'cc';
 import {CharacterCreateData} from "../../common/game/character/CharacterCreateData";
 import {util} from "../../common/util/Util";
 import {CharacterComponent} from "../../resources/prefab-resource/CharacterComponent";
@@ -7,6 +7,8 @@ import {getLevelFromRare} from "../../common/game/character/CharacterMateState";
 import {getConfig, stockConfig, syncResourceToServer} from "../../common/Config";
 import {UserResourceUiComponent} from "../../resources/prefab-resource/token-balance/UserResourceUiComponent";
 import { HeroAllCharacterComponent } from './HeroAllCharacterComponent';
+import { DialogManager } from '../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 
 const { ccclass, property } = _decorator;
 
@@ -291,27 +293,18 @@ export class HeroDetailCharacterComponent extends Component {
         })
     }
 
-    // 是否询问
-    private inquire = false
     // 去升级
     public async goToLevelUp() {
         const gold = this.getLevelUpGold()
         const soul = this.getLevelUpSoul()
-        if (!this.inquire) {
-            const result = await util.message.confirmData(find("Canvas") , {
-                message:
-                    "升级会消耗" + util.normalData(gold) +
-                    "金币和" + util.normalData(soul) + "灵魂，确定要升级吗?" ,
-                toggleMessage: "不再提示" ,
-                toggleChangeEvent: (to) => this.inquire = to
-            })
-            if (!result) return
-        }
+        const result = await DialogManager.confirm(
+            "升级会消耗" + util.normalData(gold) +
+            "金币和" + util.normalData(soul) + "灵魂，确定要升级吗?"
+        )
+        if (!result) return
         const config = getConfig()
         if (config.userData.gold < gold || config.userData.soul < soul) {
-            return await util.message.confirmData(find("Canvas") , {
-                message: "金币或灵魂不足" ,
-            })
+            return ToastManager.show("金币或灵魂不足")
         }
         // 金币减少
         config.userData.gold -= gold
@@ -351,17 +344,14 @@ export class HeroDetailCharacterComponent extends Component {
     public async goToStarUp() {
         const gold = this.getStarUpGold()
         const diamond = this.getStarUpDiamond()
-        const result = await util.message.confirmData(find("Canvas") , {
-            message:
-                "升星会消耗" + util.normalData(gold) +
-                "金币和" + util.normalData(diamond) + "钻石，确定要升星吗?" ,
-        })
+        const result = await DialogManager.confirm(
+            "升星会消耗" + util.normalData(gold) +
+            "金币和" + util.normalData(diamond) + "钻石，确定要升星吗?"
+        )
         if (!result) return
         const config = getConfig()
         if (config.userData.gold < gold || config.userData.diamond < diamond) {
-            return await util.message.confirmData(find("Canvas") , {
-                message: "金币或钻石不足"
-            })
+            return ToastManager.show("金币或钻石不足")
         }
         // 金币减少
         config.userData.gold -= gold

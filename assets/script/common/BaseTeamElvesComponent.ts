@@ -1,10 +1,11 @@
-import { _decorator, Component, Node, Prefab, EventMouse, NodeEventType, find } from 'cc';
+import { _decorator, Component, Node, Prefab, EventMouse, NodeEventType } from 'cc';
 import { ElvesAvatarComponent } from "../../resources/prefab-resource/ElvesAvatarComponent";
 import { PreLoadingManager } from "../../resources/prefab-resource/pre-loading/PreLoadingManager";
 import { util } from "../../common/util/Util";
 import { getConfig, stockConfig } from "../../common/Config";
 import FormationService from "./FormationService";
 import ElvesServiceNet from "../../serviceNet/ElvesServiceNet";
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 const { property } = _decorator;
 
 const ACTION_AVAILABLE = 0
@@ -141,7 +142,7 @@ export class BaseTeamElvesComponent extends Component {
                 }
             } else {
                 if (config.userData.elvesQueue.length >= MAX_QUEUE) {
-                    util.message.confirmData(find("Canvas"), { message: `最多${MAX_QUEUE}个精灵上场` }).then()
+                    ToastManager.show(`最多${MAX_QUEUE}个精灵上场`)
                     return
                 }
                 for (let i = 0; i < config.userData.elves.length; i++) {
@@ -216,7 +217,7 @@ export class BaseTeamElvesComponent extends Component {
         if (config.userData.elvesQueue.length > MAX_QUEUE) {
             config.userData.elvesQueue = cacheTeamQueue
             config.userData.elves = [...config.userData.elves.filter(e => isAvailable(e.extra)), ...cacheBackpack]
-            util.message.confirmData(find("Canvas"), { message: `最多${MAX_QUEUE}个精灵上场` }).then()
+            ToastManager.show(`最多${MAX_QUEUE}个精灵上场`)
         }
 
         await this.rerender()

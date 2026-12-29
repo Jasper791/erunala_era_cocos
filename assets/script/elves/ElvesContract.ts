@@ -1,7 +1,6 @@
 import type { Node } from "cc";
 import { LinkKit } from "../../common/3rd/LinkKit";
 import { ELVES_CONTRACT } from "../../common/config/contractConfig";
-import { util } from "../../common/util/Util";
 import { chainInfo } from "../../resources/config-rerouce/chain-config";
 import { LoadingManager } from "../../resources/prefab-resource/loading/LoadingManager";
 import BagServiceNet, { BagAssetType } from "../../serviceNet/BagServiceNet";
@@ -150,13 +149,13 @@ export default class ElvesContract {
         return this.previewMerge(wallet, idA, idB);
       }, "加载中");
 
-      const agreed = await util.message.confirmData(parent, {
-        title: "确认融合",
-        message: `保留：精灵 #${preview.keepId}（${preview.keepLevel} 级）\n`
-          + `销毁：精灵 #${preview.burnId}（${preview.burnLevel} 级），无法恢复\n`
-          + `费用：${formatUnits(preview.feeRaw, 18)} ${preview.feeSymbol}`,
-      });
-      if (!agreed) return null;
+      // const agreed = await DialogManager.show({
+      //   title: "确认融合",
+      //   message: `保留：精灵 #${preview.keepId}（${preview.keepLevel} 级）\n`
+      //     + `销毁：精灵 #${preview.burnId}（${preview.burnLevel} 级），无法恢复\n`
+      //     + `费用：${formatUnits(preview.feeRaw, 18)} ${preview.feeSymbol}`,
+      // });
+      // if (!agreed) return null;
 
       return LoadingManager.run(async () => {
         const wallet = await ContractHelper.connect();

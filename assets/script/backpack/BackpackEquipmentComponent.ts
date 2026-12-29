@@ -6,6 +6,7 @@ import {EquipmentState} from "../../common/game/equipment/EquipmentState";
 import {EquipmentEnum} from "../../common/game/equipment/EquipmentEnum";
 import {EquipmentMateState, getWorthResource} from "../../common/game/equipment/EquipmentMateState";
 import LogUtils from "../../common/util/LogUtils";
+import { DialogManager } from '../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager';
 const { ccclass, property } = _decorator;
 
 @ccclass('BackpackEquipmentComponent')
@@ -82,9 +83,9 @@ export class BackpackEquipmentComponent extends Component {
     public async saleEquipment() {
         const config = getConfig()
         const resource = getWorthResource(this.$currentEquipment.equipment)
-        const result = await util.message.confirmData(find("Canvas") , {
-            message: "确定要卖掉 " + EquipmentEnum[this.$currentEquipment.equipment.id].name + " 吗？"
-        })
+        const result = await DialogManager.confirm(
+            "确定要卖掉 " + EquipmentEnum[this.$currentEquipment.equipment.id].name + " 吗？"
+        )
         if (!result) return
         config.userData.gold += resource.gold
         config.userData.diamond += resource.diamond

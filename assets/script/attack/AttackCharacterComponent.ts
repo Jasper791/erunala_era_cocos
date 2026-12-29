@@ -1,10 +1,12 @@
-﻿import { _decorator, Component, find, Prefab, Label } from 'cc';
+﻿import { _decorator, Component, Prefab, Label } from 'cc';
 import { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
 import { ElvesComponent } from '../../resources/prefab-resource/ElvesComponent';
 import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
 import { getLevelFromRare } from '../../common/game/character/CharacterMateState';
 import { getConfig, stockConfig, syncResourceToServer } from '../../common/Config';
 import { util } from '../../common/util/Util';
+import { DialogManager } from '../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 const { ccclass } = _decorator;
 
 // Attack（出招设置）场景的精灵预览/切换/升级/销毁
@@ -79,13 +81,13 @@ export class AttackCharacterComponent extends Component {
         const lv = this.currentData.lv
         const gold = Math.ceil(lv * Math.max(lv / 50, 1) * (lv / (lv + 5) + 1) * rare * 100)
         const soul = Math.ceil(lv * Math.max(lv / 50, 1) * (lv / (lv + 15) + 1) * rare * 50)
-        const result = await util.message.confirmData(find("Canvas"), {
-            message: "升级会消耗" + util.normalData(gold) + "金币和" + util.normalData(soul) + "灵魂，确定要升级吗?",
-        })
+        const result = await DialogManager.confirm(
+            "升级会消耗" + util.normalData(gold) + "金币和" + util.normalData(soul) + "灵魂，确定要升级吗?"
+        )
         if (!result) return
         const config = getConfig()
         if (config.userData.gold < gold || config.userData.soul < soul) {
-            return await util.message.confirmData(find("Canvas"), { message: "金币或灵魂不足" })
+            return ToastManager.show("金币或灵魂不足")
         }
         config.userData.gold -= gold
         config.userData.soul -= soul
@@ -100,8 +102,6 @@ export class AttackCharacterComponent extends Component {
     // 销毁（上链业务：需调合约销毁 NFT 并等扫链确认，合约方法/bizType 待接入，见 chain_biz 上链枚举）
     public async burnElevs() {
         if (!this.currentData) return
-        await util.message.confirmData(find("Canvas"), {
-            message: "销毁为链上业务，待合约接入后开放",
-        })
+        ToastManager.show("销毁为链上业务，待合约接入后开放")
     }
 }

@@ -1,10 +1,11 @@
-import { _decorator, Component, Node, Prefab , EventMouse , NodeEventType , find} from 'cc';
+import { _decorator, Component, Node, Prefab , EventMouse , NodeEventType} from 'cc';
 import {CharacterAvatarComponent} from "../../resources/prefab-resource/CharacterAvatarComponent";
 import { PreLoadingManager } from "../../resources/prefab-resource/pre-loading/PreLoadingManager";
 import {util} from "../../common/util/Util";
 import {getConfig, stockConfig} from "../../common/Config";
 import FormationService from "./FormationService";
 import HeroServiceNet from "../../serviceNet/HeroServiceNet";
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 const { property } = _decorator;
 
 const ACTION_AVAILABLE = 0
@@ -251,9 +252,7 @@ export class BaseTeamCharacterComponent extends Component {
         if (config.userData.characterQueue.length > MAX_HERO_QUEUE) {
             config.userData.characterQueue = cacheTeamQueue
             config.userData.characters = cacheBackpack
-            util.message.confirmData(find("Canvas") , {
-                message: `最多${MAX_HERO_QUEUE}个英雄上场`,
-            }).then()
+            ToastManager.show(`最多${MAX_HERO_QUEUE}个英雄上场`)
         }
         // 重新渲染
         await this.rerender()

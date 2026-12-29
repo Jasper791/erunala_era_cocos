@@ -1,13 +1,13 @@
 import type { Node } from "cc";
 import { LinkKit } from "../../common/3rd/LinkKit";
 import { ARMS_CONTRACT } from "../../common/config/contractConfig";
-import { util } from "../../common/util/Util";
 import { chainInfo } from "../../resources/config-rerouce/chain-config";
 import { LoadingManager } from "../../resources/prefab-resource/loading/LoadingManager";
 import ContractHelper, { abiMethod, sameAddress } from "../common/ContractHelper";
 import { compareUint, formatUnits, isUint, multiplyUint } from "../common/utils/number";
 import { COST_STORAGE_ABI } from "../elves/ElvesContract";
 import { WALLET_REJECTED_TEXT } from "../../common/util/WalletError";
+import { DialogManager } from "../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager";
 
 /**
  * 装备合约 ArmsService：穿戴、卸下（可批量）、升级、融合、修复（可批量）。
@@ -188,7 +188,7 @@ export default class ArmsContract {
         return this.readFee(wallet, COST_TYPE_REPAIR, level, armsIds.length, "修复");
       };
       const fee = await LoadingManager.run(async () => load(await this.connect()), "加载中");
-      const agreed = await util.message.confirmData(parent, {
+      const agreed = await DialogManager.show({
         title: "确认修复",
         message: (armsIds.length === 1 ? `装备 #${armsIds[0]}\n` : `共 ${armsIds.length} 件装备，单价按其中最高等级计算\n`)
           + `费用：${fee.text}`,
@@ -218,7 +218,7 @@ export default class ArmsContract {
         return { level, fee: await this.readFee(wallet, COST_TYPE_UPGRADE, level, count, "升级") };
       };
       const preview = await LoadingManager.run(async () => load(await this.connect()), "加载中");
-      const agreed = await util.message.confirmData(parent, {
+      const agreed = await DialogManager.show({
         title: "确认升级",
         message: `装备 #${armsId}\n${preview.level} 级 → ${preview.level + count} 级\n费用：${preview.fee.text}`,
       });
@@ -246,7 +246,7 @@ export default class ArmsContract {
         return { wallet: address, preview: await this.previewMerge(address, idA, idB) };
       }, "加载中");
       const { keepId, burnId } = preview;
-      const agreed = await util.message.confirmData(parent, {
+      const agreed = await DialogManager.show({
         title: "确认融合",
         message: `保留：装备 #${keepId}（${preview.keepLevel} 级）\n`
           + `销毁：装备 #${burnId}（${preview.burnLevel} 级），无法恢复\n`

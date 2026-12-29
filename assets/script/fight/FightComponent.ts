@@ -10,10 +10,10 @@ import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
 import {util} from "../../common/util/Util";
 import { getConfig } from '../../common/Config';
 import { common } from '../../common/Common';
-import { confirmData } from '../../common/util/message/ConfirmData';
 import HttpApi from '../../serviceNet/http/HttpApi';
 import { CombatStep } from '../../common/game/battle/BattleLogDecoder';
 import { resolveReplaySteps } from '../../common/game/battle/BattleEngine';
+import { DialogManager } from '../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager';
 export { LeftPosition, LeftAttackPosition } from './FightPosition';
 const { ccclass, property } = _decorator;
 
@@ -891,7 +891,7 @@ export class FightMapComponent extends Component {
     }
 
     public async skipFight() {
-        const result = await confirmData(this.node.parent , { message: "确定要跳过战斗吗" })
+        const result = await DialogManager.confirm("确定要跳过战斗吗")
         if(!result) return
         this.$skipped = true
         this.playAnimation = false

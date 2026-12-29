@@ -1,4 +1,4 @@
-import { _decorator, Component, director, find, Label, Node, tween, Vec3 } from 'cc';
+import { _decorator, Component, director, Label, Node, tween, Vec3 } from 'cc';
 import { CharacterComponent } from '../../resources/prefab-resource/CharacterComponent';
 import { util } from '../../common/util/Util';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
@@ -7,6 +7,7 @@ import {CharacterEnum} from "../../common/game/character/CharacterEnum";
 import {ElvesEnum} from "../../common/game/elves/ElvesEnum";
 import { common } from '../../common/Common';
 import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
+import { DialogManager } from '../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager';
 const { ccclass, property } = _decorator;
 
 @ccclass('BattleMapComponent')
@@ -46,14 +47,13 @@ export class BattleMapComponent extends Component {
         const config = getConfig()
         // 时间是否到了
         // if (Date.now() - config.userData.challengeTime.goldMap < 12 * 60 * 60 * 1000) {
-        //     util.message.confirmData(find("Canvas") , {message: "还没有到时间哦，等会再来吧"})
-        //         .then()
+        //     ToastManager.show("还没有到时间哦，等会再来吧")
         //     return
         // }
         // boss 等级
         const bossLv = 10
         // 确定
-        if (!(await util.message.confirmData(find("Canvas") , {message: "每12小时只有一次挑战机会，确定要继续吗"}))) return
+        if (!(await DialogManager.confirm("每12小时只有一次挑战机会，确定要继续吗"))) return
         // 定义奖励函数
         common.fightReward.getDiamond = (fightMap) => {
             const allLive = [...fightMap.allLiveCharacterQueue]

@@ -9,6 +9,7 @@ import ChainBizManager from '../../serviceNet/chain/ChainBizManager';
 import { BaseTeamCharacterComponent } from '../common/BaseTeamCharacterComponent';
 import { CategoryFilters } from '../../resources/prefab-resource/category-filters/CategoryFilters';
 import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 
 const { ccclass, property } = _decorator;
 
@@ -391,7 +392,7 @@ export class MergeUiComponent extends Component {
         const action = entry.pending ? ACTION_CHAIN_PENDING : extraAction(entry.elves.extra);
         if (!isMergeableAction(action)) {
             if (entry.pending) {
-                util.message.confirmData(this.node, { message: '⏳ 此精灵正在上链中，请稍候' });
+                ToastManager.show('⏳ 此精灵正在上链中，请稍候');
             }
             return;
         }
@@ -405,7 +406,7 @@ export class MergeUiComponent extends Component {
             this.cloneEntryToSeat(entry, this.seatItem2);
             this.seat2Entry = entry;
         } else {
-            util.message.confirmData(this.node, { message: '两个槽位已满，请先点击槽位取消选中' });
+            ToastManager.show('两个槽位已满，请先点击槽位取消选中');
             return;
         }
 
@@ -499,18 +500,18 @@ export class MergeUiComponent extends Component {
 
     public async onMergeClick() {
         if (!this.seat1Entry || !this.seat2Entry) {
-            util.message.confirmData(this.node, { message: '请选 2 只精灵' });
+            ToastManager.show('请选 2 只精灵');
             return;
         }
         if (this.seat1Entry === this.seat2Entry) {
-            util.message.confirmData(this.node, { message: '两只精灵不能相同' });
+            ToastManager.show('两只精灵不能相同');
             return;
         }
 
         const kept = this.seat1Entry;
         const consumed = this.seat2Entry;
         if (kept.pending || consumed.pending) {
-            util.message.confirmData(this.node, { message: '精灵正在上链中，请稍候' });
+            ToastManager.show('精灵正在上链中，请稍候');
             return;
         }
 
@@ -541,9 +542,7 @@ export class MergeUiComponent extends Component {
             await this.rerender();
         } catch (err: any) {
             console.error('[MergeUi] 融合失败:', err);
-            await util.message.confirmData(this.node, {
-                message: '融合失败: ' + (err?.message ?? err),
-            });
+            ToastManager.show('融合失败: ' + (err?.message ?? err));
             await this.unmarkPending(kept, consumed);
             await this.rerender();
         } finally {

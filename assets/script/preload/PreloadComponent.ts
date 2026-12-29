@@ -14,7 +14,7 @@ export class PreloadComponent extends Component {
         const loading = PreLoadingManager.instance;
         await loading.show('资源加载中...');
 
-        const prefabNames = ["Character", "CharacterAvatar", "ConfirmData", "LoadData", "ShowData"];
+        const prefabNames = ["Character", "CharacterAvatar", "popup-summary/confirm-dialog/ConfirmDialog", "LoadData", "ShowData"];
         let done = 0;
         const preloadResults = await Promise.all(prefabNames.map(name =>
             util.resource.loadResource(

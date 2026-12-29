@@ -1,5 +1,4 @@
 import { Node } from "cc";
-import { util } from "../../common/util/Util";
 import { LoadingManager } from "../../resources/prefab-resource/loading/LoadingManager";
 import Erc1155MarketServiceNet from "../../serviceNet/Erc1155MarketServiceNet";
 import MarketServiceNet from "../../serviceNet/MarketServiceNet";
@@ -8,6 +7,7 @@ import SystemServiceNet from "../../serviceNet/SystemServiceNet";
 import UserTokenManager from "../../serviceNet/mgr/UserTokenManager";
 import ContractHelper, { abiMethod, sameAddress } from "../common/ContractHelper";
 import { WALLET_REJECTED_TEXT } from "../../common/util/WalletError";
+import { DialogManager } from "../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager";
 
 const APPROVE = abiMethod("approve", ["address", "uint256"]);
 const PENDING_KEY = "erunala_market_pending_tx";
@@ -178,7 +178,7 @@ export default class MarketTx {
     LoadingManager.hide();
     let abandon = false;
     try {
-      abandon = await util.message.confirmData(parent, {
+      abandon = await DialogManager.show({
         title: `上一笔${task.action}未确认`,
         message: `该商品的上一笔${task.action}仍未确认，重复操作可能会多付一次钱。请先在钱包核对：\n${previous.txHash}\n确定不再等待并重新${task.action}吗？`,
       });

@@ -1,10 +1,11 @@
-import {find , _decorator, Component, Node , SpriteFrame , Sprite , Label} from 'cc';
+import {_decorator, Component, Node , SpriteFrame , Sprite , Label} from 'cc';
 import {EquipmentCreateData} from "../../common/game/equipment/EquipmentCreateData";
 import {util} from "../../common/util/Util";
 import {CharacterCreateData} from "../../common/game/character/CharacterCreateData";
 import {getConfig, stockConfig} from "../../common/Config";
 import {EquipmentMateState} from "../../common/game/equipment/EquipmentMateState";
 import {EquipmentEnum} from "../../common/game/equipment/EquipmentEnum";
+import { ToastManager } from './toast/ToastManager';
 const { ccclass, property } = _decorator;
 
 @ccclass('EquipmentAvatarComponent')
@@ -21,9 +22,7 @@ export class EquipmentAvatarComponent extends Component {
             const filter = config.userData.equipments
                 .filter(e => EquipmentEnum[e.id].type === EquipmentEnum[this.$equipment.id].type)
             if (filter.length > 0)
-                return util.message.confirmData(find("Canvas") , {
-                    message: "已经装备过同类型的装备了"
-                })
+                return ToastManager.show("已经装备过同类型的装备了")
             config.userData.equipments.splice(i , 1)
             c.equipments.push(this.$equipment)
             break

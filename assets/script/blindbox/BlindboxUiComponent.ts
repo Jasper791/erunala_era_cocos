@@ -1,6 +1,6 @@
-import { _decorator, find } from 'cc';
-import { util } from '../../common/util/Util';
+import { _decorator } from 'cc';
 import { BaseSceneUiComponent } from '../common/BaseSceneUiComponent';
+import { DialogManager } from '../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager';
 const { ccclass } = _decorator;
 
 @ccclass('BlindboxUiComponent')
@@ -10,7 +10,7 @@ export class BlindboxUiComponent extends BaseSceneUiComponent {
     }
 
     public async showPopWin(){
-        if (!(await util.message.confirmData(find("Canvas") , {message: "确定打开此盲盒吗？"}))) return
+        if (!(await DialogManager.confirm("确定打开此盲盒吗？"))) return
     }
 
 }

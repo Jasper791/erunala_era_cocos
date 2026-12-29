@@ -21,6 +21,7 @@ import ExpContract from '../exp/ExpContract';
 import type { ExpPack } from '../exp/ExpContract';
 import { armsDataOf, loadArmsData, pickDamagedArms, pickIdleElves } from '../arms/ArmsPicker';
 import { ELVES_SEX_NAME, elvesAttrNameOf, elvesStarOf, elvesStatusOf, loadElvesIcon, toElvesView } from '../elves/ElvesView';
+import { DialogManager } from '../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager';
 
 const { ccclass, property } = _decorator;
 
@@ -484,9 +485,12 @@ export class BackpackView extends Component {
             this.statusOf(vo),
             ...this.traitLines(vo),
         ];
-        void util.message.confirmData(this.root, {
+        void DialogManager.show({
             title: assetName(vo),
             message: lines.filter(Boolean).join('\n') || '暂无介绍',
+            confirmText: '关闭',
+            showCancel: false,
+            closeOnMask: true,
         });
     }
 

@@ -1,4 +1,4 @@
-import {EditBox , _decorator, Component, find, Label, Node, Prefab} from 'cc';
+import {EditBox , _decorator, Component, Label, Node, Prefab} from 'cc';
 import {util} from "../../common/util/Util";
 import {getConfig, stockConfig} from "../../common/Config";
 import {EquipmentAvatarComponent} from "../../resources/prefab-resource/EquipmentAvatarComponent";
@@ -11,6 +11,8 @@ import {ItemEnum} from "../../common/game/item/ItemEnum";
 import {ItemState} from "../../common/game/item/ItemState";
 import {ItemCreateData} from "../../common/game/item/ItemCreateData";
 import LogUtils from "../../common/util/LogUtils";
+import { DialogManager } from '../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 const { ccclass, property } = _decorator;
 
 @ccclass('BackpackBackpackComponent')
@@ -106,17 +108,15 @@ export class BackpackBackpackComponent extends Component {
             if (config.userData.backpack[i].id !== this.$currentItem.item.id)
                 continue
             if (number > this.$currentItem.item.number) {
-                await util.message.confirmData(find("Canvas") , {
-                    message: "剩余数量不足"
-                })
+                ToastManager.show("剩余数量不足")
                 break
             }
-            if (!(await util.message.confirmData(find("Canvas") , {
-                message: "确定要使用 "
+            if (!(await DialogManager.confirm(
+                "确定要使用 "
                     + number + " 个 "
                     + ItemEnum[config.userData.backpack[i].id].name
                     + " 吗？"
-            }))) return
+            ))) return
             config.userData.backpack[i].number -= number
             const state =
                 ItemState.createState(ItemEnum[config.userData.backpack[i].id] , number)

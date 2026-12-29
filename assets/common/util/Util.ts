@@ -1,7 +1,6 @@
 import {showString as showUpMessage} from "./message/ShowData"
 import { loadResource, releaseCache } from "./resource/LoadResource"
 import { loadDirResource, releaseDirCache } from "./resource/LoadDirResource"
-import { confirmData } from "./message/ConfirmData"
 import { loadData } from "./message/LoadData"
 import { createNodeByPrefab } from "./resource/CreatNodeByPrefab"
 import {goScene, goBack as goSceneBack, goHome as goSceneHome} from "./scene/SceneUtil"
@@ -10,7 +9,6 @@ import { SceneNavigator } from "../../script/common/sceneNavigator/SceneNavigato
 export const util = {
     message: {
         showUpMessage ,
-        confirmData ,
         loadData
     } ,
     resource: {
