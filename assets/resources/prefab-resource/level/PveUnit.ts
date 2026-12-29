@@ -281,38 +281,38 @@ export class PveUnit extends Component {
         const willBeDead = this._hp <= 0 && this._maxHp > 0;
 
         if (wasDead && !willBeDead) {
-            // 复活: 重新启用 Skeleton
+            // 复活: 先激活节点, 再重新启用 Skeleton
+            this.node.active = true;
             this.reviveSkeleton();
         } else if (!wasDead && willBeDead) {
-            // 死亡: 先清理 Spine WASM 内存, 防止渲染管理器访问已销毁的内存
+            // 死亡: 先停用节点(让渲染管理器跳过此节点), 再清理 Spine WASM 内存
+            this.node.active = false;
             this.cleanupSkeleton();
         }
 
-        this.node.active = !this.isDead;
         this.drawHp();
     }
 
-    /** 清理 Spine Skeleton,防止节点隐藏后渲染管理器访问已释放的 WASM 内存 */
+    /** 清理 Spine Skeleton: 必须在 node.active=false 之后调用, 确保渲染管理器已跳过此节点 */
     private cleanupSkeleton() {
         try {
-            if (this._skeleton) {
-                // 关键: 不能调用 clearTracks(), 这会损坏 WASM 内部状态
-                // 而 Cocos 脏渲染器列表还在下一帧引用这个 Skeleton
-                // 正确做法: 只禁用组件, 让 Cocos 自然跳过渲染
+            if (this._skeleton && this._skeleton.isValid) {
                 this._skeleton.enabled = false;
+                this._skeleton.clearTracks();
             }
         } catch {}
     }
 
     /** 销毁前调用: 安全清理 Spine WASM 内存, 防止 destroyAllChildren 后渲染崩溃 */
     dispose() {
+        this.node.active = false;
         this.cleanupSkeleton();
     }
 
     /** 复活时重新启用 Skeleton */
     private reviveSkeleton() {
         try {
-            if (this._skeleton && this._skeleton.skeletonData) {
+            if (this._skeleton && this._skeleton.isValid && this._skeleton.skeletonData) {
                 this._skeleton.enabled = true;
                 this._skeleton.setToSetupPose();
                 this.loop('standby_loop');
@@ -334,23 +334,27 @@ export class PveUnit extends Component {
 
     /** 播放一次动作后回到待机, 返回 1 倍速下的时长; 超过 maxSeconds 时加速播完 */
     play(name: PveUnitAnimation, maxSeconds: number): number {
-        const duration = this._skeleton?.findAnimation(name)?.duration ?? 0;
+        const skeleton = this._skeleton;
+        if (!skeleton || !skeleton.isValid || !isValid(this.node) || !this.node.active) return 0;
+        const duration = skeleton.findAnimation(name)?.duration ?? 0;
         if (!duration) return 0;
         this._rate = Math.max(1, duration / maxSeconds);
         this.applyTimeScale();
-        this._skeleton!.setAnimation(0, name, false);
+        skeleton.setAnimation(0, name, false);
         return duration / this._rate;
     }
 
     /** 循环播放 */
     loop(name: PveUnitAnimation) {
+        const skeleton = this._skeleton;
+        if (!skeleton || !skeleton.isValid || !isValid(this.node) || !this.node.active) return;
         this._rate = 1;
         this.applyTimeScale();
-        if (this._skeleton?.findAnimation(name)) this._skeleton.setAnimation(0, name, true);
+        if (skeleton.findAnimation(name)) skeleton.setAnimation(0, name, true);
     }
 
     private applyTimeScale() {
-        if (this._skeleton) this._skeleton.timeScale = this._speed * this._rate;
+        if (this._skeleton && this._skeleton.isValid) this._skeleton.timeScale = this._speed * this._rate;
     }
 
     private drawHp() {
@@ -394,6 +398,13 @@ export class PveUnit extends Component {
         if (!skeleton) skeleton = this._drangoNode.addComponent(sp.Skeleton);
         this._skeleton = skeleton;
         skeleton.skeletonData = data;
+        await new Promise(res => this.scheduleOnce(res, 0));
+        if (!isValid(this.node) || !skeleton.isValid || !skeleton.skeletonData) {
+            console.warn('[PveUnit] Spine 初始化失败，禁用渲染:', fighter.name);
+            if (skeleton && skeleton.isValid) skeleton.enabled = false;
+            return;
+        }
+        skeleton.clearTracks();
         skeleton.setToSetupPose();
         this.loop('standby_loop');
         skeleton.setCompleteListener(entry => {

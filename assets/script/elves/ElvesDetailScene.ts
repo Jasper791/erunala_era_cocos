@@ -557,7 +557,7 @@ export class ElvesDetailScene extends Component {
             ToastManager.show('挖矿状态未知，请稍后重试');
             return;
         }
-        SceneNavigatorManager.push('Mine', this.current ? { elves: this.current.raw } : undefined);
+        SceneNavigatorManager.push('mine', this.current ? { elves: this.current.raw } : undefined);
     }
 
     private autoBind() {

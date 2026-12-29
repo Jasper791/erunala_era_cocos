@@ -26,6 +26,8 @@ export class SceneLoader {
     private _preloaded = new Set<string>();
     /** 正在预加载的场景 */
     private _pending = new Map<string, PendingTask>();
+    /** 已知预加载失败的场景(避免重复调用不存在的场景) */
+    private _failed = new Set<string>();
     private _switching = false;
 
     /** 是否正在切换场景 */
@@ -39,6 +41,12 @@ export class SceneLoader {
         if (this._preloaded.has(name)) {
             onProgress?.(1);
             return Promise.resolve(true);
+        }
+
+        // 已知失败的场景直接跳过,避免重复调用不存在的场景
+        if (this._failed.has(name)) {
+            onProgress?.(0);
+            return Promise.resolve(false);
         }
 
         // 已有同名任务:复用,只追加进度监听
@@ -62,7 +70,8 @@ export class SceneLoader {
                 (err: Error | null) => {
                     this._pending.delete(name);
                     if (err) {
-                        console.error(`[SceneLoader] 预加载失败: ${name}`, err);
+                        console.warn(`[SceneLoader] 预加载跳过: ${name} (可能不在构建设置中)`);
+                        this._failed.add(name);
                         resolve(false);
                         return;
                     }
@@ -142,7 +151,12 @@ export class SceneLoader {
 
     /** 清除缓存标记(场景资源被释放后调用,让下次重新预加载) */
     invalidate(name?: string) {
-        if (name) this._preloaded.delete(name);
-        else this._preloaded.clear();
+        if (name) {
+            this._preloaded.delete(name);
+            this._failed.delete(name);
+        } else {
+            this._preloaded.clear();
+            this._failed.clear();
+        }
     }
 }

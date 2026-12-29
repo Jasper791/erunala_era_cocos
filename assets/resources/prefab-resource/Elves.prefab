@@ -102,7 +102,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": -7.959,
-      "y": 39.115,
+      "y": 2.628,
       "z": 0
     },
     "_lrot": {
@@ -209,7 +209,7 @@
     "_lpos": {
       "__type__": "cc.Vec3",
       "x": 0,
-      "y": 110.226,
+      "y": 140.443,
       "z": 0
     },
     "_lrot": {
@@ -4164,7 +4164,7 @@
       "__expectedType__": "sp.SkeletonData"
     },
     "defaultSkin": "default",
-    "defaultAnimation": "",
+    "defaultAnimation": "<None>",
     "_premultipliedAlpha": true,
     "_timeScale": 1,
     "_preCacheMode": 0,
