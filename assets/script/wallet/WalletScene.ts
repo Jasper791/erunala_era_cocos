@@ -221,8 +221,7 @@ export class WalletScene extends BaseSceneUiComponent {
             holdAmount: data.amount,
             symbol: data.symbol,
             icon: this.icon(data.symbol) ?? undefined,
-            // 合约赎回时会一次发放这条记录的全部未领利息，不按赎回比例分摊
-            calcReward: () => data.pending,
+            totalReward: data.total ?? undefined,
             onConfirm: async amount => {
                 await WalletService.redeem(data.symbol, data.stakeId, amount);
                 this.toast(data.pending > 0 ? `赎回成功，收益 ${fmt(data.pending)} ${data.symbol} 已一并到账` : '赎回成功');

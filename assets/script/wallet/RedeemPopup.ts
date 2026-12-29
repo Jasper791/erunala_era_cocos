@@ -2,6 +2,8 @@ import {
     _decorator, Component, Node, Label, EditBox, Button,
     UIOpacity, Vec3, tween, Tween, Sprite, SpriteFrame, BlockInputEvents, Color,
 } from 'cc';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
+import { fmt } from '../../resources/prefab-resource/wallet/WalletUtil';
 const { ccclass, property } = _decorator;
 
 /** 赎回弹窗打开参数 */
@@ -16,12 +18,8 @@ export interface RedeemPopupOptions {
     minAmount?: number;
     /** 输入小数位数,默认 2 */
     decimals?: number;
-    /** 当前累计可领取收益总额(全部赎回时可领取的数量),按赎回比例分摊显示 */
+    /** 累计收益,赎回时一次全部发放,不按赎回比例分摊;不传显示 "--" */
     totalReward?: number;
-    /** 自定义:可领取累计收益 = f(赎回数量),优先级高于 totalReward */
-    calcReward?: (amount: number) => number;
-    /** 自定义:预计退回本金 = f(赎回数量),默认等于赎回数量 */
-    calcPrincipal?: (amount: number) => number;
     /** 确认回调,async 抛异常会在弹窗中提示 */
     onConfirm?: (amount: number) => void | Promise<void>;
     /** 取消/关闭回调 */
@@ -31,7 +29,7 @@ export interface RedeemPopupOptions {
 /**
  * 赎回质押弹窗
  * (UI:标题"赎回质押" / 赎回数量 / 持仓数量 / 全部赎回 / 输入框 / ERA /
- *  可领取累计收益 / 预计退回本金 / 取消 / 确认赎回 / 点击当前区域可关闭页面)
+ *  可领取累计收益 / 预计赎回本金 / 取消 / 确认赎回 / 点击当前区域可关闭页面)
  *
  * 节点结构:
  * RedeemPopup (挂本脚本, 全屏)
@@ -47,7 +45,7 @@ export interface RedeemPopupOptions {
  *    │   ├─ TokenIcon        Sprite
  *    │   └─ TokenLabel       "ERA"
  *    ├─ RewardValueLabel     可领取累计收益 数值 "--"
- *    ├─ PrincipalValueLabel  预计退回本金 数值 "--"
+ *    ├─ PrincipalValueLabel  预计赎回本金 数值 "--"
  *    ├─ TipLabel             错误提示(可选)
  *    ├─ CancelBtn            蓝色"取消"
  *    └─ ConfirmBtn           橙色"确认赎回"
@@ -118,7 +116,7 @@ export class RedeemPopup extends Component {
 
         const o = this._opts;
         if (this.titleLabel) this.titleLabel.string = '赎回质押';
-        if (this.holdLabel) this.holdLabel.string = `持仓数量 ${this.fmtThousand(o.holdAmount)} ${o.symbol}`;
+        if (this.holdLabel) this.holdLabel.string = `持仓数量 ${fmt(o.holdAmount)} ${o.symbol}`;
         if (this.tokenLabel) this.tokenLabel.string = o.symbol;
         if (this.tokenIcon && o.icon) this.tokenIcon.spriteFrame = o.icon;
         if (this.amountInput) {
@@ -198,34 +196,29 @@ export class RedeemPopup extends Component {
 
     // ===================== 显示 =====================
 
-    /** 刷新"可领取累计收益"和"预计退回本金",未输入显示 "--" */
+    /**
+     * 刷新"可领取累计收益"和"预计赎回本金"，打开弹窗就显示，不用等输入。
+     * 收益：合约赎回时会一次发放全部，和赎回数量无关；本金：没输入时显示质押总量，输入后跟着赎回数量变
+     */
     private updatePreview() {
-        const amount = parseFloat(this.amountInput?.string || '');
-        const valid = !isNaN(amount) && amount > 0;
-        const o = this._opts;
-
+        const { totalReward, holdAmount, symbol } = this._opts;
         if (this.rewardValueLabel) {
-            let reward: number | null = null;
-            if (valid) {
-                if (o.calcReward) reward = o.calcReward(amount);
-                else if (o.totalReward != null && o.holdAmount > 0) {
-                    reward = o.totalReward * Math.min(amount, o.holdAmount) / o.holdAmount;
-                }
-            }
-            this.rewardValueLabel.string =
-                reward == null || isNaN(reward) ? '--' : `${this.fmtThousand(reward)} ${o.symbol}`;
+            // 和「我的质押」卡片一样保留 4 位小数，收益很小时不会显示成 0.00
+            this.rewardValueLabel.string = totalReward == null ? '--' : `${fmt(totalReward, 4)} ${symbol}`;
         }
-
         if (this.principalValueLabel) {
-            let principal: number | null = null;
-            if (valid) principal = o.calcPrincipal ? o.calcPrincipal(amount) : amount;
-            this.principalValueLabel.string =
-                principal == null || isNaN(principal) ? '--' : `${this.fmtThousand(principal)} ${o.symbol}`;
+            const amount = parseFloat(this.amountInput?.string || '');
+            const principal = amount > 0 ? Math.min(amount, holdAmount) : holdAmount;
+            this.principalValueLabel.string = `${fmt(principal)} ${symbol}`;
         }
     }
 
     private setTip(msg: string) {
-        if (!this.tipLabel) return;
+        if (!this.tipLabel) {
+            // 预制体里没有提示文字节点，改用 Toast，否则出错时没有任何反应
+            if (msg) ToastManager.show(msg);
+            return;
+        }
         this.tipLabel.string = msg;
         this.tipLabel.node.active = !!msg;
     }
@@ -234,12 +227,6 @@ export class RedeemPopup extends Component {
         if (this.confirmBtn) this.confirmBtn.interactable = on;
         if (this.cancelBtn) this.cancelBtn.interactable = on;
         if (this.allBtn) this.allBtn.interactable = on;
-    }
-
-    /** 700 -> "700.00"(两位小数 + 千分位) */
-    private fmtThousand(n: number): string {
-        const [i, d] = n.toFixed(2).split('.');
-        return i.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + d;
     }
 
     /** 输入框用:去掉多余 0,不带千分位 */
@@ -296,11 +283,10 @@ export class RedeemPopup extends Component {
  this.redeemPopup.show({
      holdAmount: 700,
      symbol: 'ERA',
-     totalReward: 35.5,                 // 全部赎回可领取的累计收益,按比例显示
-     // calcPrincipal: (a) => a * 0.99, // 如有赎回手续费,自定义本金
+     totalReward: 35.5,                 // 累计收益,赎回时一次全部发放
      icon: this.eraIconFrame,
      onConfirm: async (amount) => {
-         await Api.unstake(amount);     // 失败 throw new Error('xxx') 会显示在 TipLabel
+         await Api.unstake(amount);     // 失败 throw new Error('xxx') 会显示在 TipLabel,没绑时用 Toast
      },
  });
 */

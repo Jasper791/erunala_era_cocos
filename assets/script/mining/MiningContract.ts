@@ -1,6 +1,5 @@
-import { Node } from "cc";
-import { util } from "../../common/util/Util";
 import { LoadingManager } from "../../resources/prefab-resource/loading/LoadingManager";
+import { DialogManager } from "../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager";
 import MiningServiceNet, { ELVES_NFT_TYPE } from "../../serviceNet/MiningServiceNet";
 import type { MiningAction, MiningTxResult } from "../../serviceNet/MiningServiceNet";
 import UserTokenManager from "../../serviceNet/mgr/UserTokenManager";
@@ -72,27 +71,27 @@ export function formatTokenAmount(raw: string | null | undefined, decimals: numb
  */
 export default class MiningContract {
   /** 批量质押精灵到指定挖矿套餐 */
-  static stakeBatch(miningId: string, tokenIds: string[], parent: Node): Promise<MiningTxOutcome> {
-    return this.run("STAKE", { miningId, tokenIds, stakingIds: [] }, parent);
+  static stakeBatch(miningId: string, tokenIds: string[]): Promise<MiningTxOutcome> {
+    return this.run("STAKE", { miningId, tokenIds, stakingIds: [] });
   }
 
   /** 批量取消质押（单只也走这里），合约会自动结算未领取的奖励 */
-  static unstakeBatch(miningId: string, stakes: MiningStakeRef[], parent: Node): Promise<MiningTxOutcome> {
+  static unstakeBatch(miningId: string, stakes: MiningStakeRef[]): Promise<MiningTxOutcome> {
     return this.run("UNSTAKE", {
       miningId,
       tokenIds: stakes.map(s => s.tokenId),
       stakingIds: stakes.map(s => s.stakingId),
-    }, parent);
+    });
   }
 
   /** 领取单条质押记录的奖励 */
-  static claim(miningId: string, stake: MiningStakeRef, parent: Node): Promise<MiningTxOutcome> {
-    return this.run("CLAIM", { miningId, tokenIds: [stake.tokenId], stakingIds: [stake.stakingId] }, parent);
+  static claim(miningId: string, stake: MiningStakeRef): Promise<MiningTxOutcome> {
+    return this.run("CLAIM", { miningId, tokenIds: [stake.tokenId], stakingIds: [stake.stakingId] });
   }
 
   /** 一键领取本人全部在押记录的奖励（合约单次最多 100 条） */
-  static claimAll(miningId: string, parent: Node): Promise<MiningTxOutcome> {
-    return this.run("CLAIM", { miningId, tokenIds: [], stakingIds: [] }, parent);
+  static claimAll(miningId: string): Promise<MiningTxOutcome> {
+    return this.run("CLAIM", { miningId, tokenIds: [], stakingIds: [] });
   }
 
   /**
@@ -145,9 +144,9 @@ export default class MiningContract {
 
   // ================= 主流程 =================
 
-  private static async run(action: MiningAction, request: MiningRequest, parent: Node): Promise<MiningTxOutcome> {
+  private static async run(action: MiningAction, request: MiningRequest): Promise<MiningTxOutcome> {
     try {
-      return await this.runInternal(action, request, parent);
+      return await this.runInternal(action, request);
     } catch (err: any) {
       console.error(`[MiningContract] ${action} failed:`, err);
       if (ContractHelper.isRejected(err)) return { status: "cancelled", message: WALLET_REJECTED_TEXT };
@@ -155,7 +154,7 @@ export default class MiningContract {
     }
   }
 
-  private static async runInternal(action: MiningAction, request: MiningRequest, parent: Node): Promise<MiningTxOutcome> {
+  private static async runInternal(action: MiningAction, request: MiningRequest): Promise<MiningTxOutcome> {
     const { tokenIds, stakingIds, miningId } = request;
     const isClaimAll = action === "CLAIM" && tokenIds.length === 0;
     if (!isClaimAll && tokenIds.length === 0) throw new Error("请选择精灵");
@@ -179,7 +178,7 @@ export default class MiningContract {
         && tokenIds.every(id => previous.tokenIds.indexOf(id) >= 0);
       if (outcome.status === "success" && previous.action === action && sameTokens) return outcome;
       if (outcome.status === "pending") {
-        const abandon = await this.confirm(parent, "上一笔交易未确认",
+        const abandon = await this.confirm("上一笔交易未确认",
           `上一笔${ACTION_TEXT[previous.action]}交易仍未确认，重复操作可能多付网络费用。`
           + `请先在钱包核对：\n${previous.txHash}\n确定不再等待并重新操作吗？`);
         if (!abandon) return outcome;
@@ -200,10 +199,10 @@ export default class MiningContract {
         await ContractHelper.approveNft(nftAddress, tokenIds[0], wallet, poolAddress);
       } else if (!await ContractHelper.isNftApproved(nftAddress, tokenIds, wallet, poolAddress)) {
         // 多只时一次授权全部精灵，不用每只签一次
-        const agreed = await this.confirm(parent, "授权全部精灵",
-          "质押多只精灵需要先授权矿池合约管理您钱包中的全部精灵（包括以后获得的），"
-          + "授权后再次质押无需重复授权。\n如只想授权单只，请取消后每次选择 1 只。");
-        if (!agreed) return { status: "cancelled", message: "已取消授权" };
+        // const agreed = await this.confirm("授权全部精灵",
+        //   "质押多只精灵需要先授权矿池合约管理您钱包中的全部精灵（包括以后获得的），"
+        //   + "授权后再次质押无需重复授权。\n如只想授权单只，请取消后每次选择 1 只。");
+        // if (!agreed) return { status: "cancelled", message: "已取消授权" };
         await ContractHelper.verify(wallet, chainId);
         await ContractHelper.approveAllNft(nftAddress, wallet, poolAddress);
       }
@@ -229,10 +228,10 @@ export default class MiningContract {
   }
 
   /** 弹确认框；期间收起 Loading，避免挡住 */
-  private static async confirm(parent: Node, title: string, message: string): Promise<boolean> {
+  private static async confirm(title: string, message: string): Promise<boolean> {
     LoadingManager.hide();
     try {
-      return await util.message.confirmData(parent, { title, message });
+      return await DialogManager.confirm(message, title);
     } finally {
       LoadingManager.show("处理中");
     }

@@ -293,7 +293,7 @@ export class MiningPage extends Component {
         const miningId = this._detail?.miningId;
         if (!miningId) return;
         const tokenIds = pets.map(p => p.id);
-        return this.runTx(miningId, () => MiningContract.stakeBatch(miningId, tokenIds, this.popupParent), outcome => {
+        return this.runTx(miningId, () => MiningContract.stakeBatch(miningId, tokenIds), outcome => {
             if (outcome.status === 'success') this.picker?.close();
             else this.picker?.reload();
         });
@@ -324,7 +324,7 @@ export class MiningPage extends Component {
         const ok = await this.confirm('停止挖矿', STOP_TIP_PREFAB, '确认停止', '继续挖矿', node => {
             node.getComponent(StopMiningTip)?.setData({ name: pet.name });
         });
-        if (ok) await this.runTx(miningId, () => MiningContract.unstakeBatch(miningId, [{ stakingId, tokenId: pet.id }], this.popupParent));
+        if (ok) await this.runTx(miningId, () => MiningContract.unstakeBatch(miningId, [{ stakingId, tokenId: pet.id }]));
     }
 
     private async onStopAll(pets: MiningPet[]) {
@@ -341,7 +341,7 @@ export class MiningPage extends Component {
         const ok = await this.confirm('一键停挖', STOP_TIP_PREFAB, '确认停止', '继续挖矿', node => {
             node.getComponent(StopMiningTip)?.setData({ name });
         });
-        if (ok) await this.runTx(miningId, () => MiningContract.unstakeBatch(miningId, stakes, this.popupParent));
+        if (ok) await this.runTx(miningId, () => MiningContract.unstakeBatch(miningId, stakes));
     }
 
     /** 合约停挖 / 领取用的是质押记录 ID, 不是 tokenId */
@@ -375,7 +375,7 @@ export class MiningPage extends Component {
                 rewards: pending ? [{ key: 'ERA', amount: Number(truncateAmount(pending)), frame }] : [],
             });
         });
-        if (ok) await this.runTx(miningId, () => MiningContract.claim(miningId, { stakingId, tokenId: pet.id }, this.popupParent));
+        if (ok) await this.runTx(miningId, () => MiningContract.claim(miningId, { stakingId, tokenId: pet.id }));
     }
 
     /** 打开确认框, 确认返回 true */
@@ -459,10 +459,5 @@ export class MiningPage extends Component {
         } finally {
             this._busy = false;
         }
-    }
-
-    /** 合约确认框的父节点 */
-    private get popupParent(): Node {
-        return find('Canvas') ?? this.node;
     }
 }
