@@ -27,9 +27,7 @@ function isSoldOut(box: BlindBoxListItem): boolean {
 }
 
 /**
- * 盲盒购买弹窗：列表来自 9-4，选中后用 9-11 查单价，购买由玩家钱包签名。
- * 只需要拖“盲盒卡片预制体”，其他节点没拖时按预制体里的路径自动查找。
- *
+ * 盲盒购买弹窗：列表来自 9-4，选中后用 9-11 查单价，购买由玩家钱包签名。 *
  *   buyPop.show(() => 刷新我的盲盒());
  */
 @ccclass('BlindboxBuyPop')
@@ -58,13 +56,13 @@ export class BlindboxBuyPop extends Component {
     @property({ type: Label, tooltip: 'info-item-price/price' })
     priceLabel: Label | null = null;
 
-    @property({ type: EditBox, tooltip: 'info-item-num/InputWrap/EditBox' })
+    @property({ type: EditBox, displayName: '数量输入框', tooltip: '必须手动拖：info-item-num/InputWrap/EditBox' })
     countInput: EditBox | null = null;
 
-    @property({ type: Button, tooltip: 'info-item-num/InputWrap/plus-button' })
+    @property({ type: Button, displayName: '加号按钮', tooltip: '必须手动拖：info-item-num/InputWrap/plus-button' })
     plusBtn: Button | null = null;
 
-    @property({ type: Button, tooltip: 'info-item-num/InputWrap/minus-button' })
+    @property({ type: Button, displayName: '减号按钮', tooltip: '必须手动拖：info-item-num/InputWrap/minus-button' })
     minusBtn: Button | null = null;
 
     @property({ type: Label, tooltip: 'footer/total/Label-001' })
@@ -81,6 +79,7 @@ export class BlindboxBuyPop extends Component {
     private _selected: BlindBoxListItem | null = null;
     /** 选中盲盒的单价，加载完成前不能购买 */
     private _price: BlindBoxPrice | null = null;
+    /** 购买数量；InputWrap 上不要再挂 NumberInput，否则两边会同时改输入框 */
     private _count = 1;
     private _onPurchased: (() => void) | null = null;
     private _buying = false;
@@ -100,6 +99,9 @@ export class BlindboxBuyPop extends Component {
         if (this.panel) this._panelPos.set(this.panel.position);
         this.mask?.on(Node.EventType.TOUCH_END, this.close, this);
         this.buyBtn?.node.on(Button.EventType.CLICK, this._onClickBuy, this);
+        if (!this.countInput || !this.plusBtn || !this.minusBtn) {
+            console.error('[BlindboxBuyPop] 没有拖「数量输入框」「加号按钮」或「减号按钮」');
+        }
         this.plusBtn?.node.on(Button.EventType.CLICK, () => this._setCount(this._count + 1), this);
         this.minusBtn?.node.on(Button.EventType.CLICK, () => this._setCount(this._count - 1), this);
         this.countInput?.node.on(EditBox.EventType.EDITING_DID_ENDED, this._commitCount, this);
@@ -127,9 +129,6 @@ export class BlindboxBuyPop extends Component {
         this.coinLabel = this.coinLabel || get(`${info}/info-item-coin/value/coin-text`, Label);
         this.coinIcon = this.coinIcon || get(`${info}/info-item-coin/value/coin-icon`, Sprite);
         this.priceLabel = this.priceLabel || get(`${info}/info-item-price/price`, Label);
-        this.countInput = this.countInput || get(`${info}/info-item-num/InputWrap/EditBox`, EditBox);
-        this.plusBtn = this.plusBtn || get(`${info}/info-item-num/InputWrap/plus-button`, Button);
-        this.minusBtn = this.minusBtn || get(`${info}/info-item-num/InputWrap/minus-button`, Button);
         this.totalLabel = this.totalLabel || get(`${footer}/total/Label-001`, Label);
         this.balanceLabel = this.balanceLabel || get(`${footer}/balance`, Label);
         this.buyBtn = this.buyBtn || get(`${footer}/buy-button`, Button);
@@ -305,7 +304,7 @@ export class BlindboxBuyPop extends Component {
         const box = this._selected;
         const price = this._price;
         if (this._buying || !box || !price || isSoldOut(box)) return;
-        this._commitCount();
+        this._commitCount();   // 提交还没确认的手动输入
         const count = this._count;
 
         this._buying = true;
