@@ -530,8 +530,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 0,
-      "y": -226.5,
+      "x": 3.7320000000000277,
+      "y": -136.937,
       "z": 0
     },
     "_lrot": {
@@ -827,7 +827,7 @@
     "_left": 0,
     "_right": 0,
     "_top": 0,
-    "_bottom": 0,
+    "_bottom": 89.56299999999999,
     "_horizontalCenter": 0,
     "_verticalCenter": 0,
     "_isAbsLeft": true,
@@ -3129,6 +3129,7 @@
     "starSprite": null,
     "attrSprite": null,
     "avatarSprite": null,
+    "elvesNode": null,
     "levelStyles": [],
     "attrStyles": [],
     "enterDuration": 0.35,
