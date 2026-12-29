@@ -355,11 +355,6 @@ export default class ArmsContract {
   /** 合约只认「授权全部装备」，单件授权会被拒绝。玩家不同意时返回 false */
   private static async authorize(parent: Node, wallet: string): Promise<boolean> {
     if (await ContractHelper.isAllNftApproved(ARMS_CONTRACT.Nft, wallet, ARMS_CONTRACT.Service)) return true;
-    const agreed = await util.message.confirmData(parent, {
-      title: "授权全部装备",
-      message: "穿戴和融合需要先授权装备合约管理您钱包中的全部装备（包括以后获得的），只需授权一次。",
-    });
-    if (!agreed) return false;
     await LoadingManager.run(async () => {
       await ContractHelper.verify(wallet, chainInfo.id);
       await ContractHelper.approveAllNft(ARMS_CONTRACT.Nft, wallet, ARMS_CONTRACT.Service, "装备");

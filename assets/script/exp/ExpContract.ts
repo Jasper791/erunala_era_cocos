@@ -121,11 +121,6 @@ export default class ExpContract {
       () => ContractHelper.isAllNftApproved(EXP_CONTRACT.Prop, wallet, EXP_CONTRACT.Service), "加载中",
     );
     if (approved) return true;
-    const agreed = await util.message.confirmData(parent, {
-      title: "授权全部道具",
-      message: "使用经验包需要先授权经验合约管理您钱包中的全部道具（包括以后获得的），只需授权一次。",
-    });
-    if (!agreed) return false;
     await LoadingManager.run(async () => {
       await ContractHelper.verify(wallet, chainInfo.id);
       await ContractHelper.approveAllNft(EXP_CONTRACT.Prop, wallet, EXP_CONTRACT.Service, "道具");

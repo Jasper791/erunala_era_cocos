@@ -19,7 +19,7 @@ import ArmsContract, { ArmsHostType, isArmsBurned, isArmsWorn } from '../arms/Ar
 import type { ArmsState } from '../arms/ArmsContract';
 import ExpContract from '../exp/ExpContract';
 import type { ExpPack } from '../exp/ExpContract';
-import { armsTypeOf, pickArms, pickDamagedArms, pickIdleElves } from '../arms/ArmsPicker';
+import { armsDataOf, loadArmsData, pickDamagedArms, pickIdleElves } from '../arms/ArmsPicker';
 import { ELVES_SEX_NAME, elvesAttrNameOf, elvesStarOf, elvesStatusOf, loadElvesIcon, toElvesView } from '../elves/ElvesView';
 
 const { ccclass, property } = _decorator;
@@ -51,6 +51,26 @@ function assetName(vo: BagAsset): string {
 /** 背景品质 1~5，缺失时用 1 */
 function tierOf(vo: BagAsset): number {
     return Math.min(5, Math.max(1, vo.rarityTier ?? 1));
+}
+
+/** 装备的五项属性，字段名和 4-1 装备接口一致；生命单独用背包已有的「生命」 */
+const ARMS_ATTRS: Array<[string, string]> = [
+    ['ad', '物理攻击'], ['addef', '物理防护'], ['ap', '魔法攻击'], ['apdef', '魔法防护'],
+];
+
+/** 15-2 背包详情里装备常缺名称、图片、介绍和属性，缺的用 4-1 装备数据补上 */
+function withArmsData(vo: BagAsset): BagAsset {
+    const data = vo.assetType === BagAssetType.Equipment ? armsDataOf(vo.assetId) : null;
+    if (!data) return vo;
+    return {
+        ...vo,
+        name: vo.name || data.name,
+        image: vo.image || data.image,
+        description: vo.description || data.intro,
+        rarityTier: vo.rarityTier ?? data.rarityTier,
+        hp: vo.hp ?? data.hp,
+        power: vo.power ?? data.power,
+    };
 }
 
 function hasValue(value: string | number | null | undefined): value is string | number {
@@ -368,9 +388,11 @@ export class BackpackView extends Component {
         this._openingDetail = true;
         const token = this._renderToken;
         try {
+            // 装备的属性、介绍在 4-1 接口；查过一次就有缓存
+            const armsData = vo.assetType === BagAssetType.Equipment ? loadArmsData([vo.assetId]) : Promise.resolve();
             const [detail, icon, arms, pack] = await LoadingManager.run(() => Promise.all([
-                BagServiceNet.queryDetail(vo.assetType, vo.assetId),
-                this.loadIcon(vo),
+                BagServiceNet.queryDetail(vo.assetType, vo.assetId).then(asset => armsData.then(() => withArmsData(asset))),
+                armsData.then(() => this.loadIcon(withArmsData(vo))),
                 // 服务端扫链有延迟，装备的等级和穿戴状态以链上为准；查不到时用服务端的
                 vo.assetType === BagAssetType.Equipment ? ArmsContract.getState(vo.assetId).catch((e): null => {
                     console.warn('[BackpackView] 查询装备链上状态失败', e);
@@ -432,11 +454,12 @@ export class BackpackView extends Component {
             const worn = arms?.worn ?? isArmsWorn(id, vo.wear);
             this.equipmentDetail.setEquipCallback(() => this.runArms(() => worn ? this.unequipArms(id) : this.equipArms(id)));
             this.equipmentDetail.setRepairCallback(() => this.runArms(() => this.repairArms(id)));
-            this.equipmentDetail.setGrowCallbacks(
-                () => this.runArms(() => this.upgradeArms(id)),
-                () => this.runArms(() => this.mergeArms(id, arms?.type)),
-            );
             const attrs = this.attrsOf(vo);
+            const armsData = armsDataOf(id);
+            ARMS_ATTRS.forEach(([key, name]) => {
+                const value = armsData?.[key];
+                if (hasValue(value) && String(value) !== '0') attrs.push({ name, value: String(value) });
+            });
             const damaged = !!arms && arms.abrase > 0;
             if (damaged) attrs.push({ name: '磨损', value: `${arms.abrase}${worn ? '（卸下后可修复）' : ''}` });
             this.equipmentDetail.show({
@@ -518,32 +541,17 @@ export class BackpackView extends Component {
         return await ArmsContract.repair(this.root, ids) ? '修复成功' : null;
     }
 
-    private async upgradeArms(id: string): Promise<string | null> {
-        const level = await ArmsContract.upgrade(this.root, id);
-        return level === null ? null : `升级成功，当前 ${level} 级`;
-    }
-
-    private async mergeArms(id: string, type?: number): Promise<string | null> {
-        // 类型未知的也列出来，最终由合约校验
-        const other = await pickArms('选择融合的装备', '暂无可融合的同类型装备', vo => {
-            const otherType = armsTypeOf(vo.assetId);
-            return vo.assetId !== id && (!type || !otherType || otherType === type);
-        });
-        if (!other) return null;
-        return await ArmsContract.merge(this.root, id, other) ? '融合成功' : null;
-    }
-
     /** 属性未同步时可能为 null 或缺失，缺失的不显示 */
     private attrsOf(vo: BagAsset): EquipmentAttr[] {
         const attrs: EquipmentAttr[] = [];
-        const isProp = vo.assetType === BagAssetType.Prop;
+        // 道具、装备的值为 0 表示没有该属性
+        const hideZero = vo.assetType === BagAssetType.Prop || vo.assetType === BagAssetType.Equipment;
         const isElves = vo.assetType === BagAssetType.Elves;
         // 精灵等级缺失时显示 1
         if (hasValue(vo.lv)) attrs.push({ name: '等级', value: String(vo.lv) });
         else if (isElves) attrs.push({ name: '等级', value: '1' });
-        // 道具的效果值为 0 表示没有该效果
-        if (hasValue(vo.hp) && !(isProp && vo.hp === '0')) attrs.push({ name: '生命', value: vo.hp });
-        if (hasValue(vo.power) && !(isProp && vo.power === '0')) attrs.push({ name: '战力', value: vo.power });
+        if (hasValue(vo.hp) && !(hideZero && String(vo.hp) === '0')) attrs.push({ name: '生命', value: vo.hp });
+        if (hasValue(vo.power) && !(hideZero && String(vo.power) === '0')) attrs.push({ name: '战力', value: vo.power });
         // 精灵不显示经验：升级消耗的是钱包经验，不是精灵自己的 exp；道具为 0 表示没有该效果
         if (!isElves && hasValue(vo.exp) && String(vo.exp) !== '0') attrs.push({ name: '经验', value: String(vo.exp) });
         return attrs;

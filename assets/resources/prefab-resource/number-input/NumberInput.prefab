@@ -242,10 +242,10 @@
       "a": 255
     },
     "_string": "",
-    "_horizontalAlign": 0,
+    "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 40,
-    "_fontSize": 20,
+    "_actualFontSize": 32,
+    "_fontSize": 32,
     "_fontFamily": "Arial",
     "_lineHeight": 40,
     "_overflow": 1,
@@ -994,7 +994,7 @@
       "a": 255
     },
     "_normalSprite": {
-      "__uuid__": "82708c49-1800-4004-a90a-b290f37e4285@f9941",
+      "__uuid__": "c20dbfbd-1c49-4a81-9576-1552094b43aa@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_hoverSprite": null,
@@ -1396,7 +1396,7 @@
       "a": 255
     },
     "_normalSprite": {
-      "__uuid__": "c20dbfbd-1c49-4a81-9576-1552094b43aa@f9941",
+      "__uuid__": "82708c49-1800-4004-a90a-b290f37e4285@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_hoverSprite": null,
