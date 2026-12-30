@@ -9,7 +9,9 @@ import { Tabs } from './components/Tabs';
 import { SelectMineItem } from './components/SelectMineItem';
 import type { SelectMinePet } from './components/SelectMineItem';
 // TODO: 按实际存放位置修改以下路径
-import { HarvestContentTip, MiningReward } from './components/HarvestContentTip';
+import { HarvestContentTip } from './components/HarvestContentTip';
+import { HarvestRewardType } from '../../resources/prefab-resource/mining/HarvestRewardItem';
+import type { HarvestRewardData } from '../../resources/prefab-resource/mining/HarvestRewardItem';
 import { ConfirmOptions } from '../../resources/prefab-resource/popup-summary/confirm-dialog/ConfirmDialog';
 import { DialogManager } from '../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager';
 import MiningServiceNet from '../../serviceNet/MiningServiceNet';
@@ -45,8 +47,6 @@ const COOLING_RETRY = 5000;
 const MAX_STAKE_COUNT = 1;
 /** 待领取收益刷新间隔(秒) */
 const PENDING_INTERVAL = 15;
-/** HarvestContentTip.rewardIcons 里 ERA 图标的 key */
-const ERA_ICON_KEY = 'A';
 /** 领取成功弹窗与 ERA 图标 (resources 下的路径) */
 const GAIN_POP_PATH = 'prefab-resource/gain-pop/gain-pop';
 const ERA_ICON_PATH = 'ui-resource/wallet/icon-ERA/spriteFrame';
@@ -389,7 +389,7 @@ export class MiningView extends Component {
             return;
         }
 
-        const ok = await this.showHarvestPopup('全部NFT', await this.eraRewards(raw), '收获后收益将转入钱包，所有NFT将继续保持挖矿状态');
+        const ok = await this.showHarvestPopup('全部NFT', this.eraRewards(raw), '收获后收益将转入钱包，所有NFT将继续保持挖矿状态');
         if (!ok || !this.alive) return;
 
         await this.runTx(() => MiningContract.claimAll(this.popupParent), undefined, o => this.showClaimResult(o));
@@ -418,12 +418,9 @@ export class MiningView extends Component {
     }
 
     /** 弹窗里显示的 ERA 收益; 精度未知时返回空 (只显示文字) */
-    private async eraRewards(raw: string): Promise<MiningReward[]> {
+    private eraRewards(raw: string): HarvestRewardData[] {
         const amount = this.rawToAmount(raw);
-        if (amount === null) return [];
-        // 预制体 rewardIcons 没配图标时用这里加载的
-        const frame = await ImageLoader.load(ERA_ICON_PATH).catch((): null => null);
-        return [{ key: ERA_ICON_KEY, amount: Number(amount), frame }];
+        return amount === null ? [] : [{ type: HarvestRewardType.ERA, amount }];
     }
 
     /** 合约返回的最小单位 -> 显示金额; 未知(含精度未知)返回 null */
@@ -512,14 +509,15 @@ export class MiningView extends Component {
     // ================= 弹窗 (DialogManager) =================
 
     /** 收获确认弹窗: 内容由 HarvestContentTip 管理 */
-    private showHarvestPopup(name: string, rewards: MiningReward[], tips: string): Promise<boolean> {
+    private showHarvestPopup(name: string, rewards: HarvestRewardData[], tips: string): Promise<boolean> {
         if (!this.harvestTipPrefab) { console.error('[MiningView] 未设置 harvestTipPrefab'); return Promise.resolve(false); }
 
         const content = instantiate(this.harvestTipPrefab);
-        // 预制体根节点没挂 HarvestContentTip 时补挂, 否则只会显示预制体里的静态文字
-        const tip = content.getComponent(HarvestContentTip) ?? content.addComponent(HarvestContentTip);
-        tip.tipsOne = tips;
-        tip.setData({ name, rewards, isAll: false });
+        const tip = content.getComponent(HarvestContentTip);
+        if (tip) {
+            tip.tipsOne = tips;
+            tip.setData({ name, rewards });
+        }
 
         return this.openConfirm({
             title: '收获确认',

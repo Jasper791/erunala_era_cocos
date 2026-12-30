@@ -634,7 +634,7 @@
     "fileId": "26gpvYuzlFp7IKu/VCtqjU"
   },
   {
-    "__type__": "cc.Sprite",
+    "__type__": "4f4f4i8AXhMlpg0iV1QHuPR",
     "_name": "",
     "_objFlags": 0,
     "__editorExtras__": {},
@@ -645,38 +645,27 @@
     "__prefab": {
       "__id__": 29
     },
-    "_customMaterial": null,
-    "_srcBlendFactor": 2,
-    "_dstBlendFactor": 4,
-    "_color": {
-      "__type__": "cc.Color",
-      "r": 255,
-      "g": 255,
-      "b": 255,
-      "a": 255
+    "richText": {
+      "__id__": 5
     },
-    "_spriteFrame": {
-      "__uuid__": "06df46d1-b161-4313-8955-2ad97f5bf267@f9941",
-      "__expectedType__": "cc.SpriteFrame"
+    "wrap": {
+      "__id__": 8
     },
-    "_type": 1,
-    "_fillType": 0,
-    "_sizeMode": 0,
-    "_fillCenter": {
-      "__type__": "cc.Vec2",
-      "x": 0,
-      "y": 0
+    "tipsLabel": {
+      "__id__": 19
     },
-    "_fillStart": 0,
-    "_fillRange": 0,
-    "_isTrimmedMode": true,
-    "_useGrayscale": false,
-    "_atlas": null,
+    "rewardPrefab": {
+      "__uuid__": "860d6225-8023-4afb-bf0e-6f08ea2c8cce",
+      "__expectedType__": "cc.Prefab"
+    },
+    "nameColor": "#2e9e4f",
+    "tipsAll": "收获后收益将转入钱包，所有NFT将继续保持挖矿状态",
+    "tipsOne": "收获后收益将转入钱包，该NFT将继续保持挖矿状态",
     "_id": ""
   },
   {
     "__type__": "cc.CompPrefabInfo",
-    "fileId": "27a0Nm6D1Op78bNDsKZV/r"
+    "fileId": "88ukG5n/VAx7IJ4LvWz/cG"
   },
   {
     "__type__": "cc.PrefabInfo",

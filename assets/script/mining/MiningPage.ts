@@ -2,6 +2,7 @@ import {
     _decorator, Component, Node, Button, Prefab, ScrollView, find, instantiate, isValid,
 } from 'cc';
 import { CoinType } from '../../resources/prefab-resource/coin/coin';
+import { HarvestRewardType } from '../../resources/prefab-resource/mining/HarvestRewardItem';
 import { MiningPoolItem } from '../../resources/prefab-resource/mining/MiningPoolItem';
 import { PoolDetailContent } from '../../resources/prefab-resource/mining/pool-detail-content/PoolDetailContent';
 import type { PoolAmount, PoolDetailData } from '../../resources/prefab-resource/mining/pool-detail-content/PoolDetailContent';
@@ -13,7 +14,6 @@ import MiningServiceNet from '../../serviceNet/MiningServiceNet';
 import type { MiningPool, MiningPoolDetail, MiningPosition, MiningRewardToken } from '../../serviceNet/MiningServiceNet';
 import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
 import { util } from '../../common/util/Util';
-import { ImageLoader } from '../../common/util/resource/ImageLoader';
 import { truncateAmount } from '../common/utils/number';
 import MiningContract, { formatTokenAmount } from './MiningContract';
 import type { MiningTxOutcome } from './MiningContract';
@@ -35,7 +35,6 @@ const MAX_BATCH = 20;
 const DETAIL_PREFAB = 'prefab-resource/mining/pool-detail-content/pool-detail-content';
 const HARVEST_TIP_PREFAB = 'prefab-resource/mining/harvest-content-tip';
 const STOP_TIP_PREFAB = 'prefab-resource/mining/stop-mining-tip';
-const ERA_ICON = 'ui-resource/wallet/icon-ERA/spriteFrame';
 
 /**
  * 挖矿主页 (mine 场景), 挂在 Canvas 上
@@ -366,13 +365,10 @@ export class MiningPage extends Component {
             ToastManager.show('该精灵暂无可领取的收益');
             return;
         }
-        const frame = await ImageLoader.load(ERA_ICON);
-        if (!this.alive) return;
         const ok = await this.confirm('收获确认', HARVEST_TIP_PREFAB, '确认收获', '取消', node => {
-            const tip = node.getComponent(HarvestContentTip) ?? node.addComponent(HarvestContentTip);
-            tip.setData({
+            node.getComponent(HarvestContentTip)?.setData({
                 name: pet.name,
-                rewards: pending ? [{ key: 'ERA', amount: Number(truncateAmount(pending)), frame }] : [],
+                rewards: pending ? [{ type: HarvestRewardType.ERA, amount: truncateAmount(pending) }] : [],
             });
         });
         if (ok) await this.runTx(miningId, () => MiningContract.claim(miningId, { stakingId, tokenId: pet.id }));
