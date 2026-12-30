@@ -110,7 +110,7 @@ export interface PveFighter {
   ad?: number | string;
   /** 防御成长 */
   defenceGrowth?: number | string;
-  /** 属性类型 0无 1火 2水 3草 ... */
+  /** 五行：0 金、1 木、2 水、3 火、4 土，-1 无克制。和精灵接口的 1~5 不同 */
   attr?: number;
   /**  vocation? 职业 */
   voca?: number;

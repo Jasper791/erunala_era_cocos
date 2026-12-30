@@ -2336,7 +2336,10 @@
       "__uuid__": "a7587b87-dc21-45b8-9db2-1540e781a1c9@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
-    "rarityFrame": null
+    "rarityFrame": {
+      "__uuid__": "3ad63228-b18a-49bc-ade1-b7be7c1416cf@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    }
   },
   {
     "__type__": "ElveLevelStyle",
@@ -2349,7 +2352,10 @@
       "__uuid__": "ff0d3d4f-7d87-43d5-a7f2-f9f7eac1fa88@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
-    "rarityFrame": null
+    "rarityFrame": {
+      "__uuid__": "df893d74-9766-4e4d-812c-55fa47803afb@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    }
   },
   {
     "__type__": "ElveLevelStyle",
@@ -2362,7 +2368,10 @@
       "__uuid__": "af51ef06-e666-49c3-8b32-5a2e13134646@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
-    "rarityFrame": null
+    "rarityFrame": {
+      "__uuid__": "ee317910-017c-495a-b3a0-fd36647d8da0@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    }
   },
   {
     "__type__": "ElveLevelStyle",
@@ -2375,7 +2384,10 @@
       "__uuid__": "2cc1e515-d94e-40c9-8fe4-5b2bca53df84@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
-    "rarityFrame": null
+    "rarityFrame": {
+      "__uuid__": "754f0fd4-344b-43e1-b379-350c1468fed5@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    }
   },
   {
     "__type__": "ElveLevelStyle",
@@ -2388,7 +2400,10 @@
       "__uuid__": "c3f80be7-f0fb-4414-b909-53de5ab79d8a@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
-    "rarityFrame": null
+    "rarityFrame": {
+      "__uuid__": "8e6c5514-6eee-4a55-a518-a76dfb59f981@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    }
   },
   {
     "__type__": "ElveAttrStyle",

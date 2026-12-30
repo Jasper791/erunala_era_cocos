@@ -13,8 +13,8 @@ import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager
 import { attrFilterIndex, setupAttrFilters } from '../common/AttrFilters';
 import FormationService from '../common/FormationService';
 import type { SavedFormation } from '../common/FormationService';
-import { ELVES_ATTR_NAME, elvesAttrOf, elvesStatusOf } from '../elves/ElvesView';
-import BagServiceNet, { BagAssetType } from '../../serviceNet/BagServiceNet';
+import { ELVES_ATTR_NAME, elvesAttrOf, elvesStatusNameOf, elvesStatusOf } from '../elves/ElvesView';
+import BagServiceNet, { BagAssetType, ElvesStatus } from '../../serviceNet/BagServiceNet';
 import FormationContract from './FormationContract';
 import type { FormationUnit } from './FormationContract';
 const { ccclass, property } = _decorator;
@@ -114,8 +114,8 @@ export class BattleFormationScene extends Component {
     private dragIndex = -1;
     private dragging = false;
     private dragOrigin = new Vec3();
-    /** serverId → 状态文字（挖矿中/出战等），来自背包 15-1 接口 */
-    private _statusMap = new Map<string, string>();
+    /** serverId → 状态（挖矿中/出战等，不含空闲），来自背包 15-1 接口 */
+    private _statusMap = new Map<string, { code: ElvesStatus; name: string }>();
 
     protected onLoad() {
         const root = find('Canvas') ?? this.node;
@@ -225,7 +225,7 @@ export class BattleFormationScene extends Component {
         return raw.serverId ? String(raw.serverId) : `uuid_${raw.uuid}`;
     }
 
-    /** 从背包 15-1 接口获取精灵状态（挖矿中/出战等），建立 serverId → statusText 映射 */
+    /** 从背包 15-1 接口获取精灵状态（挖矿中/出战等），建立 serverId → 状态 映射 */
     private async loadElvesStatusMap() {
         this._statusMap.clear();
         try {
@@ -233,7 +233,7 @@ export class BattleFormationScene extends Component {
             for (const vo of page.list) {
                 const status = elvesStatusOf(vo);
                 if (status && status.code > 0) {
-                    this._statusMap.set(String(vo.assetId), status.name);
+                    this._statusMap.set(String(vo.assetId), status);
                 }
             }
         } catch (e) {
@@ -245,10 +245,12 @@ export class BattleFormationScene extends Component {
         const extra = raw.extra as any;
         const action = Number(extra?.action) || 0;
         const key = this.keyOf(raw);
-        // 优先用背包 15-1 接口的状态，兜底用 3-1 接口的 extra.action
-        const statusMapText = this._statusMap.get(key);
-        const statusText = statusMapText || (action !== 0 ? ACTION_NAME[action] ?? '占用' : '');
-        const busy = statusMapText ? true : action !== 0;
+        // 优先用背包 15-1 接口的状态，其次 3-1 的 extra.status，最后用 extra.action
+        const status = this._statusMap.get(key);
+        const code = status?.code ?? (Number(extra?.status) || 0);
+        const statusText = status?.name || elvesStatusNameOf(code) || (action !== 0 ? ACTION_NAME[action] ?? '占用' : '');
+        // 「出战」就是已在阵容里，下阵后要能重新上阵；挖矿、出售等才算占用
+        const busy = code > 0 ? code !== ElvesStatus.Battle : action !== 0;
         return {
             key,
             raw,

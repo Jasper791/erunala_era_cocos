@@ -24,7 +24,7 @@ export enum ElveLevel {
     SS = 'SS',
 }
 
-/** 精灵五行属性，数值与接口 attr 一致。GOLD 为 0，判断有没有值时要和 null 比较 */
+/** 精灵五行属性（前端内部用，预制体里已按这个数值配置）。接口编号是 1~5，用 ElvesView.elvesAttrOf 转换，不要直接赋值。GOLD 为 0，判断有没有值时要和 null 比较 */
 export enum ElveAttr {
     /** 金 */
     GOLD = 0,
@@ -36,6 +36,23 @@ export enum ElveAttr {
     FIRE = 3,
     /** 土 */
     EARTH = 4,
+}
+
+/** 精灵稀有度，数值与接口 rarityTier（1~5）一致 */
+export enum ElveRarity {
+    B = 1,
+    A = 2,
+    S = 3,
+    S_PLUS = 4,
+    SS = 5,
+}
+
+/** 星星颜色，对应 ui-resource/common/starts 下的两套图 */
+export enum ElveStarColor {
+    /** 金色 star_gold_1~5 */
+    GOLD = 0,
+    /** 彩色 star_colorful_1~5 */
+    COLORFUL = 1,
 }
 
 /** 精灵数据结构 */
@@ -80,12 +97,31 @@ export function elveAttrImage(attr: ElveAttr | null): string {
     return name ? `${COMMON_UI}/property-types/${name}` : '';
 }
 
+/** 卡片等级 → 稀有度枚举 */
+export function elveRarityOf(level: ElveLevel | null): ElveRarity | null {
+    switch (level) {
+        case ElveLevel.B: return ElveRarity.B;
+        case ElveLevel.A: return ElveRarity.A;
+        case ElveLevel.S: return ElveRarity.S;
+        case ElveLevel.S_PLUS: return ElveRarity.S_PLUS;
+        case ElveLevel.SS: return ElveRarity.SS;
+        default: return null;
+    }
+}
+
 export function elveRarityImage(level: ElveLevel | null): string {
     return level ? `${COMMON_UI}/rarity/${RARITY_IMAGE[level]}` : '';
 }
 
-/** 1~5 星用金星图，6 星没有金星图，用一颗彩星 */
-export function elveStarImage(star: number): string {
+/**
+ * 星星图。传了 color 就用对应颜色，每种颜色只有 1~5 星的图，6 星按 5 颗显示；
+ * 不传时 1~5 星用金星，6 星用一颗彩星
+ */
+export function elveStarImage(star: number, color?: ElveStarColor): string {
+    if (color !== undefined) {
+        const name = color === ElveStarColor.COLORFUL ? 'star_colorful' : 'star_gold';
+        return `${COMMON_UI}/starts/${name}_${Math.min(5, Math.max(1, star))}`;
+    }
     return `${COMMON_UI}/starts/${star >= 6 ? 'star_colorful_1' : `star_gold_${Math.max(1, star)}`}`;
 }
 
@@ -121,6 +157,19 @@ export class ElveLevelStyle {
 
     @property({ type: SpriteFrame, tooltip: '稀有度图标，即大字母 A/S/SS 等 (xiyou-icon)' })
     rarityFrame: SpriteFrame | null = null;
+}
+
+/** 稀有度 -> 图标和星星颜色 */
+@ccclass('ElveRarityStyle')
+export class ElveRarityStyle {
+    @property({ type: Enum(ElveRarity), tooltip: '稀有度：B / A / S / S_PLUS（S+）/ SS' })
+    rarity: ElveRarity = ElveRarity.B;
+
+    @property({ type: SpriteFrame, tooltip: '稀有度图标，即大字母 A/S/SS 等' })
+    iconFrame: SpriteFrame | null = null;
+
+    @property({ type: Enum(ElveStarColor), tooltip: '这个稀有度的星星颜色：GOLD 金色 / COLORFUL 彩色，颗数按精灵星级' })
+    starColor: ElveStarColor = ElveStarColor.GOLD;
 }
 
 /** 属性 -> 图标映射项 */

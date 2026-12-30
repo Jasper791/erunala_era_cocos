@@ -11,25 +11,10 @@ import { elvesAttrOf, elvesLevelOf, elvesStarOf } from '../elves/ElvesView';
 import { BlindBoxType } from './BlindBoxTypes';
 import type { BlindBoxRewardView } from './BlindBoxTypes';
 
-/** 9-8 返回但 BlindBoxOpenReward 里还没声明的字段 */
-type RewardDetail = BlindBoxOpenReward & {
-    tokenId?: number | string;
-    prizeImage?: string | null;
-    resId?: string | null;
-    isRandom?: boolean;
-    assetInfo?: {
-        name?: string | null;
-        image?: string | null;
-        level?: number | null;
-        mintQuality?: number | null;
-        rarityTier?: number | null;
-        attr?: number | null;
-        attrName?: string | null;
-    } | null;
-};
-
 /** 等待新精灵资产同步：最多重查次数与间隔 */
 const ASSET_RETRY = 10;
+/** 名称已有、只差五行时最多重查几次，避免弹窗等太久 */
+const ATTR_RETRY = 3;
 const ASSET_INTERVAL = 2000;
 const LOAD_TIMEOUT = 5000;
 
@@ -48,21 +33,29 @@ function withTimeout<T>(task: Promise<T>, ms = LOAD_TIMEOUT): Promise<T | null> 
     ]);
 }
 
-function tokenIdOf(reward: RewardDetail): string {
+function tokenIdOf(reward: BlindBoxOpenReward): string {
     return String(reward.tokenIdText ?? reward.tokenId ?? '');
 }
 
 /** 玩家精灵列表里的这只精灵（含资源编号、星级、属性） */
-function findOwnElves(reward: RewardDetail): any {
+function findOwnElves(reward: BlindBoxOpenReward): any {
     const tokenId = tokenIdOf(reward);
     if (!tokenId) return undefined;
     return getConfig()?.userData?.elves?.find((e: any) => String(e.serverId) === tokenId);
 }
 
-/** tokenId → 本地精灵资源编号（项目现有的临时映射规则） */
-function mapElvesResourceId(tokenId: string): string {
-    const n = Number(tokenId);
-    return Number.isSafeInteger(n) && n > 200000 ? String((n - 200001) % 3 + 1) : '';
+/** 本地精灵资源编号：实际类型 → 玩家精灵列表 → resId（elves_006）→ 固定奖品的 refId；都没有时为空 */
+function elvesResourceIdOf(reward: BlindBoxOpenReward, own: any): string {
+    const refId = String(reward.refIdText ?? reward.refId ?? '0');
+    const byResId = /^elves_0*([1-9]\d*)$/.exec(reward.resId ?? '')?.[1];
+    return String(reward.assetInfo?.elvesType || own?.id || byResId || (refId !== '0' ? refId : ''));
+}
+
+/** 接口图片 → 可加载的来源：网址原样用，带目录的当作 resources 路径，只有文件名时不知道目录，跳过 */
+function imageSourceOf(image: string | null | undefined): string {
+    if (!image || /^https?:\/\//i.test(image)) return image ?? '';
+    if (!image.includes('/')) return '';
+    return image.replace(/^\/+/, '').replace(/\.(png|jpe?g|webp)$/i, '').replace(/\/spriteFrame$/, '');
 }
 
 function loadRemoteFrame(url: string): Promise<SpriteFrame | null> {
@@ -90,14 +83,16 @@ export async function loadFirstIcon(sources: Array<string | null | undefined>): 
  * 开盒成功后，新精灵的资产信息可能比开盒流水晚几秒同步。
  * 拿不到时短暂重查，避免只显示「随机精灵」。
  */
-async function waitForElvesAssets(rewards: RewardDetail[], txHash: string): Promise<RewardDetail[]> {
+async function waitForElvesAssets(rewards: BlindBoxOpenReward[], txHash: string): Promise<BlindBoxOpenReward[]> {
     let latest = rewards;
     for (let attempt = 0; ; attempt++) {
         const spirits = latest.filter(r => Number(r.prizeType) === BlindBoxType.SPIRIT);
         if (spirits.length === 0) return latest;
 
         await withTimeout(ElvesServiceNet.queryElvesAll());
-        if (spirits.every(r => findOwnElves(r) || r.assetInfo?.name)) return latest;
+        const hasName = spirits.every(r => findOwnElves(r) || r.assetInfo?.name);
+        const hasAttr = spirits.every(r => elvesAttrOf(r.assetInfo?.attr ?? findOwnElves(r)?.extra?.attr) !== null);
+        if (hasName && (hasAttr || attempt >= ATTR_RETRY)) return latest;
         if (attempt >= ASSET_RETRY) {
             console.warn('[BlindBoxReward] 精灵资产仍未同步，先按奖品配置展示', txHash);
             return latest;
@@ -105,38 +100,32 @@ async function waitForElvesAssets(rewards: RewardDetail[], txHash: string): Prom
 
         await sleep(ASSET_INTERVAL);
         const result = await withTimeout(BlindBoxServiceNet.queryOpenResult(txHash), 11000);
-        if (result?.syncStatus === 'SUCCESS' && result.rewards?.length) latest = result.rewards as RewardDetail[];
+        if (result?.syncStatus === 'SUCCESS' && result.rewards?.length) latest = result.rewards;
     }
 }
 
-async function toSpiritView(reward: RewardDetail): Promise<BlindBoxRewardView> {
+async function toSpiritView(reward: BlindBoxOpenReward): Promise<BlindBoxRewardView> {
     const own = findOwnElves(reward);
     const asset = reward.assetInfo;
     const tokenId = tokenIdOf(reward);
-    const refId = String(reward.refIdText ?? reward.refId ?? '0');
-    // resourceId 优先级：链上已同步 own.id > 奖品配置 refId > 临时映射
-    const resourceId = own
-        ? String(own.id)
-        : (refId !== '0' ? refId : mapElvesResourceId(tokenId));
+    const resourceId = elvesResourceIdOf(reward, own);
     const enumName = resourceId ? (ElvesEnum as any)[resourceId]?.name : undefined;
 
-    const name = asset?.name
-        || own?.extra?.name
-        || (reward.isRandom || refId === '0' ? '' : reward.prizeName)
-        || enumName
-        || reward.prizeName
-        || '精灵';
-    const icon = await loadFirstIcon([
-        /^https?:\/\//i.test(asset?.image ?? '') ? asset!.image : '',
-        resourceId && `elves-resource/${resourceId}/avatar`,
-        reward.resId && `elves-resource/${reward.resId}/avatar`,
-        reward.prizeImage,
-    ]);
+    // 随机精灵没查到实际资产时，prizeName、prizeImage 只是「随机精灵」的配置，放到最后
+    const isRandom = reward.isRandom || String(reward.refIdText ?? reward.refId ?? '0') === '0';
+    const known = !isRandom || !!asset?.elvesType || !!asset?.name;
+    const names = [own?.extra?.name, enumName];
+    const images = [imageSourceOf(reward.prizeImage), imageSourceOf(asset?.image)];
+    const local = resourceId && `elves-resource/${resourceId}/avatar`;
+    const name = (known ? [reward.prizeName, asset?.name, ...names] : [...names, reward.prizeName]).find(Boolean) || '精灵';
+    const icon = await loadFirstIcon(known ? [...images, local] : [local, ...images]);
+    // 五行按这只 NFT 自己的取，同种精灵可能不同
+    const attr = asset?.attr ?? own?.extra?.attr;
     const data: ElveData = {
         id: tokenId,
         name: String(name),
         level: elvesLevelOf(own?.extra?.rarityTier ?? asset?.rarityTier),
-        attr: elvesAttrOf(own?.extra?.attr ?? asset?.attr),
+        attr: elvesAttrOf(attr),
         star: elvesStarOf(own?.star),
         num: Number(own?.lv ?? asset?.level ?? 1),
         icon,
@@ -148,12 +137,12 @@ async function toSpiritView(reward: RewardDetail): Promise<BlindBoxRewardView> {
         serverId: tokenId,
         lv: data.num,
         star: data.star,
-        extra: { name: data.name, attr: asset?.attr ?? undefined, rarityTier: asset?.rarityTier ?? undefined } as any,
+        extra: { name: data.name, attr: attr ?? undefined, rarityTier: asset?.rarityTier ?? undefined } as any,
     };
     return { type: BlindBoxType.SPIRIT, name: data.name, data, elves };
 }
 
-async function toRewardView(reward: RewardDetail, fallbackType: BlindBoxType): Promise<BlindBoxRewardView> {
+async function toRewardView(reward: BlindBoxOpenReward, fallbackType: BlindBoxType): Promise<BlindBoxRewardView> {
     const type = Number(reward.prizeType ?? fallbackType);
     if (type === BlindBoxType.SPIRIT) return toSpiritView(reward);
 
@@ -196,6 +185,6 @@ export async function buildRewardViews(
     txHash: string,
     fallbackType: BlindBoxType,
 ): Promise<BlindBoxRewardView[]> {
-    const latest = await waitForElvesAssets(rewards as RewardDetail[], txHash);
+    const latest = await waitForElvesAssets(rewards, txHash);
     return Promise.all(latest.map(reward => toRewardView(reward, fallbackType)));
 }

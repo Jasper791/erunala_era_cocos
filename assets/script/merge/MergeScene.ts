@@ -9,7 +9,7 @@ import ElvesServiceNet, { ElvesUseScene } from '../../serviceNet/ElvesServiceNet
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { MergeSuccess } from '../../resources/prefab-resource/merge-success/MergeSuccess';
-import { elvesStatusOf } from '../elves/ElvesView';
+import { elvesAttrOf, elvesStatusOf } from '../elves/ElvesView';
 import ElvesContract, { isElvesBurned } from '../elves/ElvesContract';
 import BagServiceNet, { BagAssetType } from '../../serviceNet/BagServiceNet';
 const { ccclass, property } = _decorator;
@@ -280,7 +280,7 @@ export class MergeScene extends Component {
             id: raw.serverId ?? raw.uuid ?? Number(raw.id),
             name: extra?.name || mateData?.name || '精灵',
             level: starToElveLevel(raw.star || 1),
-            attr: extra?.attr != null ? extra.attr : null,
+            attr: elvesAttrOf(extra?.attr),
             num: raw.lv || 1,
             star: raw.star || 1,
             isFight: !!raw.uuid && fightUuids.has(raw.uuid),

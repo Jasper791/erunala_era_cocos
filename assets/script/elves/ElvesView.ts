@@ -12,6 +12,7 @@ import type { BagAsset } from '../../serviceNet/BagServiceNet';
  * 精灵列表、精灵详情、背包、开盒结果共用，避免各页面各写一套。
  */
 
+/** 下标与 ElveAttr 一致 */
 export const ELVES_ATTR_NAME = ['金', '木', '水', '火', '土'];
 export const ELVES_SEX_NAME = ['未知', '雄', '雌'];
 
@@ -37,13 +38,28 @@ export function elvesStarOf(star: number | null | undefined): number {
     return Math.min(6, Math.max(1, star ?? 1));
 }
 
-/** 接口的五行编号 → 枚举；0（金）是有效值，未同步或超出范围返回 null */
+/**
+ * 五行编号 → 枚举，全项目统一：1 金、2 木、3 水、4 火、5 土；缺失或超出范围返回 null。
+ * 用于 3-1 精灵数据（extra.attr）和 9-8 开盒结果。背包接口的编号从 0 开始，用 bagAttrOf。
+ */
 export function elvesAttrOf(attr: number | null | undefined): ElveAttr | null {
-    return attr === null || attr === undefined || ElveAttr[attr] === undefined ? null : attr;
+    return Number.isInteger(attr) && attr! >= 1 && attr! <= 5 ? attr! - 1 : null;
+}
+
+/** 五行编号（1~5）→ 文字 */
+export function elvesAttrText(attr: number | null | undefined): string {
+    return ELVES_ATTR_NAME[elvesAttrOf(attr) ?? -1] ?? '';
+}
+
+/** 背包接口的五行 → 枚举：优先按 attrName 认，没有时用编号（文档 12 约定 0 金 ~ 4 土） */
+function bagAttrOf(vo: BagAsset): ElveAttr | null {
+    const byName = ELVES_ATTR_NAME.findIndex(name => vo.attrName?.includes(name));
+    if (byName >= 0) return byName;
+    return Number.isInteger(vo.attr) && ElveAttr[vo.attr!] !== undefined ? vo.attr! : null;
 }
 
 export function elvesAttrNameOf(vo: BagAsset): string {
-    return vo.attrName || ELVES_ATTR_NAME[vo.attr ?? -1] || '未知';
+    return ELVES_ATTR_NAME[bagAttrOf(vo) ?? -1] ?? '未知';
 }
 
 /** 稀有度 1~5 → 卡片等级，未同步返回 null */
@@ -92,7 +108,7 @@ export function toElvesView(vo: BagAsset): ElveData {
         id: vo.assetId,
         name: vo.name || `精灵 #${vo.assetId}`,
         level: elvesLevelOf(vo.rarityTier),
-        attr: elvesAttrOf(vo.attr),
+        attr: bagAttrOf(vo),
         num: vo.lv ?? 1,
         star: elvesStarOf(vo.star),
         statusText: status && status.code > 0 ? status.name : '',   // 空闲和未知都不显示标签
@@ -108,9 +124,10 @@ export function toElvesRaw(vo: BagAsset): ElvesCreateData {
     const own = ownedElves(vo.assetId);
     const resourceId = String(vo.resourceId ?? '');
     const extra: any = { ...(own?.extra as any) };
-    // 未同步的字段保留旧数据，不用 null 覆盖
+    const attr = bagAttrOf(vo);
+    // 未同步的字段保留旧数据，不用 null 覆盖。extra.attr 统一存 1~5，和 3-1 一致
     const synced: Record<string, any> = {
-        name: vo.name, attr: vo.attr, sex: vo.sex, exp: vo.exp, hp: vo.hp, maxHp: vo.hp, power: vo.power,
+        name: vo.name, attr: attr === null ? null : attr + 1, sex: vo.sex, exp: vo.exp, hp: vo.hp, maxHp: vo.hp, power: vo.power,
         rarityTier: vo.rarityTier, isShiny: vo.isShiny, generation: vo.generation,
     };
     Object.keys(synced).forEach(key => {

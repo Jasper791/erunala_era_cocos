@@ -1,8 +1,14 @@
 import {
     _decorator, Component, Node, Label, EditBox, Button,
     UIOpacity, Vec3, tween, Tween, Sprite, SpriteFrame, BlockInputEvents, Color,
+    CCInteger, instantiate, Layout, UITransform,
 } from 'cc';
 const { ccclass, property } = _decorator;
+
+/** 快捷比例按钮的间距，quick-row 的 Layout 里填了 Spacing X 时以编辑器为准 */
+const QUICK_GAP = 12;
+/** 输入框最少允许的长度，太短时填入大额余额会被截断 */
+const INPUT_MAX_LENGTH = 20;
 
 /** 质押弹窗打开参数 */
 export interface StakePopupOptions {
@@ -27,32 +33,18 @@ export interface StakePopupOptions {
 }
 
 /**
- * 质押弹窗(对应 UI:标题"质押" / 可用余额 / 全部 / 请输入质押数量 / ERA /
- * 预计每日收益 / 取消 / 确认质押 / 点击当前区域可关闭页面)
+ * 质押弹窗，挂在 StatePup 预制体根节点，节点都在编辑器里拖
  *
- * 节点结构:
- * StakePopup (挂本脚本, 全屏)
- * ├─ Mask                 半透明背景,点击关闭(对应 maskNode)
- * │   └─ CloseTipLabel    "点击当前区域可关闭页面"(可选,放底部)
- * └─ Panel                弹窗主体(需带 BlockInputEvents,避免点击穿透到 Mask)
- *    ├─ Header/TitleLabel      "质押"
- *    ├─ InfoBox(浅蓝底)
- *    │   ├─ BalanceLabel       "可用余额 12,389.00 ERA"
- *    │   ├─ AllBtn             "全部"(蓝色小字按钮)
- *    │   ├─ AmountInput        EditBox, placeholder "请输入质押数量"
- *    │   ├─ TokenIcon          Sprite
- *    │   └─ TokenLabel         "ERA"
- *    ├─ IncomeTitleLabel       "预计每日收益"(静态文字,可不绑定)
- *    ├─ IncomeValueLabel       "--"
- *    ├─ TipLabel               错误提示(可选,红色)
- *    ├─ CancelBtn              蓝色"取消"
- *    └─ ConfirmBtn             橙色"确认质押"
- * this.stakePopup.show({
-    balance: 12345.6789,
-    symbol: 'ERA',
-    minAmount: 1,
-    onConfirm: async (amount) => { await Api.stake(amount); },
-});
+ * StatePup
+ * ├─ Mask                       点击关闭 → maskNode
+ * └─ Panel                      → panelNode
+ *    ├─ Header/Label            → titleLabel
+ *    └─ Content
+ *       ├─ input/balance-row    balance-label → balanceLabel，all-btn → allBtn
+ *       ├─ input/input-row      EditBox → amountInput，icon → tokenIcon，symbol → tokenLabel
+ *       ├─ quick-row/quick-item → quickItem，只放一个，其余比例由脚本复制
+ *       ├─ tip/IncomeValu       → incomeValueLabel
+ *       └─ footer-wrap          cancel-btn → cancelBtn，confirm-btn → confirmBtn
  */
 @ccclass('StakePopup')
 export class StakePopup extends Component {
@@ -70,6 +62,14 @@ export class StakePopup extends Component {
     @property(Button) allBtn: Button = null!;
     @property(Button) cancelBtn: Button = null!;
     @property(Button) confirmBtn: Button = null!;
+
+    @property({ type: Node, tooltip: '快捷比例按钮，拖 quick-row/quick-item' })
+    quickItem: Node | null = null;
+
+    @property({ type: [CCInteger], tooltip: '快捷比例（百分数），从左到右' })
+    quickPercents: number[] = [10, 20, 50, 80, 100];
+
+    private _quickBtns: Button[] = [];
 
     private _opts!: Required<Pick<StakePopupOptions, 'balance' | 'symbol' | 'minAmount' | 'decimals'>> & StakePopupOptions;
     private _busy = false;
@@ -95,8 +95,11 @@ export class StakePopup extends Component {
             this.amountInput = this.panelNode?.getComponentInChildren(EditBox) ?? this.getComponentInChildren(EditBox)!;
             console.warn('[StakePopup] amountInput 没有在编辑器里绑定，已自动查找:', !!this.amountInput);
         }
+        this.createQuickItems();
         if (this.amountInput) {
             this.fixInputTextColor();
+            const max = this.amountInput.maxLength;
+            if (max >= 0 && max < INPUT_MAX_LENGTH) this.amountInput.maxLength = INPUT_MAX_LENGTH;
             this.amountInput.node.on(EditBox.EventType.TEXT_CHANGED, this.onInputChanged, this);
             this.amountInput.node.on(EditBox.EventType.EDITING_DID_ENDED, this.onInputEnded, this);
         }
@@ -127,10 +130,7 @@ export class StakePopup extends Component {
         if (this.balanceLabel) this.balanceLabel.string = `可用余额 ${this.fmtThousand(this.floor(o.balance, 2))} ${o.symbol}`;
         if (this.tokenLabel) this.tokenLabel.string = o.symbol;
         if (this.tokenIcon && o.icon) this.tokenIcon.spriteFrame = o.icon;
-        if (this.amountInput) {
-            this.amountInput.string = '';
-            this.amountInput.placeholder = '请输入质押数量';
-        }
+        if (this.amountInput) this.amountInput.string = '';   // 占位文字用预制体里的 0.00
         this.updateIncome();
         this.setTip('');
         this.setBtnEnabled(true);
@@ -145,8 +145,16 @@ export class StakePopup extends Component {
 
     /** "全部":填入全部可用余额 */
     private onAll() {
-        if (!this.amountInput) return;
-        this.amountInput.string = this.fmtPlain(this.floor(this._opts.balance, this._opts.decimals));
+        this.fillPercent(100);
+    }
+
+    /** 按可用余额的百分比填入数量 */
+    private fillPercent(percent: number) {
+        if (this._busy || !this.amountInput) return;
+        const { balance, decimals } = this._opts;
+        // toFixed(8) 去掉浮点误差，避免 2.47 算成 2.4699999 后被截成 2.46
+        const amount = percent >= 100 ? balance : Number((balance * percent / 100).toFixed(8));
+        this.amountInput.string = this.fmtPlain(this.floor(amount, decimals));
         this.updateIncome();
         this.setTip('');
     }
@@ -198,6 +206,45 @@ export class StakePopup extends Component {
 
     // ===================== 显示 =====================
 
+    /** 用 quick-item 复制出每个比例的按钮，等宽铺满一行 */
+    private createQuickItems() {
+        const template = this.quickItem;
+        const row = template?.parent;
+        if (!template || !row) {
+            console.error('[StakePopup] 请在属性检查器中绑定 quickItem');
+            return;
+        }
+        const count = this.quickPercents.length;
+        template.active = count > 0;
+        if (!count) return;
+
+        const layout = row.getComponent(Layout);
+        const gap = layout?.spacingX || QUICK_GAP;
+        if (layout) layout.spacingX = gap;
+        const width = (row.getComponent(UITransform)!.width - gap * (count - 1)) / count;
+
+        // 按钮自带的 Layout 会按文字宽度改尺寸，关掉才能等宽
+        const itemLayout = template.getComponent(Layout);
+        if (itemLayout) itemLayout.enabled = false;
+        template.getComponent(UITransform)!.width = width;
+
+        // 先复制再绑定事件，避免把第一个按钮的点击事件带过去
+        const nodes = this.quickPercents.map((_, i) => i === 0 ? template : instantiate(template));
+        nodes.forEach((node, i) => {
+            const percent = this.quickPercents[i];
+            if (i > 0) node.parent = row;
+            const label = node.getComponentInChildren(Label);
+            if (label) {
+                label.string = `${percent}%`;
+                label.node.setPosition(0, label.node.position.y);
+            }
+            node.on(Button.EventType.CLICK, () => this.fillPercent(percent), this);
+            const btn = node.getComponent(Button);
+            if (btn) this._quickBtns.push(btn);
+        });
+        layout?.updateLayout();
+    }
+
     /** 预计每日收益:未输入显示 "--" */
     private updateIncome() {
         if (!this.incomeValueLabel) return;
@@ -225,6 +272,7 @@ export class StakePopup extends Component {
         if (this.confirmBtn) this.confirmBtn.interactable = on;
         if (this.cancelBtn) this.cancelBtn.interactable = on;
         if (this.allBtn) this.allBtn.interactable = on;
+        this._quickBtns.forEach(btn => { btn.interactable = on; });
     }
 
     /** 截断到 digits 位小数。余额不能四舍五入，否则显示的、点「全部」填入的会比实际余额多，被判成余额不足 */

@@ -273,7 +273,7 @@ export class LevelMainPage extends Component {
         if (!detail.isHero) {
             console.log('[LevelMainPage] ===== 布阵精灵详情 =====');
             detail.playerFormation.forEach((fighter, index) => {
-                console.log(`[LevelMainPage] 布阵[${index}] 站位=${fighter.uid} NFT编号=${fighter.fighterId} 模板=${fighter.templateId} 名称=${fighter.name} 等级=${fighter.lv} 星级=${fighter.star} 属性=${fighter.attr}(0无1火2水3草) 职业=${fighter.voca} HP=${fighter.hp}/${fighter.maxHp}`);
+                console.log(`[LevelMainPage] 布阵[${index}] 站位=${fighter.uid} NFT编号=${fighter.fighterId} 模板=${fighter.templateId} 名称=${fighter.name} 等级=${fighter.lv} 星级=${fighter.star} 属性=${fighter.attr}(0金1木2水3火4土,-1无) 职业=${fighter.voca} HP=${fighter.hp}/${fighter.maxHp}`);
             });
             console.log('[LevelMainPage] ===== 布阵精灵详情结束 =====');
         }

@@ -2,7 +2,7 @@ import { _decorator, Button, Component, Label, Node, RichText, UITransform } fro
 import { BagAssetType } from '../../../../serviceNet/BagServiceNet';
 import type { BagAsset } from '../../../../serviceNet/BagServiceNet';
 import type { ElvesCreateData } from '../../../../common/game/elves/ElvesCreateData';
-import { ELVES_SEX_NAME, elvesAttrNameOf, elvesStarOf, elvesStatusOf } from '../../../../script/elves/ElvesView';
+import { ELVES_SEX_NAME, elvesAttrNameOf, elvesAttrText, elvesStarOf, elvesStatusOf } from '../../../../script/elves/ElvesView';
 import ElvesContract from '../../../../script/elves/ElvesContract';
 import type { UpgradeInfo } from '../../../../script/elves/ElvesContract';
 import { shortAmount } from '../../../../script/common/TokenBalance';
@@ -174,7 +174,7 @@ export class ElvesProperty extends Component {
             star: raw.star,
             hp: extra.maxHp ?? extra.hp,
             exp: extra.exp,
-            attr: extra.attr,
+            attrName: elvesAttrText(extra.attr),
             sex: extra.sex,
             isShiny: extra.isShiny,
             isFirstEdition: extra.isFirstEdition,

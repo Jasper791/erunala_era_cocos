@@ -15,11 +15,11 @@ import { getConfig } from '../../common/Config';
 import { util } from '../../common/util/Util';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { ElveItem } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
-import ArmsContract, { ArmsHostType, isArmsBurned, isArmsWorn } from '../arms/ArmsContract';
+import ArmsContract, { isArmsBurned, isArmsWorn } from '../arms/ArmsContract';
 import type { ArmsState } from '../arms/ArmsContract';
 import ExpContract from '../exp/ExpContract';
 import type { ExpPack } from '../exp/ExpContract';
-import { armsDataOf, loadArmsData, pickDamagedArms, pickIdleElves } from '../arms/ArmsPicker';
+import { armsDataOf, loadArmsData, pickDamagedArms } from '../arms/ArmsPicker';
 import { ELVES_SEX_NAME, elvesAttrNameOf, elvesStarOf, elvesStatusOf, loadElvesIcon, toElvesView } from '../elves/ElvesView';
 import { DialogManager } from '../../resources/prefab-resource/popup-summary/confirm-dialog/DialogManager';
 
@@ -273,6 +273,9 @@ export class BackpackView extends Component {
     private appendPage(page: BagPage) {
         this._page = page.current;
         this._hasMore = page.list.length > 0 && page.current * page.size < page.total;
+        // 没有 wear 时会当作未佩戴，在这里提示出来
+        const noWear = page.list.filter(vo => vo.assetType === BagAssetType.Equipment && !hasValue(vo.wear));
+        if (noWear.length) console.warn('[BackpackView] 15-1 这些装备没有返回 wear 字段:', noWear.map(vo => vo.assetId).join('、'));
         for (const vo of page.list) {
             const key = cardKey(vo);
             if (this._shown.has(key)) continue;
@@ -453,7 +456,7 @@ export class BackpackView extends Component {
         if (vo.assetType === BagAssetType.Equipment && this.equipmentDetail) {
             const id = vo.assetId;
             const worn = arms?.worn ?? isArmsWorn(id, vo.wear);
-            this.equipmentDetail.setEquipCallback(() => this.runArms(() => worn ? this.unequipArms(id) : this.equipArms(id)));
+            // 背包只查看，穿戴和卸下在精灵的装备页处理，所以不设置穿戴回调
             this.equipmentDetail.setRepairCallback(() => this.runArms(() => this.repairArms(id)));
             const attrs = this.attrsOf(vo);
             const armsData = armsDataOf(id);
@@ -527,20 +530,9 @@ export class BackpackView extends Component {
         }
     }
 
-    private async equipArms(id: string): Promise<string | null> {
-        const elvesId = await pickIdleElves();
-        if (!elvesId) return null;
-        return await ArmsContract.equip(this.root, id, ArmsHostType.Elves, elvesId) ? '穿戴成功' : null;
-    }
-
-    private async unequipArms(id: string): Promise<string | null> {
-        await ArmsContract.unequip([id]);
-        return '已卸下';
-    }
-
     /** 还有其他磨损的装备时可以一起修复 */
     private async repairArms(id: string): Promise<string | null> {
-        const ids = await pickDamagedArms(id, this.equipmentDetail!.equipBtn);
+        const ids = await pickDamagedArms(id, this.equipmentDetail!.repairBtn!);
         if (!ids.length) return null;
         return await ArmsContract.repair(this.root, ids) ? '修复成功' : null;
     }

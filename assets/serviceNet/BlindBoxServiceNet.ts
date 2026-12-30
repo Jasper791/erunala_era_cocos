@@ -83,10 +83,31 @@ export interface BlindBoxOpenReward {
   prizeTypeName?: string;
   refId?: number | string;
   refIdText?: string;
+  tokenId?: number | string;
   tokenIdText?: string;
   amount?: string;
-  prizeName?: string;
-  assetInfo?: { name?: string };
+  prizeName?: string | null;
+  prizeImage?: string | null;
+  /** 客户端资源标识，精灵如 elves_006，未配置时为空 */
+  resId?: string | null;
+  /** 随机精灵查到实际类型后仍为 true，refId 仍为 0 */
+  isRandom?: boolean;
+  /** 仅 9-8 返回，未同步或已转出时缺失 */
+  assetInfo?: BlindBoxAssetInfo | null;
+}
+
+export interface BlindBoxAssetInfo {
+  name?: string | null;
+  image?: string | null;
+  /** 仅精灵：实际精灵类型，对应 elves-resource 目录编号 */
+  elvesType?: number | null;
+  /** 仅精灵：1 金、2 木、3 水、4 火、5 土 */
+  attr?: number | null;
+  level?: number | null;
+  mintQuality?: number | null;
+  rarityTier?: number | null;
+  isShiny?: number | null;
+  isFirstEdition?: number | null;
 }
 
 export interface BlindBoxOpenResult {

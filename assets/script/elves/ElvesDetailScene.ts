@@ -3,7 +3,7 @@ import { DetailTabs } from '../../resources/prefab-resource/elves/elves-detail/E
 import { ElvesProperty } from '../../resources/prefab-resource/elves/elves-detail/ElvesProperty';
 import { ElvesEquipment } from '../../resources/prefab-resource/elves/elves-detail/ElvesEquipment';
 import { ElvesMerge } from '../../resources/prefab-resource/elves/elves-detail/ElvesMerge';
-import { elveAttrImage, ElveAttrStyle, ElveData, ElveLevelStyle, elveRarityImage, elveStarImage, showSpriteImage } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
+import { elveAttrImage, ElveAttrStyle, ElveData, ElveRarity, elveRarityImage, elveRarityOf, ElveRarityStyle, ElveStarColor, elveStarImage, showSpriteImage } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
 import type { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
 import BagServiceNet, { BagAssetType } from '../../serviceNet/BagServiceNet';
 import type { BagAsset } from '../../serviceNet/BagServiceNet';
@@ -11,13 +11,20 @@ import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager
 import { util } from '../../common/util/Util';
 import { SceneNavigator } from '../common/SceneNavigator';
 import { SceneNavigatorManager } from '../common/sceneNavigator/SceneNavigatorManager';
-import { loadElvesIcon, toElvesRaw, toElvesView } from './ElvesView';
+import { elvesLevelOf, loadElvesIcon, toElvesRaw, toElvesView } from './ElvesView';
 import type { MergeResult } from './ElvesContract';
 import { ElvesComponent } from '../../resources/prefab-resource/ElvesComponent';
 const { ccclass, property } = _decorator;
 
 /** 连续左右切换时，停下来才查详情 */
 const DETAIL_DELAY = 150;
+
+function makeRarityStyle(rarity: ElveRarity, starColor: ElveStarColor): ElveRarityStyle {
+    const style = new ElveRarityStyle();
+    style.rarity = rarity;
+    style.starColor = starColor;
+    return style;
+}
 
 export enum DetailTab {
     Property = 0,
@@ -74,7 +81,7 @@ export class ElvesDetailScene extends Component {
     @property({ type: Label, tooltip: '战力 BattleNum/Label' })
     battleLabel: Label | null = null;
 
-    @property({ type: Sprite, tooltip: '品质图标 quality/Sprite' })
+    @property({ type: Sprite, tooltip: '稀有度图标 quality/Sprite' })
     qualitySprite: Sprite | null = null;
 
     @property({ type: Sprite, tooltip: '星星 start' })
@@ -86,13 +93,19 @@ export class ElvesDetailScene extends Component {
     @property({ type: Sprite, tooltip: '精灵头像/立绘 Sprite' })
     avatarSprite: Sprite | null = null;
 
-    @property({ type: Node, tooltip: 'Spine 动画显示节点 ElvesNode' })
+    @property({ type: Node, tooltip: 'Spine 动画的容器，手动建一个空节点拖进来，精灵脚底对齐它的原点' })
     elvesNode: Node | null = null;
 
-    @property({ type: ElveLevelStyle, tooltip: '等级映射表' })
-    levelStyles: ElveLevelStyle[] = [];
+    @property({ type: [ElveRarityStyle], tooltip: '稀有度 -> 图标和星星颜色；没拖图标的按稀有度自动加载 ui-resource/common/rarity 下的图' })
+    rarityStyles: ElveRarityStyle[] = [
+        makeRarityStyle(ElveRarity.B, ElveStarColor.GOLD),
+        makeRarityStyle(ElveRarity.A, ElveStarColor.GOLD),
+        makeRarityStyle(ElveRarity.S, ElveStarColor.GOLD),
+        makeRarityStyle(ElveRarity.S_PLUS, ElveStarColor.COLORFUL),
+        makeRarityStyle(ElveRarity.SS, ElveStarColor.COLORFUL),
+    ];
 
-    @property({ type: [ElveAttrStyle], tooltip: '属性映射表' })
+    @property({ type: [ElveAttrStyle], tooltip: '属性 -> 图标；没配置的按属性自动加载 ui-resource/common/property-types 下的图' })
     attrStyles: ElveAttrStyle[] = [];
 
     @property({ tooltip: '进入动画时长' })
@@ -133,6 +146,7 @@ export class ElvesDetailScene extends Component {
 
     protected onLoad() {
         this.autoBind();
+        if (!this.elvesNode) console.error('[ElvesDetailScene] 请在属性检查器中绑定 elvesNode，否则不显示 Spine 动画');
         this.bindTabs();
 
         if (this.challengeButton) {
@@ -345,19 +359,13 @@ export class ElvesDetailScene extends Component {
         if (this.nameLabel) this.nameLabel.string = view.name;
         if (this.battleLabel) this.battleLabel.string = `战力：${this.calcPower(raw)}`;
 
-        const levelStyle = this.levelStyles.find(s => s.level === view.level);
-        if (this.qualitySprite && levelStyle?.rarityFrame) this.qualitySprite.spriteFrame = levelStyle.rarityFrame;
-        else showSpriteImage(this.qualitySprite, elveRarityImage(view.level));
-        if (view.star !== undefined) showSpriteImage(this.starSprite, elveStarImage(view.star), true);
-        else if (this.starSprite && levelStyle?.starFrame) this.starSprite.spriteFrame = levelStyle.starFrame;
-
-        const attrStyle = this.attrStyles.find(s => s.attr === view.attr);
-        if (this.attrSprite && attrStyle?.iconFrame) {
-            this.attrSprite.node.active = true;
-            this.attrSprite.spriteFrame = attrStyle.iconFrame;
-        } else {
-            showSpriteImage(this.attrSprite, elveAttrImage(view.attr));
-        }
+        // 列表里的 level 是按星级算的，稀有度以接口的 rarityTier 为准
+        const level = elvesLevelOf((raw.extra as any)?.rarityTier) ?? view.level;
+        const rarity = elveRarityOf(level);
+        const rarityStyle = this.rarityStyles.find(s => s.rarity === rarity);
+        this.showIcon(this.qualitySprite, rarityStyle?.iconFrame, elveRarityImage(level));
+        this.showIcon(this.attrSprite, this.attrStyles.find(s => s.attr === view.attr)?.iconFrame, elveAttrImage(view.attr));
+        showSpriteImage(this.starSprite, elveStarImage(view.star ?? raw.star ?? 1, rarityStyle?.starColor ?? ElveStarColor.GOLD), true);
 
         if (this.avatarSprite) {
             if (view.icon) this.avatarSprite.spriteFrame = view.icon;
@@ -365,6 +373,14 @@ export class ElvesDetailScene extends Component {
         }
 
         void this.initElvesAnimation(raw);
+    }
+
+    /** 优先用编辑器里拖的图，没有时加载 path；path 为空则隐藏 */
+    private showIcon(sprite: Sprite | null, frame: SpriteFrame | null | undefined, path: string) {
+        showSpriteImage(sprite, frame ? '' : path);   // 传空串可以取消上一只精灵还没加载完的图
+        if (!sprite || !frame) return;
+        sprite.node.active = true;
+        sprite.spriteFrame = frame;
     }
 
     private async initElvesAnimation(raw: ElvesCreateData) {
@@ -421,8 +437,9 @@ export class ElvesDetailScene extends Component {
                 return;
             }
 
-            // 关键：覆盖基类自动设置的战斗坐标，将精灵居中到 ElvesNode 原点
+            // 不能去掉：initCharacter 没传站位时会按战斗第 1 行第 1 列摆放，归零后才跟着编辑器里的 elvesNode 走
             elvesNode.setPosition(0, 0, 0);
+            elvesNode.getChildByName("DrangoNode")?.setPosition(0, 0, 0);
 
             this.currentElvesComponent = elvesNode.getComponent(ElvesComponent);
 
@@ -587,6 +604,5 @@ export class ElvesDetailScene extends Component {
         if (!this.qualitySprite) this.qualitySprite = comp('Sprite', Sprite, 'quality');
         if (!this.starSprite) this.starSprite = comp('start', Sprite);
         if (!this.attrSprite) this.attrSprite = comp('shuxing-icon', Sprite);
-        if (!this.elvesNode) this.elvesNode = byName('ElvesNode');
     }
 }

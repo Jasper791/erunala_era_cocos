@@ -19,7 +19,7 @@ export interface EquipmentDetailData {
     level?: number;             // 等级（决定 EquipmentItem 背景）
     stars?: number;             // 星级
     attrs?: EquipmentAttr[];    // 基础属性
-    equipped?: boolean;         // 是否已穿戴（决定按钮文案）
+    equipped?: boolean;         // 是否已穿戴（决定角标和按钮文案）
     repairable?: boolean;       // 是否显示修复按钮（有磨损且没有穿戴）
     durability?: number;        // 当前耐久
     maxDurability?: number;     // 最大耐久
@@ -57,7 +57,7 @@ export class EquipmentDetail extends Component {
     attrTemplate: Node = null!;
 
     // ===== 按钮 / 遮罩 =====
-    @property({ type: Node, tooltip: '穿戴按钮 (content/operation-section/chuandai-btn)' })
+    @property({ type: Node, tooltip: '穿戴按钮 (content/operation-section/chuandai-btn)，没有设置穿戴回调时隐藏' })
     equipBtn: Node = null!;
 
     @property({ type: Label, tooltip: '穿戴按钮上的文字 (content/operation-section/chuandai-btn/Label)' })
@@ -123,6 +123,7 @@ export class EquipmentDetail extends Component {
             stars: data.stars ?? 0,
             checkable: false,
             checked: false,
+            isUse: data.equipped ?? false,
         };
         this.equipmentItem?.setData(itemData);
 
@@ -190,13 +191,19 @@ export class EquipmentDetail extends Component {
         }
     }
 
-    /** 设置穿戴状态（改变按钮文案），同时刷新修复按钮是否显示 */
+    /** 设置穿戴状态（改变按钮文案），同时刷新两个按钮是否显示 */
     setEquipped(equipped: boolean) {
         if (this._data) this._data.equipped = equipped;
         if (this.equipBtnLabel) {
             this.equipBtnLabel.string = equipped ? '卸下' : '穿戴';
         }
-        if (this.repairBtn) this.repairBtn.active = !!this._data?.repairable;
+        const canEquip = !!this._onEquip;
+        const canRepair = !!this._data?.repairable;
+        if (this.equipBtn) this.equipBtn.active = canEquip;
+        if (this.repairBtn) this.repairBtn.active = canRepair;
+        // 两个按钮都不显示时，整行一起隐藏，不留空白
+        const row = this.repairBtn?.parent;
+        if (row && row === this.equipBtn?.parent) row.active = canEquip || canRepair;
     }
 
     /** 漏拖或拖错时在控制台指出 */
@@ -211,7 +218,7 @@ export class EquipmentDetail extends Component {
         if (this.equipBtn && this.equipBtn === this.repairBtn) console.error('[EquipmentDetail] 穿戴按钮和修复按钮拖成了同一个节点');
     }
 
-    /** 穿戴 / 卸下按钮回调 */
+    /** 穿戴 / 卸下按钮回调，要在 show 之前设置；不设置时不显示按钮，只能查看 */
     setEquipCallback(cb: (data: EquipmentDetailData) => void) {
         this._onEquip = cb;
     }

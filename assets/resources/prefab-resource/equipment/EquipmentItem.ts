@@ -20,7 +20,7 @@ export class EquipmentItem extends BaseListItem<EquipmentData> {
     @property({ type: Sprite, tooltip: '装备图标 (equiment-icon)' })
     equipmentIcon: Sprite = null!;
 
-    @property({ type: Node, tooltip: '使用中标记 (is-use-tag)' })
+    @property({ type: Node, tooltip: '已佩戴角标 (is-use-tag)' })
     isUseTag: Node = null!;
 
     @property({ type: Node, tooltip: '星星容器 (starts-wrap)' })

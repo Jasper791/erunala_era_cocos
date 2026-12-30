@@ -2323,7 +2323,7 @@
     "detailPrefab": null,
     "detail": null,
     "itemGap": 24,
-    "rowGap": 20,
+    "rowGap": 40,
     "_id": ""
   },
   {
