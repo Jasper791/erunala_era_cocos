@@ -10,7 +10,6 @@ import {
     Button,
     Component,
     director,
-    Enum,
     isValid,
     Label,
     Layout,
@@ -33,6 +32,7 @@ import { FightUserInfo } from '../../fight/fight-user-info/FightUserInfo';
 import type { FightUserItem } from '../../fight/fight-user-info/FightUserInfo';
 import { FightResultPopup } from './FightResultPopup';
 import type { FightResultUser } from './FightResultPopup';
+import { FightType } from './FightType';
 import { getLevelMap } from '../level-map/MapContent';
 import { arrangeUnits, PveUnit } from '../PveUnit';
 import type { PveUnitAnimation } from '../PveUnit';
@@ -63,13 +63,6 @@ const ATTACK_DISTANCE = 100;
 
 /** actionType 0、1、2 对应的动作 */
 const ACTIONS: PveUnitAnimation[] = ['attack', 'skill1', 'skill2'];
-
-/** 战斗类型 */
-export enum FightType {
-    PVE = 0,
-    PVP = 1,
-}
-Enum(FightType);
 
 export interface FightPageData {
     /** 地图上的关卡数, 决定用哪张背景 */
@@ -381,7 +374,9 @@ export class FightPage extends Component {
             ToastManager.show('战斗胜利，但奖励发放异常，请联系客服');
         }
 
-        const popup = await FightResultPopup.open(this.node, { me: this._me, player: this._enemy, end }, {
+        const popup = await FightResultPopup.open(this.node, {
+            type: FightType.PVE, me: this._me, player: this._enemy, end,
+        }, {
             onClose: () => this.exit(() => this._handlers.onClose?.(win)),
             onNext: stageId => this.exit(() => this._handlers.onNext?.(stageId)),
         });

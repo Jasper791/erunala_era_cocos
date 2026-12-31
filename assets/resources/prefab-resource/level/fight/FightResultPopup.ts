@@ -1,6 +1,6 @@
 /*
  * 【新增 2026-12-23】PVE 关卡
- * - 战斗胜负弹窗（胜负共用）：双方信息、奖励结算状态、奖励展示、下一关
+ * - 战斗胜负弹窗（胜负共用，PVE、PVP 共用）：双方信息、奖励结算状态、奖励展示、下一关
  * - 挂载：result-pupop 预制体根节点，节点和图片在编辑器里拖；由 FightPage 打开
  * - 状态：未测试；属于战斗逻辑，暂不启用
  */
@@ -21,6 +21,8 @@ import type { PveBattleEnd } from '../../../../serviceNet/pve/PveBattleEvent';
 import { esliceText } from '../../../../script/common/utils/text';
 import { CircleAvatar } from '../../circle-avatar/CircleAvatar';
 import { PropItem } from '../../prop/PropItem';
+import { PvpResultTip } from '../../pvp-challenge/result/PvpResultTip';
+import { FightType } from './FightType';
 
 const { ccclass, property } = _decorator;
 
@@ -47,11 +49,26 @@ export interface FightResultUser {
     scoreChange?: number;
 }
 
-export interface FightResultData {
+interface FightResultBase {
     me: FightResultUser;
     player: FightResultUser;
+}
+
+export interface PveResultData extends FightResultBase {
+    type: FightType.PVE;
     end: PveBattleEnd;
 }
+
+export interface PvpResultData extends FightResultBase {
+    type: FightType.PVP;
+    win: boolean;
+    /** 本场净收益, 展示用的数量(不是最小单位), 输为负数 */
+    income: number | string;
+    /** 币种, 默认 ERA */
+    symbol?: string;
+}
+
+export type FightResultData = PveResultData | PvpResultData;
 
 export interface FightResultHandlers {
     onClose?: () => void;
@@ -76,7 +93,9 @@ export class FightResultUserItem {
  * 战斗结果弹窗, 胜负共用, 挂在 result-pupop 预制体根节点上, 用 FightResultPopup.open 打开
  * 下面的节点和图片都要在编辑器里拖
  *
- * 胜利后奖励要等上链确认: 先显示「结算中」, 收到 12-202 或 12-15 查到已确认后, 才显示奖励和下一关
+ * PVE 胜利后奖励要等上链确认: 先显示「结算中」, 收到 12-202 或 12-15 查到已确认后, 才显示奖励和下一关
+ * PVP 在奖励区域显示本场净收益, 没有下一关:
+ *   FightResultPopup.open(parent, { type: FightType.PVP, me, player, win: true, income: 9 }, { onClose });
  */
 @ccclass('FightResultPopup')
 export class FightResultPopup extends Component {
@@ -117,7 +136,13 @@ export class FightResultPopup extends Component {
     @property({ type: Button, displayName: '下一关按钮', tooltip: 'btns/next-btn, 有下一关时才显示' })
     nextBtn: Button | null = null;
 
+    @property({ type: Prefab, displayName: 'PVP 结果内容', tooltip: 'result-tip 预制体, PVP 时显示在奖励区域' })
+    pvpTip: Prefab | null = null;
+
+    /** PVE 战斗结果, PVP 时为 null */
     private _end: PveBattleEnd = null!;
+    /** PVP 战斗结果, PVE 时为 null */
+    private _pvp: PvpResultData | null = null;
     private _handlers: FightResultHandlers = {};
     private _closed = false;
 
@@ -143,8 +168,10 @@ export class FightResultPopup extends Component {
         PveBattleEventBus.targetOff(this);
     }
 
-    private init({ me, player, end }: FightResultData, handlers: FightResultHandlers) {
-        this._end = end;
+    private init(data: FightResultData, handlers: FightResultHandlers) {
+        const { me, player } = data;
+        if (data.type === FightType.PVP) this._pvp = data;
+        else this._end = data.end;
         this._handlers = handlers;
         this.checkNodes();
         // 挡住下面的战斗页, 避免点穿
@@ -185,16 +212,18 @@ export class FightResultPopup extends Component {
             nodes[`${name}昵称`] = item.nickname;
             nodes[`${name}积分`] = item.info;
         });
+        if (this._pvp) nodes['PVP 结果内容'] = this.pvpTip;
         const missing = Object.keys(nodes).filter(name => !nodes[name]);
         if (missing.length) console.error(`[FightResultPopup] 没有拖: ${missing.join('、')}`);
     }
 
     private get isWin(): boolean {
-        return this._end.winner === PveWinner.Player;
+        return this._pvp ? this._pvp.win : this._end.winner === PveWinner.Player;
     }
 
-    /** 胜利且奖励还没有最终结果 */
+    /** PVE 胜利且奖励还没有最终结果 */
     private get pending(): boolean {
+        if (this._pvp) return false;
         const { chainStatus } = this._end;
         return this.isWin
             && chainStatus >= PveChainStatus.Queued && chainStatus <= PveChainStatus.WaitScan;
@@ -225,6 +254,10 @@ export class FightResultPopup extends Component {
     // ================= 界面 =================
 
     private render() {
+        if (this._pvp) {
+            this.renderPvp(this._pvp);
+            return;
+        }
         const end = this._end;
         const confirmed = this.isWin && end.chainStatus === PveChainStatus.Confirmed;
         if (this.nextBtn) this.nextBtn.node.active = confirmed && !!end.hasNextStage && !!end.nextStageId;
@@ -238,6 +271,17 @@ export class FightResultPopup extends Component {
             this.setText('获得奖励');
             void this.renderRewards();
         }
+    }
+
+    private renderPvp({ income, symbol }: PvpResultData) {
+        if (this.nextBtn) this.nextBtn.node.active = false;
+        this.setText('本场结算');
+        if (!this.pvpTip || !this.wrap) return;
+        const node = instantiate(this.pvpTip);
+        this.wrap.addChild(node);
+        const tip = node.getComponent(PvpResultTip);
+        if (tip) tip.setData(income, symbol);
+        else console.error('[FightResultPopup] result-tip 根节点上没有挂 PvpResultTip 脚本');
     }
 
     private renderUser(item: FightResultUserItem, user: FightResultUser) {

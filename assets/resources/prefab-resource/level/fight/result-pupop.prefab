@@ -3187,6 +3187,10 @@
       "__id__": 114
     },
     "nextBtn": null,
+    "pvpTip": {
+      "__uuid__": "6b824012-e5ae-4468-b8b1-491fb42c7e4d",
+      "__expectedType__": "cc.Prefab"
+    },
     "_id": ""
   },
   {
