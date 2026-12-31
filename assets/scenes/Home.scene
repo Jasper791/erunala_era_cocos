@@ -23,7 +23,7 @@
     "_active": true,
     "_components": [],
     "_prefab": {
-      "__id__": 572
+      "__id__": 576
     },
     "_lpos": {
       "__type__": "cc.Vec3",
@@ -54,7 +54,7 @@
     },
     "autoReleaseAssets": false,
     "_globals": {
-      "__id__": 603
+      "__id__": 607
     },
     "_id": "bf600dfa-0ca7-4e62-abe9-3b49f383ffbd"
   },
@@ -80,13 +80,13 @@
     "_active": true,
     "_components": [
       {
-        "__id__": 569
+        "__id__": 573
       },
       {
-        "__id__": 570
+        "__id__": 574
       },
       {
-        "__id__": 571
+        "__id__": 575
       }
     ],
     "_prefab": null,
@@ -18956,6 +18956,12 @@
       },
       {
         "__id__": 566
+      },
+      {
+        "__id__": 569
+      },
+      {
+        "__id__": 571
       }
     ]
   },
@@ -19169,6 +19175,46 @@
     ]
   },
   {
+    "__type__": "cc.TargetOverrideInfo",
+    "source": null,
+    "sourceInfo": null,
+    "propertyPath": [
+      "tabItem"
+    ],
+    "target": {
+      "__id__": 560
+    },
+    "targetInfo": {
+      "__id__": 570
+    }
+  },
+  {
+    "__type__": "cc.TargetInfo",
+    "localID": [
+      "26Rx9SgNxCiYZH5RfhEy7/"
+    ]
+  },
+  {
+    "__type__": "cc.TargetOverrideInfo",
+    "source": null,
+    "sourceInfo": null,
+    "propertyPath": [
+      "footer"
+    ],
+    "target": {
+      "__id__": 560
+    },
+    "targetInfo": {
+      "__id__": 572
+    }
+  },
+  {
+    "__type__": "cc.TargetInfo",
+    "localID": [
+      "e2WbG11lVDR5Hn6hJT/A9w"
+    ]
+  },
+  {
     "__type__": "cc.UITransform",
     "_name": "",
     "_objFlags": 0,
@@ -19244,37 +19290,37 @@
     "instance": null,
     "targetOverrides": [
       {
-        "__id__": 573
+        "__id__": 577
       },
       {
-        "__id__": 576
+        "__id__": 580
       },
       {
-        "__id__": 579
+        "__id__": 583
       },
       {
-        "__id__": 582
+        "__id__": 586
       },
       {
-        "__id__": 585
+        "__id__": 589
       },
       {
-        "__id__": 588
+        "__id__": 592
       },
       {
-        "__id__": 591
+        "__id__": 595
       },
       {
-        "__id__": 594
-      },
-      {
-        "__id__": 597
-      },
-      {
-        "__id__": 599
+        "__id__": 598
       },
       {
         "__id__": 601
+      },
+      {
+        "__id__": 603
+      },
+      {
+        "__id__": 605
       }
     ],
     "nestedPrefabInstanceRoots": [
@@ -19304,7 +19350,7 @@
       "__id__": 489
     },
     "sourceInfo": {
-      "__id__": 574
+      "__id__": 578
     },
     "propertyPath": [
       "currentTab"
@@ -19313,7 +19359,7 @@
       "__id__": 489
     },
     "targetInfo": {
-      "__id__": 575
+      "__id__": 579
     }
   },
   {
@@ -19334,7 +19380,7 @@
       "__id__": 489
     },
     "sourceInfo": {
-      "__id__": 577
+      "__id__": 581
     },
     "propertyPath": [
       "tabs",
@@ -19345,7 +19391,7 @@
       "__id__": 489
     },
     "targetInfo": {
-      "__id__": 578
+      "__id__": 582
     }
   },
   {
@@ -19366,7 +19412,7 @@
       "__id__": 489
     },
     "sourceInfo": {
-      "__id__": 580
+      "__id__": 584
     },
     "propertyPath": [
       "tabs",
@@ -19377,7 +19423,7 @@
       "__id__": 489
     },
     "targetInfo": {
-      "__id__": 581
+      "__id__": 585
     }
   },
   {
@@ -19398,7 +19444,7 @@
       "__id__": 489
     },
     "sourceInfo": {
-      "__id__": 583
+      "__id__": 587
     },
     "propertyPath": [
       "tabs",
@@ -19409,7 +19455,7 @@
       "__id__": 489
     },
     "targetInfo": {
-      "__id__": 584
+      "__id__": 588
     }
   },
   {
@@ -19430,7 +19476,7 @@
       "__id__": 489
     },
     "sourceInfo": {
-      "__id__": 586
+      "__id__": 590
     },
     "propertyPath": [
       "tabs",
@@ -19441,7 +19487,7 @@
       "__id__": 489
     },
     "targetInfo": {
-      "__id__": 587
+      "__id__": 591
     }
   },
   {
@@ -19462,7 +19508,7 @@
       "__id__": 489
     },
     "sourceInfo": {
-      "__id__": 589
+      "__id__": 593
     },
     "propertyPath": [
       "tabs",
@@ -19473,7 +19519,7 @@
       "__id__": 489
     },
     "targetInfo": {
-      "__id__": 590
+      "__id__": 594
     }
   },
   {
@@ -19494,7 +19540,7 @@
       "__id__": 489
     },
     "sourceInfo": {
-      "__id__": 592
+      "__id__": 596
     },
     "propertyPath": [
       "tabs",
@@ -19505,7 +19551,7 @@
       "__id__": 489
     },
     "targetInfo": {
-      "__id__": 593
+      "__id__": 597
     }
   },
   {
@@ -19526,7 +19572,7 @@
       "__id__": 489
     },
     "sourceInfo": {
-      "__id__": 595
+      "__id__": 599
     },
     "propertyPath": [
       "tabs",
@@ -19537,7 +19583,7 @@
       "__id__": 489
     },
     "targetInfo": {
-      "__id__": 596
+      "__id__": 600
     }
   },
   {
@@ -19565,7 +19611,7 @@
       "__id__": 497
     },
     "targetInfo": {
-      "__id__": 598
+      "__id__": 602
     }
   },
   {
@@ -19587,7 +19633,7 @@
       "__id__": 511
     },
     "targetInfo": {
-      "__id__": 600
+      "__id__": 604
     }
   },
   {
@@ -19609,7 +19655,7 @@
       "__id__": 548
     },
     "targetInfo": {
-      "__id__": 602
+      "__id__": 606
     }
   },
   {
@@ -19621,28 +19667,28 @@
   {
     "__type__": "cc.SceneGlobals",
     "ambient": {
-      "__id__": 604
-    },
-    "shadows": {
-      "__id__": 605
-    },
-    "_skybox": {
-      "__id__": 606
-    },
-    "fog": {
-      "__id__": 607
-    },
-    "octree": {
       "__id__": 608
     },
-    "skin": {
+    "shadows": {
       "__id__": 609
     },
-    "lightProbeInfo": {
+    "_skybox": {
       "__id__": 610
     },
-    "postSettings": {
+    "fog": {
       "__id__": 611
+    },
+    "octree": {
+      "__id__": 612
+    },
+    "skin": {
+      "__id__": 613
+    },
+    "lightProbeInfo": {
+      "__id__": 614
+    },
+    "postSettings": {
+      "__id__": 615
     },
     "bakedWithStationaryMainLight": false,
     "bakedWithHighpLightmap": false

@@ -10,11 +10,13 @@ import {
     Button,
     Component,
     director,
+    Enum,
     isValid,
     Label,
     Layout,
     Node,
     Sprite,
+    SpriteFrame,
     Tween,
     tween,
     UITransform,
@@ -62,6 +64,13 @@ const ATTACK_DISTANCE = 100;
 /** actionType 0、1、2 对应的动作 */
 const ACTIONS: PveUnitAnimation[] = ['attack', 'skill1', 'skill2'];
 
+/** 战斗类型 */
+export enum FightType {
+    PVE = 0,
+    PVP = 1,
+}
+Enum(FightType);
+
 export interface FightPageData {
     /** 地图上的关卡数, 决定用哪张背景 */
     level: number;
@@ -90,6 +99,15 @@ export interface FightPageHandlers {
  */
 @ccclass('FightPage')
 export class FightPage extends Component {
+
+    @property({ type: FightType, displayName: '战斗类型', tooltip: '默认 PVE；也可以在 show 之前用代码改 fightType' })
+    fightType: FightType = FightType.PVE;
+
+    @property({ type: Sprite, displayName: '战斗背景', tooltip: '显示背景的节点，拖 bg' })
+    bgSprite: Sprite | null = null;
+
+    @property({ type: SpriteFrame, displayName: 'PVP 背景图', tooltip: 'PVE 不用设置，会按关卡自动换图' })
+    pvpBg: SpriteFrame | null = null;
 
     @property({ type: FightUserInfo, displayName: '双方信息', tooltip: 'user-wrap' })
     userInfo: FightUserInfo | null = null;
@@ -230,6 +248,11 @@ export class FightPage extends Component {
 
     private async begin() {
         if (this._fighting || !this._data) return;
+        // 下面的流程都是 PVE 接口，PVP 接口接入前不能往下走，否则会创建 PVE 房间
+        if (this.fightType === FightType.PVP) {
+            ToastManager.show('PVP 战斗还未接入');
+            return;
+        }
         this._fighting = true;
         this.setBeginVisible(false);
         try {
@@ -527,10 +550,19 @@ export class FightPage extends Component {
         return this._data ? `主线${this._data.chapterNo}-${this._data.detail.stageNo}` : '';
     }
 
-    /** 每张地图对应一张战斗背景, 加载失败保留预制体里的图 */
+    /** PVP 用编辑器里绑定的图; PVE 每张地图对应一张, 加载失败保留预制体里的图 */
     private renderBg(level: number) {
+        if (!this.bgSprite) {
+            console.error('[FightPage] 请在属性检查器中绑定「战斗背景」');
+            return;
+        }
+        if (this.fightType === FightType.PVP) {
+            if (this.pvpBg) this.bgSprite.spriteFrame = this.pvpBg;
+            else console.error('[FightPage] 请在属性检查器中绑定「PVP 背景图」');
+            return;
+        }
         const map = getLevelMap(level);
-        if (map) void ImageLoader.setSprite(this.getComponent(Sprite), `${FIGHT_BG_DIR}/level-${map.start}-${map.end}-fight-bg/spriteFrame`);
+        if (map) void ImageLoader.setSprite(this.bgSprite, `${FIGHT_BG_DIR}/level-${map.start}-${map.end}-fight-bg/spriteFrame`);
     }
 
     private renderUsers(info: Pick<PveRoom, 'playerName' | 'playerAvatar' | 'enemyAvatar' | 'playerPower' | 'enemyPower'>) {
