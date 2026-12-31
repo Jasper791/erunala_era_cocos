@@ -1,4 +1,4 @@
-import { _decorator, Vec3, tween, Component, Node, Prefab, instantiate, Button, Label, Sprite, SpriteFrame, Widget, Tween, UITransform } from 'cc';
+import { _decorator, Component, Node, Prefab, instantiate, Button, Label, Sprite, SpriteFrame } from 'cc';
 import { DetailTabs } from '../../resources/prefab-resource/elves/elves-detail/ElvesDetailTabs';
 import { ElvesProperty } from '../../resources/prefab-resource/elves/elves-detail/ElvesProperty';
 import { ElvesEquipment } from '../../resources/prefab-resource/elves/elves-detail/ElvesEquipment';
@@ -9,6 +9,7 @@ import BagServiceNet, { BagAssetType } from '../../serviceNet/BagServiceNet';
 import type { BagAsset } from '../../serviceNet/BagServiceNet';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { util } from '../../common/util/Util';
+import { PageSlideAnim } from '../common/PageSlideAnim';
 import { SceneNavigator } from '../common/SceneNavigator';
 import { SceneNavigatorManager } from '../common/sceneNavigator/SceneNavigatorManager';
 import { elvesLevelOf, loadElvesIcon, toElvesRaw, toElvesView } from './ElvesView';
@@ -123,7 +124,7 @@ export class ElvesDetailScene extends Component {
     private _list: ElvesDetailEntry[] = [];
     private _index = -1;
     private _overlay = true;
-    private _originPosition: Vec3 | null = null;
+    private _anim: PageSlideAnim | null = null;
     private currentElvesComponent: ElvesComponent | null = null;
     /** 正在显示的动画属于哪只精灵，避免数据刷新时重复创建 */
     private _animKey = '';
@@ -182,48 +183,13 @@ export class ElvesDetailScene extends Component {
         else console.error('[ElvesDetail] 没有找到页签组件 DetailTabs，节点：', this.node.name);
     }
 
-    private playEnterAnimation() {
-        if (!this._originPosition) {
-            this._originPosition = this.node.position.clone();
-        }
-        const targetPos = this._originPosition.clone();
-        const parentUI = this.node.parent?.getComponent(UITransform);
-        const nodeUI = this.node.getComponent(UITransform);
-        const parentWidth = parentUI?.contentSize.width ?? 800;
-        const nodeWidth = nodeUI?.contentSize.width ?? 0;
-        const offset = parentWidth / 2 + nodeWidth / 2 + this.enterOffset;
-        const startPos = new Vec3(targetPos.x + offset, targetPos.y, targetPos.z);
-        Tween.stopAllByTarget(this.node);
-        this.node.setPosition(startPos);
-        tween(this.node)
-            .to(this.enterDuration, { position: targetPos }, { easing: 'quadOut' })
-            .start();
-    }
-
-    private playExitAnimation(onComplete?: () => void) {
-        if (!this._originPosition) {
-            this._originPosition = this.node.position.clone();
-        }
-        const targetPos = this._originPosition.clone();
-        const parentUI = this.node.parent?.getComponent(UITransform);
-        const nodeUI = this.node.getComponent(UITransform);
-        const parentWidth = parentUI?.contentSize.width ?? 800;
-        const nodeWidth = nodeUI?.contentSize.width ?? 0;
-        const offset = parentWidth / 2 + nodeWidth / 2 + this.enterOffset;
-        const endPos = new Vec3(targetPos.x + offset, targetPos.y, targetPos.z);
-        Tween.stopAllByTarget(this.node);
-        tween(this.node)
-            .to(this.enterDuration, { position: endPos }, { easing: 'quadIn' })
-            .call(() => { onComplete?.(); })
-            .start();
-    }
-
     show(list: ElvesDetailEntry[], index = 0, overlay = true) {
         this._overlay = overlay;
         this._list = list ?? [];
         this._loaded.clear();   // 每次打开都重新查详情
         this.node.active = true;
-        this.playEnterAnimation();
+        this._anim ??= new PageSlideAnim(this.node, this.enterDuration, this.enterOffset);
+        this._anim.open();
         this.bindTabs();
         if (this.detailTabs) {
             // 直接显示默认面板，不依赖页签组件的 start
@@ -263,14 +229,11 @@ export class ElvesDetailScene extends Component {
 
     close() {
         if (this._overlay) {
-            this.playExitAnimation(() => {
+            this._anim ??= new PageSlideAnim(this.node, this.enterDuration, this.enterOffset);
+            this._anim.close(() => {
                 if (!this.isValid) return;
                 this.node.active = false;
-                if (this._originPosition) {
-                    this.node.setPosition(this._originPosition);
-                }
-                const cb = this.onClose;
-                cb?.();
+                this.onClose?.();
             });
         } else {
             SceneNavigator.back();

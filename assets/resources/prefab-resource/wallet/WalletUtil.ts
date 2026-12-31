@@ -52,3 +52,8 @@ export function fmtPeriod(seconds: number | null | undefined): string {
 export function numOrDash(n: number | null | undefined, digits = 2): string {
     return n == null ? '--' : fmt(n, digits);
 }
+
+/** 钱包地址缩写：0x7F3a…9C2b */
+export function shortAddress(address: string): string {
+    return address && address.length > 12 ? `${address.slice(0, 6)}…${address.slice(-4)}` : address ?? '';
+}

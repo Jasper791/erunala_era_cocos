@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Prefab, instantiate, find, view, UITransform } from 'cc';
+import { _decorator, Button, Component, Node, Prefab, instantiate, find, view, UITransform } from 'cc';
 import { UserInfoComponent } from '../../resources/prefab-resource/userInfo/UserInfo';
 import { UserInfoDetail, UserInfoMode } from '../../resources/prefab-resource/friends/user-info-detail/UserInfoDetail';
 import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
@@ -8,6 +8,7 @@ import { ListPopup } from '../../resources/prefab-resource/popup-summary/list-pu
 import { EmailDetail } from '../../resources/prefab-resource/email/email-detail/EmailDetail';                // 按你项目实际路径修改
 import { EmailItem, EmailData } from '../../resources/prefab-resource/email/email-item/EmailItem';         // 按你项目实际路径修改
 import { NoticeManager } from '../../resources/prefab-resource/notice/NoticeManager';
+import { PvpChallengePage } from '../../resources/prefab-resource/pvp-challenge/PvpChallengePage';
 const { ccclass, property } = _decorator;
 
 /** 用户详情弹窗预制体路径(resources 下) */
@@ -30,6 +31,12 @@ export class Home extends Component {
     @property({ type: UserInfoComponent, tooltip: '左上角用户信息(不拖则自动查找 UserInfoUi/UserInfo)' })
     userInfo: UserInfoComponent | null = null;
 
+    @property({ type: Button, tooltip: 'PVP 挑战按钮，拖 page/BattleBtn' })
+    btnPvp: Button | null = null;
+
+    @property({ type: PvpChallengePage, tooltip: 'PVP 挑战页，拖 Canvas/pvp-chanllenge' })
+    pvpPage: PvpChallengePage | null = null;
+
     /** 防止连点重复打开用户详情 */
     private _openingDetail = false;
 
@@ -39,6 +46,8 @@ export class Home extends Component {
     onLoad() {
         this.btnEmail?.on(Node.EventType.TOUCH_END, this.onClickEmail, this);
         this.btnNotice?.on(Node.EventType.TOUCH_END, this.onClickNotice, this);
+        this.btnPvp?.node.on(Button.EventType.CLICK, this.onClickPvp, this);
+        if (this.pvpPage) this.pvpPage.node.active = false;   // 场景里常驻，点按钮才打开
 
         this.userInfo ||= this.node.getChildByPath('UserInfoUi/UserInfo')?.getComponent(UserInfoComponent) ?? null;
         this.userInfo?.node.on(Node.EventType.TOUCH_END, this.onClickUserInfo, this);
@@ -82,6 +91,7 @@ export class Home extends Component {
     onDestroy() {
         if (this.btnEmail?.isValid) this.btnEmail.off(Node.EventType.TOUCH_END, this.onClickEmail, this);
         if (this.btnNotice?.isValid) this.btnNotice.off(Node.EventType.TOUCH_END, this.onClickNotice, this);
+        if (this.btnPvp?.node?.isValid) this.btnPvp.node.off(Button.EventType.CLICK, this.onClickPvp, this);
         if (this.userInfo?.node?.isValid) this.userInfo.node.off(Node.EventType.TOUCH_END, this.onClickUserInfo, this);
     }
 
@@ -143,6 +153,12 @@ export class Home extends Component {
     private static shortAddr(addr: string, head = 6, tail = 4) {
         if (!addr || addr.length <= head + tail + 3) return addr || '';
         return `${addr.slice(0, head)}...${addr.slice(-tail)}`;
+    }
+
+    /** 点击 PVP 挑战 */
+    private onClickPvp() {
+        if (this.pvpPage) this.pvpPage.open();
+        else console.error('[Home] 请在属性检查器中绑定 pvpPage');
     }
 
     /** 点击公告按钮: 打开公告列表 */
