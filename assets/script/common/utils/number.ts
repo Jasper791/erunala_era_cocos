@@ -54,8 +54,8 @@ export function multiplyUint(left: string, right: string): string {
 }
 
 /** 最小单位 → 展示金额，例如 ("1500000000000000000", 18) → "1.5" */
-export function formatUnits(raw: string, decimals: number): string {
-  let digits = trimZero(raw);
+export function formatUnits(raw: string | undefined, decimals: number): string {
+  let digits = trimZero(raw ?? "");
   while (digits.length <= decimals) digits = "0" + digits;
   const split = digits.length - decimals;
   const fraction = digits.slice(split).replace(/0+$/, "");
