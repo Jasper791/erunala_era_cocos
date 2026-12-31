@@ -20,7 +20,8 @@ export const chain_data = {
                 symbol: 'AIA TEST',
                 decimals: 18,
             },
-            rpcUrls: ['https://http-testnet.aitd.io'],
+            // 第一个和下面的 rpcUrl 一致，后面的是备用
+            rpcUrls: ['https://aia-dataseed1-testnet.aiachain.org', 'https://http-testnet.aitd.io'],
             blockExplorerUrls: ['https://block-explorer-testnet2.aitd.io/'],
         },
         id: 1320,

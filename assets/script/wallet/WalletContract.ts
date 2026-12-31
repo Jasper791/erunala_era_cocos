@@ -165,7 +165,7 @@ export default class WalletContract {
         });
       });
       offset += page.length;
-      if (page.length === 0 || offset >= Number(result[1])) return [...list.values()];
+      if (page.length === 0 || offset >= Number(result[1])) return Array.from(list.values());
     }
   }
 

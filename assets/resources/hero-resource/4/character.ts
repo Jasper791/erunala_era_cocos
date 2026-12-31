@@ -72,7 +72,7 @@ export class Character extends CharacterMateState {
 
     getOnRoundBegin(): (self: CharacterComponent, fightMap: FightMapComponent) => Promise<any> {
         return async (self: CharacterComponent, fightMap: FightMapComponent) => {
-            const allCharacter = [...fightMap.allLiveCharacterQueue]
+            const allCharacter = Array.from(fightMap.allLiveCharacterQueue)
             for (let i = 0; i < 3; i++) {
                 if (self.state.star >= 4 && Math.random() < 0.19) {
                     await allCharacter[Math.floor(allCharacter.length * Math.random())]
@@ -94,7 +94,7 @@ export class Character extends CharacterMateState {
             fightMap.allLiveCharacterQueue
                 .forEach(e => e.state.otherState.isCharm > 0 ? hurtCent += 0.25 : 0)
             // 默认获取一个敌人最外侧的敌人
-            let enemyQueue = [...self.getEnemyQueue(fightMap.allLiveCharacterQueue)]
+            let enemyQueue = Array.from(self.getEnemyQueue(fightMap.allLiveCharacterQueue))
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
             // 造成100%攻击力的伤害 并且敌方获得10能量
@@ -114,7 +114,7 @@ export class Character extends CharacterMateState {
             let hurtCent = 1
             fightMap.allLiveCharacterQueue
                 .forEach(e => e.state.otherState.isCharm > 0 ? hurtCent += 0.25 : 0)
-            let enemyQueue = [...self.getEnemyQueue(fightMap.allLiveCharacterQueue)]
+            let enemyQueue = Array.from(self.getEnemyQueue(fightMap.allLiveCharacterQueue))
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             let targetQueue: CharacterComponent[] = [enemyQueue[0]]
             for (let i = 1; i < enemyQueue.length; i++) {

@@ -3,6 +3,7 @@ import { _decorator, Component, log } from 'cc'
 import { mode, chain_data } from '../../resources/config-rerouce/chain-config'
 import { apiHost } from '../config/NetConfig'
 import { isWalletRejected, WALLET_REJECTED_TEXT } from '../util/WalletError'
+import { ReadRpcProvider } from './ReadRpcProvider'
 import devContractConfig from '../../resources/config-rerouce/contract-config/contract_dev'
 import preContractConfig from '../../resources/config-rerouce/contract-config/contract_pre'
 const { ccclass, property } = _decorator;
@@ -266,7 +267,10 @@ export class LinkKit {
             if (ethProvider) {
                 console.log("[LinkKit] Using injected wallet provider")
                 this._provider = ethProvider
-                this._web3 = new (window as any).Web3(ethProvider)
+                // 读取走项目自己的节点，签名和交易走钱包；太旧的钱包没有 request，只能全部走钱包
+                this._web3 = new (window as any).Web3(typeof ethProvider.request === 'function'
+                    ? new ReadRpcProvider(ethProvider, [rpcUrl, ...chainInfo.chain.rpcUrls], chainInfo.id)
+                    : ethProvider)
                 this._hasWalletProvider = true
 
                 if (ethProvider.on) {

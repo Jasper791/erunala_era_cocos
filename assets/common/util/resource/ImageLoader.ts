@@ -93,7 +93,7 @@ export class ImageLoader {
 
     /** 释放全部图片。只能在确定没有任何界面使用它们时调用 */
     static clear(): void {
-        const entries = [...this.cache.values()];
+        const entries = Array.from(this.cache.values());
         this.cache.clear();
         entries.forEach(e => e.dispose());
     }

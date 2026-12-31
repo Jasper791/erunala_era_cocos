@@ -65,7 +65,7 @@ export class Character extends CharacterMateState {
     getAttackSettleAccount(): (self: CharacterComponent, fightMap: FightMapComponent) => Promise<any> {
         return async function(self: CharacterComponent , fightMap: FightMapComponent){
             // 默认获取一个敌人最外侧的敌人
-            let enemyQueue = [...self.getEnemyQueue(fightMap.allLiveCharacterQueue)]
+            let enemyQueue = Array.from(self.getEnemyQueue(fightMap.allLiveCharacterQueue))
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
             // 中毒
@@ -78,7 +78,7 @@ export class Character extends CharacterMateState {
 
     getSkillBehavior(): (self: CharacterComponent, fightMap: FightMapComponent) => Promise<any> {
         return async function(self: CharacterComponent, fightMap: FightMapComponent) {
-            let friendQueue = [...self.getFriendQueue(fightMap.allLiveCharacterQueue)]
+            let friendQueue = Array.from(self.getFriendQueue(fightMap.allLiveCharacterQueue))
             friendQueue = friendQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const friend = friendQueue[0]
             if (friend && friend !== self) {

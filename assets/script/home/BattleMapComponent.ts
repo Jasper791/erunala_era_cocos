@@ -56,7 +56,7 @@ export class BattleMapComponent extends Component {
         if (!(await DialogManager.confirm("每12小时只有一次挑战机会，确定要继续吗"))) return
         // 定义奖励函数
         common.fightReward.getDiamond = (fightMap) => {
-            const allLive = [...fightMap.allLiveCharacterQueue]
+            const allLive = Array.from(fightMap.allLiveCharacterQueue)
             // 获取Boss
             let boss: CharacterComponent = null
             for (let i = 0; i < allLive.length; i++) {
@@ -72,7 +72,7 @@ export class BattleMapComponent extends Component {
         common.fightReward.getExp = common.fightReward.getSoul = common.fightReward.getGold =
             (fightMap) => {
             const maxGold = 1000 * bossLv
-            const allLive = [...fightMap.allLiveCharacterQueue]
+            const allLive = Array.from(fightMap.allLiveCharacterQueue)
             // 获取Boss
             let boss: CharacterComponent = null
             for (let i = 0; i < allLive.length; i++) {

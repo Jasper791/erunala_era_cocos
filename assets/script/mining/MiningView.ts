@@ -281,7 +281,7 @@ export class MiningView extends Component {
         const list = this.getShowList();
 
         // 已选的精灵可能已不在列表或变为不可质押, 避免「看不见却仍被选中」
-        for (const id of [...this._selectedIds]) {
+        for (const id of Array.from(this._selectedIds)) {
             if (!list.some(p => p.id === id && p.canStake)) this._selectedIds.delete(id);
         }
         this.updateStartBtn();

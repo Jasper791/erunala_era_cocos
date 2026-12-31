@@ -62,7 +62,7 @@ export class Character extends CharacterMateState {
     getAttackSettleAccount(): (self: CharacterComponent, fightMap: FightMapComponent) => Promise<any> {
         return async (self: CharacterComponent, fightMap: FightMapComponent) => {
             // 默认获取一个敌人最外侧的敌人
-            let enemyQueue = [...self.getEnemyQueue(fightMap.allLiveCharacterQueue)]
+            let enemyQueue = Array.from(self.getEnemyQueue(fightMap.allLiveCharacterQueue))
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
             // 30%概率烧伤
@@ -74,7 +74,7 @@ export class Character extends CharacterMateState {
 
     getSkillBehavior(): (self: CharacterComponent, fightMap: FightMapComponent) => Promise<any> {
         return async (self: CharacterComponent, fightMap: FightMapComponent) => {
-            let enemyQueue = [...self.getEnemyQueue(fightMap.allLiveCharacterQueue)]
+            let enemyQueue = Array.from(self.getEnemyQueue(fightMap.allLiveCharacterQueue))
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
             if (!enemy) return
@@ -91,7 +91,7 @@ export class Character extends CharacterMateState {
         const serverId = this.serverId
         const fallbackPct = 130
         return async (self: CharacterComponent, fightMap: FightMapComponent) => {
-            const enemyQueue = [...self.getEnemyQueue(fightMap.allLiveCharacterQueue)]
+            const enemyQueue = Array.from(self.getEnemyQueue(fightMap.allLiveCharacterQueue))
             const skillPct = await SkillRuntimeData
                 .resolveFirstSkillEffectiveValue(serverId, kind, fallbackPct)
             const promises: Promise<any>[] = []

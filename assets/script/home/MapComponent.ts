@@ -81,7 +81,7 @@ export class MapComponent extends Component {
         const bossLv = 10
 
         common.fightReward.getDiamond = (fightMap) => {
-            const allLive = [...fightMap.allLiveCharacterQueue]
+            const allLive = Array.from(fightMap.allLiveCharacterQueue)
             let boss = allLive.find((c: any) => c.direction !== "right")
             const diamond = Math.random() * 5 * bossLv
             if (!boss) return Math.floor(diamond)

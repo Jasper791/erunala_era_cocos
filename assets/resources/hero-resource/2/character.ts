@@ -74,7 +74,7 @@ export class Character extends CharacterMateState {
         const serverId = this.serverId
         const fallbackPct = 140
         return async (self: CharacterComponent, fightMap: FightMapComponent) => {
-            let enemyQueue = [...self.getEnemyQueue(fightMap.allLiveCharacterQueue)]
+            let enemyQueue = Array.from(self.getEnemyQueue(fightMap.allLiveCharacterQueue))
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const targetEnemy = enemyQueue.filter(e => e.coordinate.row === enemyQueue[0].coordinate.row)
             const skillPct = await SkillRuntimeData

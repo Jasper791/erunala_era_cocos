@@ -365,12 +365,7 @@ export default class ArmsContract {
   private static async query<T>(task: () => Promise<T>): Promise<T> {
     let timer: ReturnType<typeof setTimeout>;
     const read = async () => {
-      const web3 = LinkKit.instance.web3;
-      if (!web3) throw new Error("钱包尚未初始化");
-      // 钱包可能停在别的链上，先核对，避免读到错误数据
-      if (Number(await web3.eth.getChainId()) !== chainInfo.id) {
-        throw new Error(`请切换到要求的网络（Chain ID: ${chainInfo.id}）`);
-      }
+      if (!LinkKit.instance.web3) throw new Error("钱包尚未初始化");
       return task();
     };
     try {

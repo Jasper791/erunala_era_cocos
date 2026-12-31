@@ -96,14 +96,9 @@ export default class FormationContract {
 
   private static async read(method: string, field: string, owner = UserTokenManager.address): Promise<ChainFormation> {
     if (!owner) throw new Error("请先登录钱包");
-    const web3 = LinkKit.instance.web3;
-    if (!web3) throw new Error("钱包尚未初始化");
+    if (!LinkKit.instance.web3) throw new Error("钱包尚未初始化");
 
     const query = async (): Promise<ChainFormation> => {
-      // 钱包可能停在别的链上，先核对，避免读到错误数据
-      if (Number(await web3.eth.getChainId()) !== chainInfo.id) {
-        throw new Error(`请切换到要求的网络（Chain ID: ${chainInfo.id}）`);
-      }
       const data = await this.contract().methods[method](owner).call();
       // 合约返回定长数组，只有前 count 个有效
       const units = Array.from(data[field] as any[]).slice(0, Number(data.count)).map(u => ({

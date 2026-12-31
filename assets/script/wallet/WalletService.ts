@@ -79,7 +79,7 @@ const POOL_NAME: Record<TokenSymbol, string> = { ERA: 'ERA Chain', ERG: 'ERG Net
 const SYMBOLS: TokenSymbol[] = ['ERA', 'ERG'];
 
 function num(raw: string, decimals: number): number {
-    return parseFloat(formatUnits(raw || '', decimals));
+    return parseFloat(formatUnits(raw, decimals));
 }
 
 /**

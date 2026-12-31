@@ -786,19 +786,19 @@ export class FightMapComponent extends Component {
         }
     }
 
-    private getAllLiveUnits(): BaseUnitComponent[] {
+    public getAllLiveUnits(): BaseUnitComponent[] {
         const aliveFilter = (u: BaseUnitComponent) => {
             if (!u || typeof (u as any).playCharacterAnimation !== 'function') return false
             if (!u.node || !u.node.isValid || !u.node.active) return false
             if (!u.state || u.state.hp <= 0) return false
             return true
         }
-        const chars: BaseUnitComponent[] = [...this.$allLiveCharacterQueue].filter(u => {
+        const chars: BaseUnitComponent[] = Array.from(this.$allLiveCharacterQueue).filter(u => {
             const ok = aliveFilter(u)
             if (!ok && u && u.node) this.$allLiveCharacterQueue.delete(u)
             return ok
         }) as any
-        const elves: BaseUnitComponent[] = [...this.$allLiveElvesQueue].filter(u => {
+        const elves: BaseUnitComponent[] = Array.from(this.$allLiveElvesQueue).filter(u => {
             const ok = aliveFilter(u)
             if (!ok && u && u.node) this.$allLiveElvesQueue.delete(u)
             return ok

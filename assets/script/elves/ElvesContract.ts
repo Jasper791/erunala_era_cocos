@@ -242,7 +242,7 @@ export default class ElvesContract {
   private static async readElvesTypes(ids: string[]): Promise<Map<string, string>> {
     const missing = ids.filter(id => !this.typeCache.has(id));
     if (missing.length) {
-      await this.checkNetwork();
+      this.checkReady();
       const address = await this.service().methods.elvesStorage().call();
       const storage = ContractHelper.contract(ELVES_STORAGE_ABI, address, "精灵数据合约");
       // 分批查，避免一次给节点发太多请求
@@ -256,13 +256,9 @@ export default class ElvesContract {
     return new Map(ids.map((id): [string, string] => [id, this.typeCache.get(id)!]));
   }
 
-  /** 钱包可能停在别的链上，只读查询前先核对，避免读到错误数据 */
-  private static async checkNetwork(): Promise<void> {
-    const web3 = LinkKit.instance.web3;
-    if (!web3) throw new Error("钱包尚未初始化");
-    if (Number(await web3.eth.getChainId()) !== chainInfo.id) {
-      throw new Error(`请切换到要求的网络（Chain ID: ${chainInfo.id}）`);
-    }
+  /** 读取走项目自己的节点（见 ReadRpcProvider），不用核对钱包网络 */
+  private static checkReady(): void {
+    if (!LinkKit.instance.web3) throw new Error("钱包尚未初始化");
   }
 
   private static async withTimeout<T>(task: Promise<T>, message: string): Promise<T> {
@@ -283,7 +279,7 @@ export default class ElvesContract {
     if (!isUint(elvesId)) throw new Error("精灵编号无效");
     const owner = UserTokenManager.address;
     if (!owner) throw new Error("请先登录钱包");
-    await this.checkNetwork();
+    this.checkReady();
 
     const service = this.service();
     const [storageAddress, expAddress, maxLevel] = await Promise.all([

@@ -57,7 +57,7 @@ export class UnitMateState<T extends BaseUnitComponent = BaseUnitComponent> exte
     // 攻击行为逻辑
     getAttackBehavior(): UnitBehavior<T> {
         return async function(self: T , fightMap: FightMapComponent){
-            let enemyQueue = [...self.getEnemyQueue(new Set(fightMap.getAllLiveUnits()))]
+            let enemyQueue = Array.from(self.getEnemyQueue(new Set(fightMap.getAllLiveUnits())))
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
             if (!enemy) return
@@ -72,7 +72,7 @@ export class UnitMateState<T extends BaseUnitComponent = BaseUnitComponent> exte
     // 攻击结算函数 用于在动画播放完成后进行属性结算
     getAttackSettleAccount(): UnitBehavior<T> {
         return async function(self: T , fightMap: FightMapComponent){
-            let enemyQueue = [...self.getEnemyQueue(new Set(fightMap.getAllLiveUnits()))]
+            let enemyQueue = Array.from(self.getEnemyQueue(new Set(fightMap.getAllLiveUnits())))
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
             await enemy.beHurt(self , self.state.attack , {energy: 10})
@@ -82,7 +82,7 @@ export class UnitMateState<T extends BaseUnitComponent = BaseUnitComponent> exte
     // 技能行为逻辑
     getSkillBehavior(): UnitBehavior<T> {
         return async function(self: T , fightMap: FightMapComponent){
-            let enemyQueue = [...self.getEnemyQueue(new Set(fightMap.getAllLiveUnits()))]
+            let enemyQueue = Array.from(self.getEnemyQueue(new Set(fightMap.getAllLiveUnits())))
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
             const returnFunction =
@@ -98,7 +98,7 @@ export class UnitMateState<T extends BaseUnitComponent = BaseUnitComponent> exte
         const kind = this.kind
         const fallbackPct = 130
         return async function(self: T , fightMap: FightMapComponent){
-            let enemyQueue = [...self.getEnemyQueue(new Set(fightMap.getAllLiveUnits()))]
+            let enemyQueue = Array.from(self.getEnemyQueue(new Set(fightMap.getAllLiveUnits())))
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
             const skillPct = await SkillRuntimeData

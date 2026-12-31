@@ -194,7 +194,7 @@ function pickMany(options: {
     return new Promise(resolve => {
         footer.on(Node.EventType.TOUCH_END, () => {
             if (!selected.size) return;
-            resolve([...selected]);
+            resolve(Array.from(selected));
             ListPopupManager.close();
         });
         void ListPopupManager.show<EquipmentData>({

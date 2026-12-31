@@ -340,8 +340,8 @@ export class FightPage extends Component {
         });
 
         // 打印战斗结束信息 (参考 PVP FightComponent 日志风格)
-        const aliveMy = [...this._units.values()].filter(u => !u.slot.isEnemy && !u.isDead).length;
-        const aliveEn = [...this._units.values()].filter(u => u.slot.isEnemy && !u.isDead).length;
+        const aliveMy = Array.from(this._units.values()).filter(u => !u.slot.isEnemy && !u.isDead).length;
+        const aliveEn = Array.from(this._units.values()).filter(u => u.slot.isEnemy && !u.isDead).length;
         console.log('[PVE] ═══════════════════════════════════════════');
         console.log(`[PVE] 🏁 战斗结束 | 结果=${win ? '我方胜利🎉' : '敌方胜利💀'} | 回合=${end.round} | 星级=${end.star}星`);
         console.log(`[PVE]    我方存活=${aliveMy} | 敌方存活=${aliveEn} | 总伤害=${end.totalDamage}`);
@@ -387,8 +387,8 @@ export class FightPage extends Component {
         }
 
         // 打印回合开始信息 (参考 PVP FightComponent 日志风格)
-        const aliveMy = [...this._units.values()].filter(u => !u.slot.isEnemy && !u.isDead).length;
-        const aliveEn = [...this._units.values()].filter(u => u.slot.isEnemy && !u.isDead).length;
+        const aliveMy = Array.from(this._units.values()).filter(u => !u.slot.isEnemy && !u.isDead).length;
+        const aliveEn = Array.from(this._units.values()).filter(u => u.slot.isEnemy && !u.isDead).length;
         console.log(`[PVE] ⚔️ === Round ${round.round} begin | 我方=${aliveMy} 敌方=${aliveEn} | 我方动作=${myEvents.length} 敌方动作=${enemyEvents.length} | winner=${round.winner}`);
 
         // 依次播放我方攻击

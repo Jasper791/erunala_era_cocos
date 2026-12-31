@@ -206,11 +206,11 @@
       "1797386791782": {
         "type": "build",
         "id": "1797386791782",
-        "progress": 0.2090909090909091,
-        "state": "processing",
+        "progress": 1,
+        "state": "success",
         "stage": "build",
-        "message": "Build script in bundle start",
-        "detailMessage": "[build-script]Create cjs interop url for 'file:///Users/admin/Desktop/projects/erunala_era_cocos/assets/resources/libs/web3.min.js'\r\r\r",
+        "message": "2026-12-31 10:33:12 build success in 30 s!",
+        "detailMessage": "// ---- build task runtime-bridge：onAfterBuild ----\r",
         "options": {
           "name": "erunala_era_cocos",
           "server": "",
@@ -391,12 +391,12 @@
           "__version__": "1.3.8",
           "__version": "1.3.8",
           "buildMode": "normal",
-          "__builderUiTaskNavigation": "mya3yc52-n4zcwi0z38s:7",
-          "__builderUiTaskTime": 1798633569698,
+          "__builderUiTaskNavigation": "myb3l29y-8nqh06jfcrn:3",
+          "__builderUiTaskTime": 1798693362049,
           "logDest": "project://temp/builder/log/web-mobile2026-12-16 10-06.log",
           "taskId": "1797386791782"
         },
-        "time": "2026-12-30 17:56:09",
+        "time": "2026-12-31 10:32:42",
         "dirty": false
       }
     }

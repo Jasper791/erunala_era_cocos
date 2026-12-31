@@ -51,7 +51,7 @@ export class Character extends CharacterMateState {
     getAttackSettleAccount(): (self: CharacterComponent, fightMap: FightMapComponent) => Promise<any> {
         return async function(self: CharacterComponent , fightMap: FightMapComponent){
             // 默认获取一个敌人最外侧的敌人
-            let enemyQueue = [...self.getEnemyQueue(fightMap.allLiveCharacterQueue)]
+            let enemyQueue = Array.from(self.getEnemyQueue(fightMap.allLiveCharacterQueue))
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
             if (self.state.star >= 2 && Math.random() < 0.2)
@@ -65,7 +65,7 @@ export class Character extends CharacterMateState {
     // 技能行为逻辑
     getSkillBehavior(): (self: CharacterComponent , fightMap: FightMapComponent) => Promise<any> {
         return async function(self: CharacterComponent , fightMap: FightMapComponent){
-            let friendQueue = [...self.getFriendQueue(fightMap.allLiveCharacterQueue)]
+            let friendQueue = Array.from(self.getFriendQueue(fightMap.allLiveCharacterQueue))
             friendQueue = friendQueue.sort((a , b) => a.state.hp - b.state.hp)
             const friend = friendQueue[0]
             if (friend) {
@@ -89,7 +89,7 @@ export class Character extends CharacterMateState {
         return async function(self: CharacterComponent , fightMap: FightMapComponent){
             const skillPct = await SkillRuntimeData
                 .resolveFirstSkillEffectiveValue(serverId, kind, fallbackPct)
-            let friendQueue = [...self.getFriendQueue(fightMap.allLiveCharacterQueue)]
+            let friendQueue = Array.from(self.getFriendQueue(fightMap.allLiveCharacterQueue))
             friendQueue = friendQueue.sort((a , b) => a.state.hp - b.state.hp)
             if (friendQueue.length > 3) friendQueue.length = 3
             for (const friend of friendQueue) {

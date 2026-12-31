@@ -62,7 +62,7 @@ export class Elves011 extends ElvesMateState {
     getAttackSettleAccount(): (self: ElvesComponent, fightMap: FightMapComponent) => Promise<any> {
         return async (self: ElvesComponent, fightMap: FightMapComponent) => {
             // 默认获取一个敌人最外侧的敌人
-            let enemyQueue = [...self.getEnemyQueue(fightMap.allLiveElvesQueue)]
+            let enemyQueue = Array.from(self.getEnemyQueue(fightMap.allLiveElvesQueue))
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
             // 30%概率烧伤
@@ -74,7 +74,7 @@ export class Elves011 extends ElvesMateState {
 
     getSkillBehavior(): (self: ElvesComponent, fightMap: FightMapComponent) => Promise<any> {
         return async (self: ElvesComponent, fightMap: FightMapComponent) => {
-            let enemyQueue = [...self.getEnemyQueue(fightMap.allLiveElvesQueue)]
+            let enemyQueue = Array.from(self.getEnemyQueue(fightMap.allLiveElvesQueue))
             enemyQueue = enemyQueue.sort((a , b) => a.coordinate.clo - b.coordinate.clo)
             const enemy = enemyQueue[0]
             if (!enemy) return
@@ -91,7 +91,7 @@ export class Elves011 extends ElvesMateState {
         const serverId = this.serverId
         const fallbackPct = 130
         return async (self: ElvesComponent, fightMap: FightMapComponent) => {
-            const enemyQueue = [...self.getEnemyQueue(fightMap.allLiveElvesQueue)]
+            const enemyQueue = Array.from(self.getEnemyQueue(fightMap.allLiveElvesQueue))
             const skillPct = await SkillRuntimeData
                 .resolveFirstSkillEffectiveValue(serverId, kind, fallbackPct)
             const promises: Promise<any>[] = []
