@@ -33,6 +33,11 @@ export default class SocketClient implements ISocket {
   private connectRejecter: ConnectRejecter = null;
   private heartbeatTimer: any = null;
   private connectTimer: any = null;
+  /** 是否由 close() 主动关闭，主动关闭不触发 onDisconnect */
+  private manualClose: boolean = false;
+
+  /** 已建立的连接意外断开时回调，由 ReconnectManager 设置 */
+  public onDisconnect: () => void = null;
 
   private buildHeartbeatPacket(): Uint8Array {
     return encodeMyExternalMessage({ cmdMerge: 0 });
@@ -71,9 +76,12 @@ export default class SocketClient implements ISocket {
     }
     if (this.SocketState === WebSocket.CONNECTING) {
       LogUtils.log("Socket 正在连接中，等待 onopen");
+      // 保留先前的等待者，否则它会永远等不到结果
+      const prevResolve = this.connectResolver;
+      const prevReject = this.connectRejecter;
       return new Promise<void>((resolve, reject) => {
-        this.connectResolver = resolve;
-        this.connectRejecter = reject;
+        this.connectResolver = () => { prevResolve?.(); resolve(); };
+        this.connectRejecter = (err) => { prevReject?.(err); reject(err); };
       });
     }
 
@@ -92,6 +100,9 @@ export default class SocketClient implements ISocket {
       }
       this.SocketState = WebSocket.CONNECTING;
       this.webSocket.binaryType = "arraybuffer";
+      this.manualClose = false;
+      const socket = this.webSocket;
+      let opened = false;
 
       return new Promise<void>((resolve, reject) => {
         this.connectResolver = resolve;
@@ -111,7 +122,10 @@ export default class SocketClient implements ISocket {
           }
         }, CONNECT_TIMEOUT);
 
+        // 超时后被丢弃的旧连接仍可能触发事件，不能影响新连接
         this.webSocket.onopen = (ev) => {
+          if (this.webSocket !== socket) return;
+          opened = true;
           this.clearConnectTimeout();
           this.onopen(ev);
           if (this.connectResolver) {
@@ -121,6 +135,7 @@ export default class SocketClient implements ISocket {
           }
         };
         this.webSocket.onerror = (ev) => {
+          if (this.webSocket !== socket) return;
           this.clearConnectTimeout();
           this.onerror(ev);
           this.SocketState = WebSocket.CLOSED;
@@ -131,9 +146,12 @@ export default class SocketClient implements ISocket {
           }
         };
         this.webSocket.onclose = (ev) => {
+          if (this.webSocket !== socket) return;
           this.clearConnectTimeout();
           this.onclose(ev);
           this.SocketState = WebSocket.CLOSED;
+          if (!this.onDisconnect) this.showDisconnectTip();
+          else if (opened && !this.manualClose) this.onDisconnect();
         };
         this.webSocket.onmessage = this.onmessage.bind(this);
       });
@@ -197,6 +215,7 @@ export default class SocketClient implements ISocket {
 
   public close(): void {
     this.stopHeartbeat();
+    this.manualClose = true;
     if (this.webSocket) this.webSocket.close();
   }
 
@@ -210,7 +229,6 @@ export default class SocketClient implements ISocket {
       this.connectResolver = null;
       this.connectRejecter = null;
     }
-    this.showDisconnectTip();
   }
 
   public onerror(event: Event): void {

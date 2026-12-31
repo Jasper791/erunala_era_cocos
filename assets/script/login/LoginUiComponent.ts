@@ -5,6 +5,7 @@ import { LinkKit } from '../../common/3rd/LinkKit';
 import SocketClient from '../../common/socket/SocketClient';
 import { ser } from '../../serviceLogic/Index';
 import LoginServiceNet from '../../serviceNet/LoginServiceNet';
+import ReconnectManager from '../../serviceNet/ReconnectManager';
 import type { LoginResource } from '../../serviceNet/LoginServiceNet';
 import HeroServiceNet from '../../serviceNet/HeroServiceNet';
 import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
@@ -71,6 +72,7 @@ export class LoginUiComponent extends Component {
         } catch (err) {
             console.warn("ServiceNet handler registration failed:", err);
         }
+        ReconnectManager.init();
         await Promise.all([
             SocketClient.ins.connect().catch((err) => {
                 console.warn("Socket connect failed:", err);

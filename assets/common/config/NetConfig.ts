@@ -63,6 +63,12 @@ export const NET_CONST = {
     connectTimeout: 10000,
     /** 服务端空闲超时（秒），与 GameExternal 中 IdleProcessSetting.setIdleTime(90) 保持一致 */
     serverIdleTimeout: 90,
+    /** 登录请求等待响应的上限（毫秒） */
+    loginTimeout: 10000,
+    /** 断线重连每次尝试前的等待（毫秒），数组长度就是总次数：第 1 次立即，之后逐渐延长 */
+    reconnectDelays: [0, 1000, 2000, 4000, 8000, 10000, 10000, 10000, 10000, 10000],
+    /** 重连成功后保持这么久（毫秒）才算稳定，稳定后再断线才重新计次，避免反复断开时无限重连 */
+    reconnectStableTime: 30000,
 }
 
 /** 当前环境的 WebSocket 地址 */

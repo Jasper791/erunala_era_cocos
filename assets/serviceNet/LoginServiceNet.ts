@@ -6,6 +6,7 @@ import HandleMgr from "./mgr/HandleMgr";
 import LogUtils from "../common/util/LogUtils";
 import UserTokenManager from "./mgr/UserTokenManager";
 import { LinkKit } from "../common/3rd/LinkKit";
+import { NET_CONST } from "../common/config/NetConfig";
 
 export type LoginResource = {
   gold?: number;
@@ -138,7 +139,14 @@ export default class LoginServiceNet extends ServiceNetBasic {
         resolve({ success: false, msg: "登录请求冲突，请稍后重试" });
         return;
       }
-      pendingLoginResolver = resolve;
+      // 服务端不回包时不能一直占着登录状态，否则后续登录和重连都会卡住
+      const timer = setTimeout(() => {
+        LoginServiceNet.abortPendingLogin("登录请求超时，请稍后重试");
+      }, NET_CONST.loginTimeout);
+      pendingLoginResolver = (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      };
       const sent = super.send(
         CmdDataModel.LoginCmd,
         LoginCmd.LoginVerifyProto,
@@ -146,11 +154,15 @@ export default class LoginServiceNet extends ServiceNetBasic {
         encodeLoginVerifyProto,
         "登录"
       );
-      if (!sent) {
-        pendingLoginResolver = null;
-        resolve({ success: false, networkError: true, msg: "网络未连接，登录请求发送失败，请稍后重试" });
-      }
+      if (!sent) LoginServiceNet.abortPendingLogin("网络未连接，登录请求发送失败，请稍后重试");
     });
+  }
+
+  /** 结束正在等待的登录请求（断线或超时），按网络错误返回，不清除本地 token */
+  static abortPendingLogin(msg: string): void {
+    const resolver = pendingLoginResolver;
+    pendingLoginResolver = null;
+    resolver?.({ success: false, networkError: true, msg });
   }
 
   static async LoginWithToken(): Promise<LoginResult> {

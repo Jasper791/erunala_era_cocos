@@ -16,6 +16,7 @@ import { PvpTabItem } from './PvpTabItem';
 const { ccclass, property } = _decorator;
 
 const EDIT_FEE_PATH = 'prefab-resource/pvp-challenge/formation/edit-fee-content';
+const DESC_PATH = 'prefab-resource/pvp-challenge/desc-tip/pvp-desc-content';
 
 /** 页签下标，和属性检查器里 tabs 的顺序一致 */
 export enum PvpTab {
@@ -70,6 +71,9 @@ export class PvpChallengePage extends Component {
     @property({ type: MainPageFooter, tooltip: '底部栏，拖 Footer/footer，点返回时关闭本页' })
     footer: MainPageFooter | null = null;
 
+    @property({ type: Button, tooltip: '标题旁的感叹号按钮，拖 Header/HeaderTitle/tip-btn，点击打开玩法规则' })
+    tipBtn: Button | null = null;
+
     private _items: PvpTabItem[] = [];
     private _contents: (Node | null)[] = [];
     private _current = -1;
@@ -77,8 +81,9 @@ export class PvpChallengePage extends Component {
     private _closing = false;
 
     protected onLoad() {
-        checkBindings('PvpChallengePage', { body: this.body, tabItem: this.tabItem, footer: this.footer });
+        checkBindings('PvpChallengePage', { body: this.body, tabItem: this.tabItem, footer: this.footer, tipBtn: this.tipBtn });
         this.createTabs();
+        this.tipBtn?.node.on(Button.EventType.CLICK, this.openDesc, this);
         // 盖在首页上面，挡住点击，避免点到下面的建筑
         if (!this.getComponent(BlockInputEvents)) this.addComponent(BlockInputEvents);
     }
@@ -121,6 +126,11 @@ export class PvpChallengePage extends Component {
         if (!node) return;
         node.active = true;
         this.reload(tab, node);
+    }
+
+    /** 打开玩法规则弹窗，文案在 PvpDescContent 里 */
+    private openDesc() {
+        void PopupDialogManager.show({ title: '玩法规则', contentPrefabPath: DESC_PATH });
     }
 
     // ================= 页签 =================

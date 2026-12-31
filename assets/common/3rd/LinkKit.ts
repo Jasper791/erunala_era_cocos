@@ -4,6 +4,7 @@ import { mode, chain_data } from '../../resources/config-rerouce/chain-config'
 import { apiHost } from '../config/NetConfig'
 import { isWalletRejected, WALLET_REJECTED_TEXT } from '../util/WalletError'
 import { ReadRpcProvider } from './ReadRpcProvider'
+import UserTokenManager from '../../serviceNet/mgr/UserTokenManager'
 import devContractConfig from '../../resources/config-rerouce/contract-config/contract_dev'
 import preContractConfig from '../../resources/config-rerouce/contract-config/contract_pre'
 const { ccclass, property } = _decorator;
@@ -276,9 +277,16 @@ export class LinkKit {
                 if (ethProvider.on) {
                     ethProvider.on('accountsChanged', (accs: string[]) => {
                         console.log("[LinkKit] accountsChanged:", accs)
+                        const next = accs && accs[0] ? accs[0] : null
+                        // 已登录时以登录地址为准；正在登录（还没有 token）时以刚连接的地址为准
+                        const prev = UserTokenManager.address || this._address
                         // 账号变化时清除连接缓存，下次 connectWallet 会重新读取真实地址
-                        this._address = accs && accs[0] ? accs[0] : null
-                        this._isWalletConnected = !!(accs && accs.length > 0)
+                        this._address = next
+                        this._isWalletConnected = !!next
+                        // 锁定钱包时 accs 为空，不算切换；首次授权时 prev 为空，也不处理
+                        if (next && prev && next.toLowerCase() !== prev.toLowerCase()) {
+                            this._onWalletSwitched()
+                        }
                     })
                     ethProvider.on('chainChanged', () => {
                         console.log("[LinkKit] chainChanged, rechecking...")
@@ -315,6 +323,14 @@ export class LinkKit {
         this._configs = contractConfig[mode] || {}
 
         console.log("[LinkKit] init done. hasWalletProvider:", this._hasWalletProvider, "rpc:", rpcUrl)
+    }
+
+    /** 切换到别的钱包：清空登录态并刷新页面，回到登录页由玩家手动登录 */
+    private _onWalletSwitched(): void {
+        console.log("[LinkKit] 钱包已切换，清空 token 并刷新页面")
+        UserTokenManager.clear()
+        this.token = ""
+        window.location.reload()
     }
 
     private async _waitForEthereumProvider(timeoutMs: number = 8000): Promise<void> {
