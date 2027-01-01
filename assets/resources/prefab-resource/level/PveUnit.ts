@@ -206,7 +206,7 @@ export class PveUnit extends Component {
         this._drangoNode.setScale(s * baseDir * flip, s, s);
     }
 
-    static async create(root: Node, slot: PveUnitSlot, showHp = false): Promise<PveUnit | null> {
+    static async create(root: Node, slot: PveUnitSlot, showHp = false, showEnergy = showHp): Promise<PveUnit | null> {
         const prefab = await loadElvesPrefab();
         if (!prefab || !isValid(root)) return null;
         const node = instantiate(prefab);
@@ -239,7 +239,7 @@ export class PveUnit extends Component {
 
         // 战斗专属节点: 血条、能量条、等级
         toggle('MaxHp', showHp);
-        toggle('MaxEnerge', showHp);
+        toggle('MaxEnerge', showEnergy);
         toggle('Level', showHp);
 
         // 血条颜色（参考 BaseUnitComponent: 我方绿、敌方红）

@@ -28,6 +28,8 @@ import { ImageLoader } from '../../../../common/util/resource/ImageLoader';
 import PveBattleServiceNet from '../../../../serviceNet/PveBattleServiceNet';
 import { PveChainStatus, PveEventType, PveWinner } from '../../../../serviceNet/pve/PveBattleEvent';
 import type { PveAttackEvent, PveBattleEnd, PveInt64, PveRoom, PveRoundResult } from '../../../../serviceNet/pve/PveBattleEvent';
+import { PvpReplayEventType } from '../../../../serviceNet/PvpBattleServiceNet';
+import type { PvpReplay, PvpReplayEvent } from '../../../../serviceNet/PvpBattleServiceNet';
 import { isPveServerError } from '../../../../serviceNet/pve/PveServiceNetBasic';
 import type { PveFighter, PveStageDetail } from '../../../../serviceNet/PveStageServiceNet';
 import { FightUserInfo } from '../../fight/fight-user-info/FightUserInfo';
@@ -77,14 +79,15 @@ export interface FightPageData {
     nftId: string;
 }
 
-/** PVP 战斗展示的数据。没有逐回合战报，只有双方阵容和最终胜负 */
+/** PVP 战斗回放的数据 */
 export interface PvpFightData {
     me: FightResultUser;
     player: FightResultUser;
-    /** 双方阵容，血量不显示，hp、maxHp 填 1 即可 */
+    /** 双方阵容，uid 和战报里的一致 */
     players: PveFighter[];
     enemies: PveFighter[];
-    win: boolean;
+    /** 11-10 战报 */
+    replay: PvpReplay;
 }
 
 export interface FightPageHandlers {
@@ -102,7 +105,7 @@ export interface FightPageHandlers {
  *
  * 用法:
  *   fightPage.show({ level, chapterNo, detail, nftId }, { onClose: win => {}, onNext: stageId => {} });
- *   await FightPage.openPvp(parent, { me, player, players, enemies, win });   // PVP，播完后自动关闭
+ *   await FightPage.openPvp(parent, { me, player, players, enemies, replay });   // PVP 按战报播放，播完后自动关闭
  */
 @ccclass('FightPage')
 export class FightPage extends Component {
@@ -151,7 +154,7 @@ export class FightPage extends Component {
 
     private _data: FightPageData | null = null;
     private _handlers: FightPageHandlers = {};
-    /** PVP 战斗展示，PVE 时为 null */
+    /** PVP 战斗回放，PVE 时为 null */
     private _pvp: { data: PvpFightData; finish: () => void } | null = null;
     private _units = new Map<string, PveUnit>();
     /** 场上单位全部创建完 */
@@ -274,11 +277,15 @@ export class FightPage extends Component {
         // 预制体里对方信息是隐藏的（PVE 不显示）
         const enemyRoot = this.userInfo?.playerInfo.root;
         if (enemyRoot) enemyRoot.active = true;
-        // 没有战报，不显示回合数、伤害和血条，避免让玩家误以为是真实数值
-        [this.roundLabel, this.damageLabel].forEach(label => {
-            if (label?.node.parent) label.node.parent.active = false;
-        });
-        this.renderUnits(data.players, data.enemies, false);
+        // 战报里缺少战力时不显示成 0
+        const hidePower = (label: Label | null | undefined, power: unknown) => {
+            if (label && !Number(power)) label.string = '--';
+        };
+        hidePower(this.userInfo?.meInfo.powerLabel, me.power);
+        hidePower(this.userInfo?.playerInfo.powerLabel, player.power);
+        this.renderUnits(data.players, data.enemies);
+        this.setRound(1);
+        this.setDamage(0);
         this.applySpeed();
         this.setBeginVisible(true);
     }
@@ -453,33 +460,98 @@ export class FightPage extends Component {
         }
     }
 
-    /** 双方先各攻击一次，再由获胜方逐个击倒对方；动作只是演出，结果以合约为准 */
+    /** 按战报顺序逐个动作播放；跳过时直接显示终局 */
     private async playPvp({ data, finish }: { data: PvpFightData; finish: () => void }) {
         this._fighting = true;
         this.setBeginVisible(false);
+        const { replay } = data;
         try {
             await this._unitsReady;
-            const units = Array.from(this._units.values());
-            const mine = units.filter(u => !u.slot.isEnemy), enemies = units.filter(u => u.slot.isEnemy);
-            const [winners, losers] = data.win ? [mine, enemies] : [enemies, mine];
-            if (winners.length && losers.length) {
-                const hit = (unit: PveUnit) => () => { unit.play('hit', HIT_MAX); };
-                await this.playStrike(mine[0], enemies[0], 0, hit(enemies[0]));
-                if (this.alive) await this.playStrike(enemies[0], mine[0], 0, hit(mine[0]));
-                for (let i = 0; i < losers.length && this.alive; i++) {
-                    // 最后一击放技能
-                    const action = i === losers.length - 1 ? 1 : 0;
-                    await this.playStrike(winners[i % winners.length], losers[i], action, () => losers[i].setHp(0));
+            for (const { round, events } of replay.rounds) {
+                if (!this.alive || this._skip) break;
+                this.setRound(round);
+                for (const event of events) {
+                    await this.playPvpEvent(event);
+                    if (!this.alive || this._skip) break;
                 }
+                await this.wait(ROUND_GAP);
             }
             if (!this.alive) return;
-            winners.forEach(unit => unit.loop('win_loop'));
+
+            // 群体动作没有逐个目标的血量，最后统一以终局血量为准
+            this._skip = false;
+            this.setRound(replay.totalRounds);
+            this.setDamage(replay.totalDamage);
+            [...replay.players, ...replay.enemies].forEach(({ uid, finalHp }) => this._units.get(uid)?.setHp(finalHp));
+            this._units.forEach(unit => {
+                if (!unit.isDead && unit.slot.isEnemy === (replay.winner === 2)) unit.loop('win_loop');
+            });
             await this.wait(WIN_TIME);
         } catch (e) {
             console.error('[FightPage] PVP 战斗播放失败', e);
         } finally {
             finish();
         }
+    }
+
+    private async playPvpEvent(event: PvpReplayEvent) {
+        const attacker = this._units.get(event.attackerUid);
+        const target = event.defenderUid ? this._units.get(event.defenderUid) : undefined;
+        const apply = () => this.applyPvpEvent(event, attacker, target);
+        if (!attacker || this._skip) {
+            apply();
+            return;
+        }
+        if (event.eventType === PvpReplayEventType.Damage && target && target !== attacker) {
+            // 战报没有具体的技能编号，技能统一用 skill1
+            await this.playStrike(attacker, target, event.skillTriggered || event.activeDamage ? 1 : 0, apply);
+            return;
+        }
+        // 群体、治疗、减益在原地放技能；作用于自身的（如持续伤害）只飘字
+        const seconds = event.targetType === 'SELF' ? 0 : attacker.play('skill1', SKILL_MAX);
+        await this.wait(seconds * HIT_POINT);
+        if (!this.alive) return;
+        apply();
+        await this.wait(Math.max(seconds * (1 - HIT_POINT), HEAL_TIME));
+    }
+
+    private applyPvpEvent(event: PvpReplayEvent, attacker?: PveUnit, target?: PveUnit) {
+        this.setDamage(event.totalDamage);
+        if (!this._skip) this.showPvpEffect(event, attacker, target);
+        // 血量以战报为准，不按伤害推算；没有返回的保持不变，等后面的动作校准
+        if (attacker && event.attackerNewHp != null) attacker.setHp(event.attackerNewHp);
+        if (target && event.defenderNewHp != null) target.setHp(event.defenderNewHp);
+    }
+
+    private showPvpEffect(event: PvpReplayEvent, attacker?: PveUnit, target?: PveUnit) {
+        const isGroup = event.targetType === 'ALL_ALLIES' || event.targetType === 'ALL_ENEMIES';
+        // 群体动作只有一个总的数值，显示在发起者头上，避免看成每个目标都是这个数
+        const textUnit = isGroup ? attacker : target;
+        const show = (text: string, r: number, g: number, b: number) => {
+            if (textUnit) this.showText(textUnit, `${isGroup ? '群体' : ''}${text}`, { r, g, b });
+        };
+
+        if (event.eventType === PvpReplayEventType.Heal) {
+            show(`治疗 +${event.heal}`, 80, 230, 120);
+            return;
+        }
+        if (event.eventType === PvpReplayEventType.Effect) {
+            show(event.stunned ? '眩晕' : event.debuff ? '减益' : '技能', 200, 160, 255);
+            return;
+        }
+        if (event.dodged) {
+            show('闪避', 255, 255, 255);
+            return;
+        }
+        const tag = [
+            event.debuff && event.targetType === 'SELF' ? '持续伤害' : '',
+            event.crit ? '暴击' : '',
+            event.blocked ? '格挡' : '',
+            event.stunned ? '眩晕' : '',
+        ].filter(Boolean).join(' ');
+        show(`${tag || (isGroup ? '伤害' : '')} -${event.damage}`.trim(), 255, event.crit ? 200 : 80, 60);
+        const hurt = isGroup ? event.targetUids.map(uid => this._units.get(uid)) : [target];
+        hurt.forEach(unit => { if (unit && !unit.isDead) unit.play('hit', HIT_MAX); });
     }
 
     private exit(callback: () => void) {
@@ -679,7 +751,7 @@ export class FightPage extends Component {
         setAvatar(playerInfo, info.enemyAvatar);
     }
 
-    private renderUnits(players: PveFighter[], enemies: PveFighter[], showHp = true) {
+    private renderUnits(players: PveFighter[], enemies: PveFighter[]) {
         const area = this.fightArea;
         // 销毁旧节点前先清理 Spine WASM 内存
         this._units.forEach(unit => unit.dispose());
@@ -692,7 +764,9 @@ export class FightPage extends Component {
             centerY: CENTER_Y,
             scale: this.unitScale,
         });
-        this._unitsReady = Promise.all(slots.map(slot => PveUnit.create(area, slot, showHp).then(unit => {
+        // PVP 合约没有能量，不显示能量条
+        const showEnergy = this.fightType !== FightType.PVP;
+        this._unitsReady = Promise.all(slots.map(slot => PveUnit.create(area, slot, true, showEnergy).then(unit => {
             if (!unit) return;
             unit.setSpeed(FightPage.speed);
             this._units.set(slot.fighter.uid, unit);

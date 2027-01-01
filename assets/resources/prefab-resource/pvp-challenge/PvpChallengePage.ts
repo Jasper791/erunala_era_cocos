@@ -7,9 +7,10 @@ import { PvpFormationLogic } from '../../../script/battleFormation/PvpFormationL
 import ContractHelper from '../../../script/common/ContractHelper';
 import DefenseContract from '../../../script/pvp/DefenseContract';
 import PvpBattleServiceNet from '../../../serviceNet/PvpBattleServiceNet';
-import type { PvpSettlement } from '../../../serviceNet/PvpBattleServiceNet';
+import type { PvpReplay, PvpSettlement } from '../../../serviceNet/PvpBattleServiceNet';
 import { FightPage } from '../level/fight/FightPage';
 import { FightResultPopup } from '../level/fight/FightResultPopup';
+import type { FightResultUser } from '../level/fight/FightResultPopup';
 import { FightType } from '../level/fight/FightType';
 import { PageSlideAnim } from '../../../script/common/PageSlideAnim';
 import { LoadingManager } from '../loading/LoadingManager';
@@ -18,11 +19,12 @@ import { DialogManager } from '../popup-summary/confirm-dialog/DialogManager';
 import { PopupDialogManager } from '../popup-summary/PopupDialog/PopupDialogManager';
 import { ToastManager } from '../toast/ToastManager';
 import { checkBindings, shortAddress } from '../wallet/WalletUtil';
+import type { PvpRecordItemData } from './challenge-record/PvpChallengeRecordItem';
 import { PvpRecordContent } from './challenge-record/PvpRecordContent';
 import { EditFeeContent } from './formation/EditFeeContent';
 import type { MyFormationItemData } from './formation/MyFormationItem';
 import { PvpFormationContent } from './formation/PvpFormationContent';
-import PvpChallengeService, { myFighters } from './PvpChallengeService';
+import PvpChallengeService, { toFighters } from './PvpChallengeService';
 import type { PvpPoolItemData } from './pvp-pool/PvpChallengePoolItem';
 import { PvpPoolPage } from './pvp-pool/PvpPoolPage';
 import { PvpTabItem } from './PvpTabItem';
@@ -100,6 +102,8 @@ export class PvpChallengePage extends Component {
     /** 叠在上面的布阵页 */
     private _formation: BattleFormationScene | null = null;
     private _opening = false;
+    /** 正在看战斗回放 */
+    private _replaying = false;
 
     protected onLoad() {
         checkBindings('PvpChallengePage', { body: this.body, tabItem: this.tabItem, footer: this.footer, tipBtn: this.tipBtn });
@@ -118,8 +122,8 @@ export class PvpChallengePage extends Component {
         if (this.node.active && !this._closing) return;
         this._closing = false;
         this.node.active = true;
-        // 布阵页开着时，安卓返回键会同时触发两个底部栏，这里不处理
-        if (this.footer) this.footer.onBack = () => { if (!this._formation?.isValid) this.close(); };
+        // 布阵页或战斗页盖在上面时，安卓返回键也会触发这里，不处理
+        if (this.footer) this.footer.onBack = () => { if (!this._formation?.isValid && !this._replaying) this.close(); };
         this._anim ??= new PageSlideAnim(this.node);
         this._anim.open();
         const content = this._contents[this._current];
@@ -205,6 +209,7 @@ export class PvpChallengePage extends Component {
             const record = node.getComponent(PvpRecordContent);
             if (!record) return this.missing(tab, 'PvpRecordContent');
             record.loader = pageNum => PvpChallengeService.queryRecords(pageNum);
+            record.onReplay = data => void this.replay(data);
         }
     }
 
@@ -233,31 +238,68 @@ export class PvpChallengePage extends Component {
         const result = await LoadingManager.run(() => this.waitSettlement(receipt.hash), '正在获取战斗结果');
         if (!this.isValid) return;
         this._formation?.close();
-        const refreshPool = () => {
-            const pool = this._contents[PvpTab.Pool];
-            if (pool) this.reload(PvpTab.Pool, pool);
-        };
+        const pool = this._contents[PvpTab.Pool];
+        if (pool) this.reload(PvpTab.Pool, pool);
         if (!result) {
-            refreshPool();
             await DialogManager.alert('挑战已上链，结果还在同步，稍后可以在战绩里查看，请勿重复挑战');
             return;
         }
 
         const { myPower, opponentPower } = receipt.check;
-        const win = result.result === 1;
         // 接口没有返回战力时用本地的
         const me = { nickname: '我', power: Number(myPower) || queue.reduce((sum, e) => sum + elfPowerOf(e), 0) };
         const player = { nickname: shortAddress(target.address), power: Number(opponentPower) || Number(target.power) || 0 };
-        try {
-            await FightPage.openPvp(this.node, { me, player, players: myFighters(queue), enemies: target.fighters ?? [], win });
-        } catch (e) {
-            console.error('[PvpChallengePage] 战斗画面打开失败，直接显示结算', e);
+        if (result.replayReady) {
+            try {
+                await this.playReplay(await this.loadReplay(receipt.hash), me, player);
+            } catch (e) {
+                console.error('[PvpChallengePage] 战斗回放失败，直接显示结算', e);
+            }
         }
+        if (this.isValid) await this.showResult(me, player, result.result === 1, result.netProfit ?? 0, result.symbol);
+    }
+
+    /** 从战绩里重播一场战斗 */
+    private async replay(record: PvpRecordItemData) {
+        if (this._replaying || !record.hash) return;
+        this._replaying = true;
+        try {
+            const replay = await this.loadReplay(record.hash);
+            if (!this.isValid) return;
+            const me = { nickname: '我', power: replay.playerPower ?? undefined };
+            const player = { nickname: shortAddress(record.address), power: replay.enemyPower ?? undefined };
+            await this.playReplay(replay, me, player);
+            // 双方是同一钱包时没有个人胜负，不弹结算
+            if (this.isValid && record.isWin !== null) {
+                await this.showResult(me, player, record.isWin, record.income, record.symbol);
+            }
+        } catch (e) {
+            console.error('[PvpChallengePage] 回放失败', e);
+            ToastManager.show(e instanceof Error ? e.message : '回放失败，请重试');
+        } finally {
+            this._replaying = false;
+        }
+    }
+
+    private loadReplay(hash: string): Promise<PvpReplay> {
+        return LoadingManager.run(() => PvpBattleServiceNet.queryReplay(hash), '正在加载战报');
+    }
+
+    /** 播放战报，播完或点返回后结束 */
+    private async playReplay(replay: PvpReplay, me: FightResultUser, player: FightResultUser) {
         if (!this.isValid) return;
-        refreshPool();
-        const popup = await FightResultPopup.open(this.node, {
-            type: FightType.PVP, me, player, win, income: result.netProfit ?? 0, symbol: result.symbol,
-        });
+        this._replaying = true;
+        try {
+            await FightPage.openPvp(this.node, {
+                me, player, replay, players: toFighters(replay.players), enemies: toFighters(replay.enemies),
+            });
+        } finally {
+            this._replaying = false;
+        }
+    }
+
+    private async showResult(me: FightResultUser, player: FightResultUser, win: boolean, income: number | string, symbol?: string) {
+        const popup = await FightResultPopup.open(this.node, { type: FightType.PVP, me, player, win, income, symbol });
         if (!popup) ToastManager.show(win ? '挑战胜利' : '挑战失败');
     }
 

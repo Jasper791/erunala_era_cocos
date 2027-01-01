@@ -1,5 +1,4 @@
 import { _decorator, Button, Label, Prefab, ScrollView, Sprite } from 'cc';
-import type { PveFighter } from '../../../../serviceNet/PveStageServiceNet';
 import { BaseListItem } from '../../popup-summary/list-pupop/BaseListItem';
 import { ToastManager } from '../../toast/ToastManager';
 import { checkBindings, fmt, setText, shortAddress } from '../../wallet/WalletUtil';
@@ -17,8 +16,6 @@ export interface PvpPoolItemData {
     power: number | string;
     /** 对手阵容，按顺序显示；攻击、防御等定位可以放在 statusText 里，显示在卡片标签上 */
     elves: PvpElveData[];
-    /** 对手阵容，战斗画面里用 */
-    fighters?: PveFighter[];
     /** 报名费和可赢金额，展示用的数量（不是最小单位） */
     fee: number | string;
     win: number | string;

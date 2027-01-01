@@ -10,10 +10,17 @@ const { ccclass } = _decorator;
  *
  *   const record = node.getComponent(PvpRecordContent)!;
  *   record.loader = pageNum => 查接口(pageNum);   // pageNum 从 1 开始，返回 { total, list }
+ *   record.onReplay = data => this.replay(data);  // 点击可回放的记录
  *   await record.reload();
  */
 @ccclass('PvpRecordContent')
 export class PvpRecordContent extends PvpPagedList<PvpRecordItemData, PvpChallengeRecordItem> {
+    onReplay: ((data: PvpRecordItemData) => void) | null = null;
+
     protected readonly itemType = PvpChallengeRecordItem;
     protected readonly emptyText = '暂无挑战记录';
+
+    protected onItemCreated(item: PvpChallengeRecordItem) {
+        item.onReplay = data => this.onReplay?.(data);
+    }
 }

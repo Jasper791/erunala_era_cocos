@@ -1,7 +1,6 @@
-import type { ElvesCreateData } from '../../../common/game/elves/ElvesCreateData';
 import { elvesStarOf } from '../../../script/elves/ElvesView';
 import PvpBattleServiceNet from '../../../serviceNet/PvpBattleServiceNet';
-import type { PvpElves } from '../../../serviceNet/PvpBattleServiceNet';
+import type { PvpElves, PvpReplayUnit } from '../../../serviceNet/PvpBattleServiceNet';
 import type { PveFighter } from '../../../serviceNet/PveStageServiceNet';
 import { ElveAttr, ElveLevel } from '../elves/elves-item/ElveItem';
 import type { PvpRecordItemData } from './challenge-record/PvpChallengeRecordItem';
@@ -27,28 +26,22 @@ function toCard(elf: PvpElves): PvpElveData {
     };
 }
 
-type Placed<T> = T & { row?: number | null; clo?: number | null };
-
-/** 战斗画面从中线往外、从上往下排，第 2 列靠近中线 */
-function bySlot(a: Placed<{}>, b: Placed<{}>): number {
-    return (b.clo ?? 0) - (a.clo ?? 0) || (a.row ?? 0) - (b.row ?? 0);
-}
-
-/** 没有战斗属性，血量不显示，填 1 只用来区分存活和倒下 */
-function toFighter(uid: string, id: string, type: string, name: string, lv: number, star: number): PveFighter {
-    return { uid, fighterId: id, templateId: type, name, lv, star, hp: 1, maxHp: 1 };
-}
-
-/** 对手阵容 → 战斗画面 */
-function enemyFighters(elves: PvpElves[]): PveFighter[] {
-    return elves.slice().sort(bySlot).map((e, i) =>
-        toFighter(`E_${i + 1}`, e.elvesId, String(e.elvesType ?? ''), e.name ?? '', e.lv ?? 1, elvesStarOf(e.star)));
-}
-
-/** 我方阵容 → 战斗画面 */
-export function myFighters(queue: ElvesCreateData[]): PveFighter[] {
-    return queue.slice().sort(bySlot).map((e, i) =>
-        toFighter(`P_${i + 1}`, String(e.serverId), String(e.id), (e.extra as any)?.name ?? '', e.lv, e.star));
+/** 回放单位 → 战斗画面；从中线往外、从上往下排，第 3 列靠近中线 */
+export function toFighters(units: PvpReplayUnit[]): PveFighter[] {
+    return units.slice().sort((a, b) => b.col - a.col || a.row - b.row).map(unit => {
+        // 英雄和精灵的编号会重合，不是精灵时不能按编号找精灵模型
+        const isElves = unit.unitType === 2;
+        return {
+            uid: unit.uid,
+            fighterId: isElves ? unit.unitId : '',
+            templateId: isElves ? unit.templateId ?? '' : '',
+            name: unit.name ?? '',
+            lv: unit.lv ?? 1,
+            star: unit.star ?? 0,
+            hp: unit.hp,
+            maxHp: unit.maxHp,
+        };
+    });
 }
 
 /**
@@ -67,7 +60,6 @@ export default class PvpChallengeService {
                 address: entry.address,
                 power: entry.totalPower,
                 elves: (entry.elves ?? []).map(toCard),
-                fighters: enemyFighters(entry.elves ?? []),
                 fee: entry.entryFee,
                 win: entry.winnerAmount,
                 symbol: entry.symbol,
@@ -90,6 +82,8 @@ export default class PvpChallengeService {
                 fee: record.entryFee,
                 income: record.netProfit,
                 symbol: record.symbol,
+                hash: record.transactionHash,
+                canReplay: !!record.replayReady,
             })),
         };
     }

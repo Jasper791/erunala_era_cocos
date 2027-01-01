@@ -1,4 +1,4 @@
-import { _decorator, Label, Sprite, SpriteFrame } from 'cc';
+import { _decorator, Button, Label, Sprite, SpriteFrame } from 'cc';
 import { formatTime } from '../../../../script/wallet/WalletContract';
 import { BaseListItem } from '../../popup-summary/list-pupop/BaseListItem';
 import { checkBindings, setFrame, setText, shortAddress } from '../../wallet/WalletUtil';
@@ -21,6 +21,10 @@ export interface PvpRecordItemData {
     income: number | string;
     /** 币种，默认 ERA */
     symbol?: string;
+    /** 结算交易哈希，查回放用 */
+    hash?: string;
+    /** 有战报，可以点击回放 */
+    canReplay?: boolean;
 }
 
 /**
@@ -54,11 +58,17 @@ export class PvpChallengeRecordItem extends BaseListItem<PvpRecordItemData> {
     @property({ type: Label, tooltip: '净收益说明，拖 token-tip' })
     tipLabel: Label | null = null;
 
+    /** 点击可回放的记录 */
+    onReplay: ((data: PvpRecordItemData) => void) | null = null;
+
     protected onLoad() {
         checkBindings('PvpChallengeRecordItem', {
             resultIcon: this.resultIcon, winFrame: this.winFrame, loseFrame: this.loseFrame, addrLabel: this.addrLabel,
             descLabel: this.descLabel, incomeLabel: this.incomeLabel, tipLabel: this.tipLabel,
         });
+        // 点整行看回放，预制体上没有 Button 时自动补上
+        if (!this.getComponent(Button)) this.addComponent(Button);
+        this.node.on(Button.EventType.CLICK, () => { if (this._data?.canReplay) this.onReplay?.(this._data); }, this);
     }
 
     /** 不在 ListPopup 里使用时，直接用它填数据 */
@@ -72,7 +82,7 @@ export class PvpChallengeRecordItem extends BaseListItem<PvpRecordItemData> {
         if (this.resultIcon) this.resultIcon.node.active = data.isWin !== null;
         setFrame(this.resultIcon, data.isWin ? this.winFrame : this.loseFrame);
         setText(this.addrLabel, `vs ${shortAddress(data.address)}`);
-        setText(this.descLabel, `${formatTime(data.time)}·报名费${fmtAmount(data.fee)} ${symbol}`);
+        setText(this.descLabel, `${formatTime(data.time)}·报名费${fmtAmount(data.fee)} ${symbol}${data.canReplay ? '·可回放' : ''}`);
         setText(this.tipLabel, `净收益 ${symbol}`);
         setIncome(this.incomeLabel, data.income);
     }

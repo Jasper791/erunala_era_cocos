@@ -157,6 +157,8 @@ export enum BattleCmd {
   QueryBattleTradeType = 7,
   // PVP 防守挑战（文档 25）
   QueryPvpSettlement = 9,
+  /** 战斗回放（文档 26） */
+  QueryPvpReplay = 10,
   QueryPvpPool = 12,
   QueryMyDefense = 13,
   QueryPvpConfig = 14,

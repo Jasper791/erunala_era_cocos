@@ -297,7 +297,7 @@ export class FightResultPopup extends Component {
     }
 
     private infoText({ score, scoreChange, power }: FightResultUser): string {
-        if (score === undefined) return `战力:${power ?? 0}`;
+        if (score === undefined) return `战力:${power ?? '--'}`;
         if (!scoreChange) return `积分:${score}`;
         const up = scoreChange > 0;
         return `积分:${score}(<color=${up ? UP_COLOR : DOWN_COLOR}>${up ? '+' : ''}${scoreChange}</color>)`;
