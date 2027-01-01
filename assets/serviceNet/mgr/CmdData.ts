@@ -155,6 +155,14 @@ export enum BattleCmd {
   QueryBattleElvesLog = 5,
   QueryBattleTeamLog = 6,
   QueryBattleTradeType = 7,
+  // PVP 防守挑战（文档 25）
+  QueryPvpSettlement = 9,
+  QueryPvpPool = 12,
+  QueryMyDefense = 13,
+  QueryPvpConfig = 14,
+  CheckPvpChallenge = 15,
+  QueryPvpRecords = 16,
+  CheckPvpDefense = 17,
 }
 
 export enum PveBattleCmd {

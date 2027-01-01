@@ -1,8 +1,10 @@
-import { _decorator, Button, Label, Prefab, ScrollView } from 'cc';
-import { ElveData } from '../../elves/elves-item/ElveItem';
+import { _decorator, Button, Label, Prefab, ScrollView, Sprite } from 'cc';
+import type { PveFighter } from '../../../../serviceNet/PveStageServiceNet';
 import { BaseListItem } from '../../popup-summary/list-pupop/BaseListItem';
+import { ToastManager } from '../../toast/ToastManager';
 import { checkBindings, fmt, setText, shortAddress } from '../../wallet/WalletUtil';
-import { ElveRow } from '../PvpUtil';
+import { ElveRow, fmtAmount } from '../PvpUtil';
+import type { PvpElveData } from '../PvpUtil';
 
 const { ccclass, property } = _decorator;
 
@@ -14,12 +16,18 @@ export interface PvpPoolItemData {
     /** 战力 */
     power: number | string;
     /** 对手阵容，按顺序显示；攻击、防御等定位可以放在 statusText 里，显示在卡片标签上 */
-    elves: ElveData[];
+    elves: PvpElveData[];
+    /** 对手阵容，战斗画面里用 */
+    fighters?: PveFighter[];
     /** 报名费和可赢金额，展示用的数量（不是最小单位） */
     fee: number | string;
     win: number | string;
     /** 币种，默认 ERA */
     symbol?: string;
+    /** 现在能否挑战，不传视为可以 */
+    canChallenge?: boolean;
+    /** 还要等多少个区块才能再次挑战同一桌 */
+    cooldownBlocks?: number;
 }
 
 /**
@@ -81,13 +89,22 @@ export class PvpChallengePoolItem extends BaseListItem<PvpPoolItemData> {
         if (!data) return;
         setText(this.addrLabel, shortAddress(data.address));
         setText(this.powerLabel, fmt(Number(data.power), 0));
-        setText(this.feeLabel, fmt(Number(data.fee)));
-        setText(this.winLabel, fmt(Number(data.win)));
+        setText(this.feeLabel, fmtAmount(data.fee));
+        setText(this.winLabel, fmtAmount(data.win));
         setText(this.symbolLabel, data.symbol ?? 'ERA');
+        // 不能挑战时置灰，点击时提示原因
+        const btnSprite = this.challengeBtn?.getComponent(Sprite);
+        if (btnSprite) btnSprite.grayscale = data.canChallenge === false;
         this._row.render(this.scrollView, this.elvePrefab, this.elveScale, data.elves);
     }
 
     private onClickChallenge() {
-        if (this._data) this.onChallenge?.(this._data);
+        const data = this._data;
+        if (!data) return;
+        if (data.canChallenge === false) {
+            ToastManager.show(data.cooldownBlocks ? `冷却中，约 ${data.cooldownBlocks} 个区块后可再次挑战` : '当前不可挑战');
+            return;
+        }
+        this.onChallenge?.(data);
     }
 }

@@ -10,7 +10,7 @@ const { ccclass, property } = _decorator;
 
 /**
  * 我的防守布阵页，挂在 pvp-formation-content 预制体根节点，节点都在编辑器里拖。
- * 有布阵时显示卡片，没有时显示空提示和「新建防守布阵并发布」。
+ * 有布阵时显示卡片，卡片下面（最后）是说明文字；没有时显示空提示和「新建防守布阵并发布」。
  *
  *   const page = node.getComponent(PvpFormationContent)!;
  *   page.loader = () => 查接口();                     // 没有布阵时返回 null
@@ -27,6 +27,9 @@ export class PvpFormationContent extends Component {
 
     @property({ type: Node, tooltip: '可选：有布阵时显示的外层节点。卡片和下面的说明文字放在同一个节点里时拖它，不拖只控制卡片' })
     formationWrap: Node | null = null;
+
+    @property({ type: Node, tooltip: '有布阵时显示在卡片下面的说明文字，拖 content/tips-richtext' })
+    tipsNode: Node | null = null;
 
     @property({ type: Node, tooltip: '没有布阵时显示，拖 empty' })
     emptyNode: Node | null = null;
@@ -50,13 +53,14 @@ export class PvpFormationContent extends Component {
 
     protected onLoad() {
         checkBindings('PvpFormationContent', {
-            formationItem: this.formationItem, emptyNode: this.emptyNode, addBtn: this.addBtn,
+            formationItem: this.formationItem, tipsNode: this.tipsNode, emptyNode: this.emptyNode, addBtn: this.addBtn,
         });
         this.addBtn?.node.on(Button.EventType.CLICK, () => this.onAdd?.(), this);
         if (this.formationItem) {
             this.formationItem.onEditFee = data => this.onEditFee?.(data);
             this.formationItem.onDelete = data => void this.confirmDelete(data);
         }
+        this.placeTips();
         // 数据回来前两种状态都不显示，避免闪一下
         if (!this._loaded) this.show(false, false);
     }
@@ -85,9 +89,20 @@ export class PvpFormationContent extends Component {
         this.show(!!data, !data);
     }
 
+    /** 卡片和说明文字放进同一个列表，说明文字排最后，位置由列表的 Layout 排 */
+    private placeTips() {
+        const list = this.tipsNode?.parent;
+        if (!this.tipsNode || !list) return;
+        const card = this.formationItem?.node;
+        if (card && card.parent !== list) card.setParent(list, false);
+        this.tipsNode.setSiblingIndex(list.children.length - 1);
+    }
+
     private show(formation: boolean, empty: boolean) {
         if (this.formationItem) this.formationItem.node.active = formation;
         if (this.formationWrap) this.formationWrap.active = formation;
+        // 空状态里自带一份同样的说明，这里只在有布阵时显示
+        if (this.tipsNode) this.tipsNode.active = formation;
         if (this.emptyNode) this.emptyNode.active = empty;
     }
 

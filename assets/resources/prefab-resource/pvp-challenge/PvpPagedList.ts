@@ -15,6 +15,8 @@ export interface PagedData<T> {
     /** 总条数，用来判断还有没有下一页 */
     total: number;
     list: T[];
+    /** 可挑战的数量，只有挑战池有 */
+    challengeable?: number;
 }
 
 /**

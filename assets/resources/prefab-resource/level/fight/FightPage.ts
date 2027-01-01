@@ -10,10 +10,12 @@ import {
     Button,
     Component,
     director,
+    instantiate,
     isValid,
     Label,
     Layout,
     Node,
+    Prefab,
     Sprite,
     SpriteFrame,
     Tween,
@@ -40,6 +42,7 @@ import { ToastManager } from '../../toast/ToastManager';
 
 const { ccclass, property } = _decorator;
 
+const PREFAB_PATH = 'prefab-resource/level/fight/fight';
 const FIGHT_BG_DIR = 'ui-resource/level/levels-bg';
 
 /** 站位: 行距, 以及中间一排相对 fight-area 中心的高度 (让单位站在地面上) */
@@ -74,6 +77,16 @@ export interface FightPageData {
     nftId: string;
 }
 
+/** PVP 战斗展示的数据。没有逐回合战报，只有双方阵容和最终胜负 */
+export interface PvpFightData {
+    me: FightResultUser;
+    player: FightResultUser;
+    /** 双方阵容，血量不显示，hp、maxHp 填 1 即可 */
+    players: PveFighter[];
+    enemies: PveFighter[];
+    win: boolean;
+}
+
 export interface FightPageHandlers {
     /** 关闭结果弹窗后 */
     onClose?: (win: boolean) => void;
@@ -89,6 +102,7 @@ export interface FightPageHandlers {
  *
  * 用法:
  *   fightPage.show({ level, chapterNo, detail, nftId }, { onClose: win => {}, onNext: stageId => {} });
+ *   await FightPage.openPvp(parent, { me, player, players, enemies, win });   // PVP，播完后自动关闭
  */
 @ccclass('FightPage')
 export class FightPage extends Component {
@@ -137,7 +151,11 @@ export class FightPage extends Component {
 
     private _data: FightPageData | null = null;
     private _handlers: FightPageHandlers = {};
+    /** PVP 战斗展示，PVE 时为 null */
+    private _pvp: { data: PvpFightData; finish: () => void } | null = null;
     private _units = new Map<string, PveUnit>();
+    /** 场上单位全部创建完 */
+    private _unitsReady: Promise<unknown> = Promise.resolve();
     /** 已创建的房间, 中断后用来继续 */
     private _roomId: PveInt64 | null = null;
     private _fighting = false;
@@ -225,6 +243,50 @@ export class FightPage extends Component {
         console.log('[PVE] ═══════════════════════════════════════════');
     }
 
+    /** 叠在 parent 上打开 PVP 战斗，播完或点返回后关闭；结算弹窗由调用方显示 */
+    static async openPvp(parent: Node, data: PvpFightData): Promise<void> {
+        const prefab = await util.resource.loadResource<Prefab>(PREFAB_PATH, Prefab);
+        if (!prefab) throw new Error('战斗页加载失败');
+        if (!isValid(parent)) return;
+        const node = instantiate(prefab);
+        const page = node.getComponent(FightPage);
+        if (!page) {
+            node.destroy();
+            throw new Error('fight 预制体根节点没有挂 FightPage');
+        }
+        page.fightType = FightType.PVP;
+        parent.addChild(node);
+        await new Promise<void>(resolve => page.showPvp(data, resolve));
+        if (!isValid(node)) return;
+        page.hide();
+        node.destroy();
+    }
+
+    private showPvp(data: PvpFightData, finish: () => void) {
+        this._pvp = { data, finish };
+        this.node.active = true;
+        this.renderBg(0);
+        const { me, player } = data;
+        this.userInfo?.setData(
+            { nickName: me.nickname, power: Number(me.power) || 0 },
+            { nickName: player.nickname, power: Number(player.power) || 0 },
+        );
+        // 预制体里对方信息是隐藏的（PVE 不显示）
+        const enemyRoot = this.userInfo?.playerInfo.root;
+        if (enemyRoot) enemyRoot.active = true;
+        // 没有战报，不显示回合数、伤害和血条，避免让玩家误以为是真实数值
+        [this.roundLabel, this.damageLabel].forEach(label => {
+            if (label?.node.parent) label.node.parent.active = false;
+        });
+        this.renderUnits(data.players, data.enemies, false);
+        this.applySpeed();
+        this.setBeginVisible(true);
+    }
+
+    protected onDestroy() {
+        this._pvp?.finish();    // 切场景时不让 openPvp 一直等着
+    }
+
     hide() {
         // 销毁子节点前先清理所有单位的 Spine WASM 内存, 防止渲染管理器访问已释放的内存
         this._units.forEach(unit => unit.dispose());
@@ -240,10 +302,15 @@ export class FightPage extends Component {
     // ================= 战斗流程 =================
 
     private async begin() {
-        if (this._fighting || !this._data) return;
-        // 下面的流程都是 PVE 接口，PVP 接口接入前不能往下走，否则会创建 PVE 房间
+        if (this._fighting) return;
+        if (this._pvp) {
+            await this.playPvp(this._pvp);
+            return;
+        }
+        if (!this._data) return;
+        // 下面的流程都是 PVE 接口，类型设成 PVP 时不能往下走，否则会创建 PVE 房间
         if (this.fightType === FightType.PVP) {
-            ToastManager.show('PVP 战斗还未接入');
+            console.error('[FightPage] PVP 战斗请用 FightPage.openPvp 打开');
             return;
         }
         this._fighting = true;
@@ -386,6 +453,35 @@ export class FightPage extends Component {
         }
     }
 
+    /** 双方先各攻击一次，再由获胜方逐个击倒对方；动作只是演出，结果以合约为准 */
+    private async playPvp({ data, finish }: { data: PvpFightData; finish: () => void }) {
+        this._fighting = true;
+        this.setBeginVisible(false);
+        try {
+            await this._unitsReady;
+            const units = Array.from(this._units.values());
+            const mine = units.filter(u => !u.slot.isEnemy), enemies = units.filter(u => u.slot.isEnemy);
+            const [winners, losers] = data.win ? [mine, enemies] : [enemies, mine];
+            if (winners.length && losers.length) {
+                const hit = (unit: PveUnit) => () => { unit.play('hit', HIT_MAX); };
+                await this.playStrike(mine[0], enemies[0], 0, hit(enemies[0]));
+                if (this.alive) await this.playStrike(enemies[0], mine[0], 0, hit(mine[0]));
+                for (let i = 0; i < losers.length && this.alive; i++) {
+                    // 最后一击放技能
+                    const action = i === losers.length - 1 ? 1 : 0;
+                    await this.playStrike(winners[i % winners.length], losers[i], action, () => losers[i].setHp(0));
+                }
+            }
+            if (!this.alive) return;
+            winners.forEach(unit => unit.loop('win_loop'));
+            await this.wait(WIN_TIME);
+        } catch (e) {
+            console.error('[FightPage] PVP 战斗播放失败', e);
+        } finally {
+            finish();
+        }
+    }
+
     private exit(callback: () => void) {
         this.hide();
         callback();
@@ -428,27 +524,35 @@ export class FightPage extends Component {
     private async playAttack(event: PveAttackEvent) {
         const attacker = this._units.get(event.attackerUid);
         const defender = this._units.get(event.defenderUid);
-        const animate = !this._skip && attacker && defender && attacker !== defender;
-        if (animate) {
-            const { slot } = attacker;
-            const home = new Vec3(slot.x, slot.y, 0);
-            const side = defender.slot.isEnemy ? -1 : 1;
-            attacker.node.setSiblingIndex(-1);      // 冲过去时不被挡住
-            await this.move(attacker.node, new Vec3(defender.slot.x + side * ATTACK_DISTANCE, defender.slot.y, 0));
-            if (!this.alive) return;
-
-            const action = ACTIONS[event.actionType] ?? 'attack';
-            const seconds = attacker.play(action, action === 'attack' ? ATTACK_MAX : SKILL_MAX);
-            await this.wait(seconds * HIT_POINT);
-            if (!this.alive) return;
-            this.applyAttack(event, attacker, defender);
-            await this.wait(Math.max(seconds * (1 - HIT_POINT), HIT_MAX));
-            if (!this.alive) return;
-            await this.move(attacker.node, home);
-            if (this.alive) this.sortUnits();
+        if (attacker && defender && attacker !== defender) {
+            await this.playStrike(attacker, defender, event.actionType, () => this.applyAttack(event, attacker, defender));
         } else {
             this.applyAttack(event, attacker, defender);
         }
+    }
+
+    /** 冲到目标前攻击再退回，命中时调用 onHit；跳过时只调用 onHit */
+    private async playStrike(attacker: PveUnit, defender: PveUnit, actionType: number, onHit: () => void) {
+        if (this._skip) {
+            onHit();
+            return;
+        }
+        const { slot } = attacker;
+        const home = new Vec3(slot.x, slot.y, 0);
+        const side = defender.slot.isEnemy ? -1 : 1;
+        attacker.node.setSiblingIndex(-1);      // 冲过去时不被挡住
+        await this.move(attacker.node, new Vec3(defender.slot.x + side * ATTACK_DISTANCE, defender.slot.y, 0));
+        if (!this.alive) return;
+
+        const action = ACTIONS[actionType] ?? 'attack';
+        const seconds = attacker.play(action, action === 'attack' ? ATTACK_MAX : SKILL_MAX);
+        await this.wait(seconds * HIT_POINT);
+        if (!this.alive) return;
+        onHit();
+        await this.wait(Math.max(seconds * (1 - HIT_POINT), HIT_MAX));
+        if (!this.alive) return;
+        await this.move(attacker.node, home);
+        if (this.alive) this.sortUnits();
     }
 
     private applyAttack(event: PveAttackEvent, attacker?: PveUnit, defender?: PveUnit) {
@@ -575,25 +679,24 @@ export class FightPage extends Component {
         setAvatar(playerInfo, info.enemyAvatar);
     }
 
-    private renderUnits(players: PveFighter[], enemies: PveFighter[]) {
+    private renderUnits(players: PveFighter[], enemies: PveFighter[], showHp = true) {
         const area = this.fightArea;
         // 销毁旧节点前先清理 Spine WASM 内存
         this._units.forEach(unit => unit.dispose());
         this._units.clear();
         if (!area) return;
         area.destroyAllChildren();
-        arrangeUnits(players, enemies, {
+        const slots = arrangeUnits(players, enemies, {
             width: area.getComponent(UITransform)!.width,
             rowGap: ROW_GAP,
             centerY: CENTER_Y,
             scale: this.unitScale,
-        }).forEach(slot => {
-            void PveUnit.create(area, slot, true).then(unit => {
-                if (!unit) return;
-                unit.setSpeed(FightPage.speed);
-                this._units.set(slot.fighter.uid, unit);
-            });
         });
+        this._unitsReady = Promise.all(slots.map(slot => PveUnit.create(area, slot, showHp).then(unit => {
+            if (!unit) return;
+            unit.setSpeed(FightPage.speed);
+            this._units.set(slot.fighter.uid, unit);
+        })));
     }
 
     /** 恢复从后到前的层级, _units 就是按这个顺序保存的 */
@@ -620,6 +723,10 @@ export class FightPage extends Component {
     /** 返回上一场景 */
     private onGoBack() {
         if (this._fighting) return;
+        if (this._pvp) {
+            this._pvp.finish();     // 已经结算，直接看结果
+            return;
+        }
         this.hide();
         director.loadScene('LevelMap');
     }

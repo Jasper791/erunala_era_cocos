@@ -25,6 +25,8 @@ export default class ReconnectManager {
   private static onDisconnect(): void {
     // 正在等待的登录请求不会再有响应，立即结束
     LoginServiceNet.abortPendingLogin("网络连接已断开，请稍后重试");
+    // 还没登录成功（停在登录页）时不用一直连着，下次点登录会重新连接
+    if (!LoginServiceNet.loggedIn) return;
     // 恢复登录途中又断开：由正在进行的重连继续处理
     if (this.running) return;
     if (Date.now() - this.recoveredAt >= NET_CONST.reconnectStableTime) this.attempts = 0;
@@ -33,11 +35,14 @@ export default class ReconnectManager {
 
   private static async run(): Promise<void> {
     const delays = NET_CONST.reconnectDelays;
+    /** 这次断线试了几次；this.attempts 在反复断线时会累计，不能用来判断 */
+    let tries = 0;
     this.running = true;
     LoadingManager.show("网络已断开，正在重连");
     try {
       while (this.attempts < delays.length) {
         const delay = delays[this.attempts++];
+        tries++;
         this.setLoadingText(`网络已断开，正在重连（${this.attempts}/${delays.length}）`);
         if (delay > 0) await new Promise<void>((resolve) => setTimeout(resolve, delay));
 
@@ -45,7 +50,8 @@ export default class ReconnectManager {
         const result = await this.tryOnce();
         if (result === "ok") {
           this.recoveredAt = Date.now();
-          ToastManager.show("网络已恢复");
+          // 一次就连上的短暂断线不提示，避免反复弹
+          if (tries > 1) ToastManager.show("网络已恢复");
           return;
         }
         if (result === "expired") break;

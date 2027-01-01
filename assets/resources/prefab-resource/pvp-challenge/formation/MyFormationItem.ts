@@ -2,7 +2,7 @@ import { _decorator, Button, Label, Prefab, ScrollView } from 'cc';
 import { ElveData } from '../../elves/elves-item/ElveItem';
 import { BaseListItem } from '../../popup-summary/list-pupop/BaseListItem';
 import { checkBindings, fmt, setText } from '../../wallet/WalletUtil';
-import { ElveRow, setIncome } from '../PvpUtil';
+import { ElveRow, fmtAmount, setIncome } from '../PvpUtil';
 
 const { ccclass, property } = _decorator;
 
@@ -14,6 +14,10 @@ export interface MyFormationItemData {
     elves: ElveData[];
     /** 报名费，展示用的数量（不是最小单位） */
     fee: number | string;
+    /** 币种，来自接口 */
+    symbol: string;
+    /** 手续费百分数，5 表示 5% */
+    feeRate?: number;
     /** 被挑战次数 */
     challenged: number;
     /** 防守战绩 */
@@ -29,7 +33,7 @@ export interface MyFormationItemData {
  *   const item = node.getComponent(MyFormationItem)!;
  *   item.onEditFee = data => this.editFee(data);
  *   item.onDelete = data => this.deleteFormation(data);   // 二次确认由页面处理
- *   item.setData({ id: 1, power: 249355, elves, fee: 10, challenged: 26, wins: 17, losses: 9, income: 63 });
+ *   item.setData({ id: 1, power: 249355, elves, fee: 10, challenged: 26, wins: 17, losses: 9, income: 63, symbol: 'ERA' });
  */
 @ccclass('MyFormationItem')
 export class MyFormationItem extends BaseListItem<MyFormationItemData> {
@@ -89,7 +93,7 @@ export class MyFormationItem extends BaseListItem<MyFormationItemData> {
     updateContent(data: MyFormationItemData) {
         if (!data) return;
         setText(this.powerLabel, fmt(Number(data.power), 0));
-        setText(this.feeLabel, fmt(Number(data.fee)));
+        setText(this.feeLabel, fmtAmount(data.fee));
         setText(this.challengedLabel, String(data.challenged));
         setText(this.recordLabel, `${data.wins}胜 ${data.losses}负`);
         setIncome(this.incomeLabel, data.income);

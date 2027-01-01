@@ -36,6 +36,6 @@ export class PvpPoolPage extends PvpPagedList<PvpPoolItemData, PvpChallengePoolI
     }
 
     protected onPageLoaded(data: PagedData<PvpPoolItemData>) {
-        setText(this.totalLabel, String(data.total));
+        setText(this.totalLabel, String(data.challengeable ?? data.total));
     }
 }

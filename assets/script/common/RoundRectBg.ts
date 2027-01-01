@@ -12,6 +12,8 @@ const { ccclass, property, executeInEditMode, requireComponent, menu } = _decora
 
 /** 贝塞尔曲线逼近 1/4 圆弧的系数 */
 const KAPPA = 0.5522847498;
+/** 直边短于这个长度就不画 */
+const MIN_EDGE = 0.01;
 
 /**
  * 圆角纯色背景(支持四个角独立配置)
@@ -286,7 +288,10 @@ export class RoundRectBg extends Component {
         return [tl * f, tr * f, br * f, bl * f];
     }
 
-    /** 构建圆角矩形路径(Cocos 坐标系 y 向上),从左下角起点顺时针以外的逆时针绘制 */
+    /**
+     * 构建圆角矩形路径(Cocos 坐标系 y 向上),从左下角起点逆时针绘制。
+     * 两个圆角正好相接时直边长度为 0，必须跳过：重合的点会让引擎把该处描边画成两倍粗，看起来像突出的点
+     */
     private buildPath(
         g: Graphics,
         x: number, y: number, w: number, h: number,
@@ -299,19 +304,19 @@ export class RoundRectBg extends Component {
         g.moveTo(x + bl, y);
 
         // 下边 → 右下角
-        g.lineTo(right - br, y);
+        if (w - bl - br > MIN_EDGE) g.lineTo(right - br, y);
         if (br > 0) g.bezierCurveTo(right - br * k, y, right, y + br * k, right, y + br);
 
         // 右边 → 右上角
-        g.lineTo(right, top - tr);
+        if (h - br - tr > MIN_EDGE) g.lineTo(right, top - tr);
         if (tr > 0) g.bezierCurveTo(right, top - tr * k, right - tr * k, top, right - tr, top);
 
         // 上边 → 左上角
-        g.lineTo(x + tl, top);
+        if (w - tr - tl > MIN_EDGE) g.lineTo(x + tl, top);
         if (tl > 0) g.bezierCurveTo(x + tl * k, top, x, top - tl * k, x, top - tl);
 
         // 左边 → 左下角
-        g.lineTo(x, y + bl);
+        if (h - tl - bl > MIN_EDGE) g.lineTo(x, y + bl);
         if (bl > 0) g.bezierCurveTo(x, y + bl * k, x + bl * k, y, x + bl, y);
 
         g.close();

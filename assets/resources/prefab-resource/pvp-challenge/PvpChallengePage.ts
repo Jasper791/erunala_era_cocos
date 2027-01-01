@@ -1,15 +1,29 @@
 import { _decorator, BlockInputEvents, Button, Component, instantiate, Node, Prefab, SpriteFrame } from 'cc';
+import type { ElvesCreateData } from '../../../common/game/elves/ElvesCreateData';
+import { BattleFormationScene } from '../../../script/battleFormation/BattleFormationScene';
+import type { FormationUnit } from '../../../script/battleFormation/FormationContract';
+import { elfPowerOf } from '../../../script/battleFormation/FormationLogic';
+import { PvpFormationLogic } from '../../../script/battleFormation/PvpFormationLogic';
+import ContractHelper from '../../../script/common/ContractHelper';
+import DefenseContract from '../../../script/pvp/DefenseContract';
+import PvpBattleServiceNet from '../../../serviceNet/PvpBattleServiceNet';
+import type { PvpSettlement } from '../../../serviceNet/PvpBattleServiceNet';
+import { FightPage } from '../level/fight/FightPage';
+import { FightResultPopup } from '../level/fight/FightResultPopup';
+import { FightType } from '../level/fight/FightType';
 import { PageSlideAnim } from '../../../script/common/PageSlideAnim';
 import { LoadingManager } from '../loading/LoadingManager';
 import { MainPageFooter } from '../main-page-footer/MainPageFooter';
+import { DialogManager } from '../popup-summary/confirm-dialog/DialogManager';
 import { PopupDialogManager } from '../popup-summary/PopupDialog/PopupDialogManager';
 import { ToastManager } from '../toast/ToastManager';
-import { checkBindings } from '../wallet/WalletUtil';
+import { checkBindings, shortAddress } from '../wallet/WalletUtil';
 import { PvpRecordContent } from './challenge-record/PvpRecordContent';
 import { EditFeeContent } from './formation/EditFeeContent';
 import type { MyFormationItemData } from './formation/MyFormationItem';
 import { PvpFormationContent } from './formation/PvpFormationContent';
-import PvpChallengeService from './PvpChallengeService';
+import PvpChallengeService, { myFighters } from './PvpChallengeService';
+import type { PvpPoolItemData } from './pvp-pool/PvpChallengePoolItem';
 import { PvpPoolPage } from './pvp-pool/PvpPoolPage';
 import { PvpTabItem } from './PvpTabItem';
 
@@ -17,6 +31,10 @@ const { ccclass, property } = _decorator;
 
 const EDIT_FEE_PATH = 'prefab-resource/pvp-challenge/formation/edit-fee-content';
 const DESC_PATH = 'prefab-resource/pvp-challenge/desc-tip/pvp-desc-content';
+
+/** 交易上链后，等服务端同步的时间 */
+const SYNC_INTERVAL = 2000;
+const SYNC_TIMEOUT = 30000;
 
 /** 页签下标，和属性检查器里 tabs 的顺序一致 */
 export enum PvpTab {
@@ -79,6 +97,9 @@ export class PvpChallengePage extends Component {
     private _current = -1;
     private _anim: PageSlideAnim | null = null;
     private _closing = false;
+    /** 叠在上面的布阵页 */
+    private _formation: BattleFormationScene | null = null;
+    private _opening = false;
 
     protected onLoad() {
         checkBindings('PvpChallengePage', { body: this.body, tabItem: this.tabItem, footer: this.footer, tipBtn: this.tipBtn });
@@ -97,7 +118,8 @@ export class PvpChallengePage extends Component {
         if (this.node.active && !this._closing) return;
         this._closing = false;
         this.node.active = true;
-        if (this.footer) this.footer.onBack = () => this.close();
+        // 布阵页开着时，安卓返回键会同时触发两个底部栏，这里不处理
+        if (this.footer) this.footer.onBack = () => { if (!this._formation?.isValid) this.close(); };
         this._anim ??= new PageSlideAnim(this.node);
         this._anim.open();
         const content = this._contents[this._current];
@@ -168,15 +190,16 @@ export class PvpChallengePage extends Component {
             const pool = node.getComponent(PvpPoolPage);
             if (!pool) return this.missing(tab, 'PvpPoolPage');
             pool.loader = pageNum => PvpChallengeService.queryPool(pageNum);
-            // TODO【缺接口】选择出战阵容、支付报名费、进入战斗
-            pool.onChallenge = () => ToastManager.show('挑战功能暂未开放');
+            pool.onChallenge = data => void this.openFormation('报名并开战', (units, queue) => this.challenge(data, units, queue));
         } else if (tab === PvpTab.Formation) {
             const formation = node.getComponent(PvpFormationContent);
             if (!formation) return this.missing(tab, 'PvpFormationContent');
             formation.loader = () => PvpChallengeService.queryMyFormation();
-            formation.onDelete = data => PvpChallengeService.deleteFormation(data.id);
-            // TODO 打开 add-defensive-formation，等它的脚本做好后接上
-            formation.onAdd = () => ToastManager.show('新建布阵暂未开放');
+            formation.onDelete = async data => {
+                await DefenseContract.close(String(data.id));
+                await this.waitDefense(defense => defense?.id !== data.id);
+            };
+            formation.onAdd = () => void this.openFormation('发布布阵', units => this.openSetFee(formation, units));
             formation.onEditFee = data => void this.openEditFee(formation, data);
         } else {
             const record = node.getComponent(PvpRecordContent);
@@ -185,25 +208,134 @@ export class PvpChallengePage extends Component {
         }
     }
 
+    // ================= 布阵 =================
+
+    private async openFormation(submitText: string, onSubmit: (units: FormationUnit[], queue: ElvesCreateData[]) => Promise<void>) {
+        if (this._opening || this._formation?.isValid) return;
+        this._opening = true;
+        try {
+            this._formation = await BattleFormationScene.open(this.node, new PvpFormationLogic(submitText, onSubmit));
+        } catch (e) {
+            console.error('[PvpChallengePage] 打开布阵页失败', e);
+            ToastManager.show('打开失败，请重试');
+        } finally {
+            this._opening = false;
+        }
+    }
+
+    // ================= 挑战 =================
+
+    /** 付报名费并开战，合约在同一笔交易里出结果 */
+    private async challenge(target: PvpPoolItemData, units: FormationUnit[], queue: ElvesCreateData[]) {
+        const receipt = await DefenseContract.challenge({ tableId: String(target.id), fee: String(target.fee) }, units);
+        if (!receipt) return;   // 玩家取消
+
+        const result = await LoadingManager.run(() => this.waitSettlement(receipt.hash), '正在获取战斗结果');
+        if (!this.isValid) return;
+        this._formation?.close();
+        const refreshPool = () => {
+            const pool = this._contents[PvpTab.Pool];
+            if (pool) this.reload(PvpTab.Pool, pool);
+        };
+        if (!result) {
+            refreshPool();
+            await DialogManager.alert('挑战已上链，结果还在同步，稍后可以在战绩里查看，请勿重复挑战');
+            return;
+        }
+
+        const { myPower, opponentPower } = receipt.check;
+        const win = result.result === 1;
+        // 接口没有返回战力时用本地的
+        const me = { nickname: '我', power: Number(myPower) || queue.reduce((sum, e) => sum + elfPowerOf(e), 0) };
+        const player = { nickname: shortAddress(target.address), power: Number(opponentPower) || Number(target.power) || 0 };
+        try {
+            await FightPage.openPvp(this.node, { me, player, players: myFighters(queue), enemies: target.fighters ?? [], win });
+        } catch (e) {
+            console.error('[PvpChallengePage] 战斗画面打开失败，直接显示结算', e);
+        }
+        if (!this.isValid) return;
+        refreshPool();
+        const popup = await FightResultPopup.open(this.node, {
+            type: FightType.PVP, me, player, win, income: result.netProfit ?? 0, symbol: result.symbol,
+        });
+        if (!popup) ToastManager.show(win ? '挑战胜利' : '挑战失败');
+    }
+
+    /** 轮询 11-9，超时返回 null */
+    private waitSettlement(hash: string): Promise<PvpSettlement | null> {
+        return ContractHelper.poll(async () => {
+            const list = await PvpBattleServiceNet.querySettlement(hash);
+            return list.find(item => item.status === 'SETTLED') ?? null;
+        }, SYNC_INTERVAL, SYNC_TIMEOUT);
+    }
+
+    // ================= 防守 =================
+
+    /** 选好阵容后设置报名费，确认后发布 */
+    private async openSetFee(formation: PvpFormationContent, units: FormationUnit[]) {
+        const config = await LoadingManager.run(() => PvpBattleServiceNet.queryConfig(), '加载中');
+        // 界面上没有选币种的地方，优先用 ERA
+        const coin = config.tradeTypes.find(c => c.symbol === 'ERA') ?? config.tradeTypes[0];
+        if (!coin) throw new Error('暂未开放支付币种');
+        const options = config.feeOptions.map(Number).filter(n => n > 0);
+        await PopupDialogManager.show({
+            title: '设置报名费',
+            contentPrefabPath: EDIT_FEE_PATH,
+            fill: node => node.getComponent(EditFeeContent)?.setData({
+                isNew: true,
+                current: options.indexOf(10) >= 0 ? 10 : options[0] ?? 10,
+                symbol: coin.symbol,
+                options,
+                serviceRate: config.defenseFeeRate / 100,
+                allowCustom: config.allowCustomFee,
+                onConfirm: async fee => {
+                    await DefenseContract.create(units, String(coin.tradeTypeId), String(fee));
+                    PopupDialogManager.close();
+                    this._formation?.close();
+                    await this.finishDefense(formation, '发布成功，已进入挑战池', defense => !!defense);
+                },
+            }),
+        });
+    }
+
     private async openEditFee(formation: PvpFormationContent, data: MyFormationItemData) {
         try {
+            const config = await LoadingManager.run(() => PvpBattleServiceNet.queryConfig(), '加载中');
             await PopupDialogManager.show({
                 title: '调整报名费',
                 contentPrefabPath: EDIT_FEE_PATH,
                 fill: node => node.getComponent(EditFeeContent)?.setData({
                     current: Number(data.fee),
+                    symbol: data.symbol,
+                    options: config.feeOptions.map(Number).filter(n => n > 0),
+                    // 已有的桌按创建时的费率
+                    serviceRate: (data.feeRate ?? config.defenseFeeRate) / 100,
+                    allowCustom: config.allowCustomFee,
                     onConfirm: async fee => {
-                        await LoadingManager.run(() => PvpChallengeService.updateFee(data.id, fee), '处理中');
+                        await DefenseContract.updateFee(String(data.id), String(data.fee), String(fee));
                         PopupDialogManager.close();
-                        ToastManager.show('报名费已调整');
-                        if (formation.isValid) void formation.reload();
+                        await this.finishDefense(formation, '报名费已调整', defense => Number(defense?.fee) === fee);
                     },
                 }),
             });
         } catch (e) {
             console.error('[PvpChallengePage] 打开调整报名费失败', e);
-            ToastManager.show('打开失败，请重试');
+            ToastManager.show(`打开失败：${e instanceof Error ? e.message : '请重试'}`);
         }
+    }
+
+    /** 交易成功后提示，等服务端同步完再刷新 */
+    private async finishDefense(
+        formation: PvpFormationContent, text: string, done: (defense: MyFormationItemData | null) => boolean,
+    ) {
+        ToastManager.show(text);
+        await LoadingManager.run(() => this.waitDefense(done), '同步中');
+        if (formation.isValid) await formation.reload();
+    }
+
+    /** 轮询 11-13，直到符合条件；超时也正常返回，页面可以再手动刷新 */
+    private async waitDefense(done: (defense: MyFormationItemData | null) => boolean): Promise<void> {
+        await ContractHelper.poll(async () => done(await PvpChallengeService.queryMyFormation()) || null, SYNC_INTERVAL, SYNC_TIMEOUT);
     }
 
     private reload(tab: PvpTab, node: Node) {

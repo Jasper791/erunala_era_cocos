@@ -1,15 +1,16 @@
 import { _decorator, Label, Sprite, SpriteFrame } from 'cc';
 import { formatTime } from '../../../../script/wallet/WalletContract';
 import { BaseListItem } from '../../popup-summary/list-pupop/BaseListItem';
-import { checkBindings, fmt, setFrame, setText, shortAddress } from '../../wallet/WalletUtil';
-import { setIncome } from '../PvpUtil';
+import { checkBindings, setFrame, setText, shortAddress } from '../../wallet/WalletUtil';
+import { fmtAmount, setIncome } from '../PvpUtil';
 
 const { ccclass, property } = _decorator;
 
 /** 一条挑战记录 */
 export interface PvpRecordItemData {
     id: number | string;
-    isWin: boolean;
+    /** null 表示双方是同一钱包，不显示胜负图标 */
+    isWin: boolean | null;
     /** 对手钱包地址，传完整地址，显示时自动缩写 */
     address: string;
     /** 挑战时间，毫秒时间戳 */
@@ -68,9 +69,10 @@ export class PvpChallengeRecordItem extends BaseListItem<PvpRecordItemData> {
     updateContent(data: PvpRecordItemData) {
         if (!data) return;
         const symbol = data.symbol ?? 'ERA';
+        if (this.resultIcon) this.resultIcon.node.active = data.isWin !== null;
         setFrame(this.resultIcon, data.isWin ? this.winFrame : this.loseFrame);
         setText(this.addrLabel, `vs ${shortAddress(data.address)}`);
-        setText(this.descLabel, `${formatTime(data.time)}·报名费${fmt(Number(data.fee))} ${symbol}`);
+        setText(this.descLabel, `${formatTime(data.time)}·报名费${fmtAmount(data.fee)} ${symbol}`);
         setText(this.tipLabel, `净收益 ${symbol}`);
         setIncome(this.incomeLabel, data.income);
     }

@@ -1,23 +1,26 @@
-import { _decorator, Button, Component, EventTouch, find, instantiate, Label, Layout, Node, Prefab, resources, ScrollView, SpriteFrame, UITransform, Vec3, view, Widget } from 'cc';
-import { getConfig, stockConfig } from '../../common/Config';
+import { _decorator, BlockInputEvents, Button, Component, EventTouch, instantiate, Label, Layout, Node, Prefab, resources, ScrollView, SpriteFrame, UITransform, Vec3, view, Widget } from 'cc';
 import { ElvesEnum } from '../../common/game/elves/ElvesEnum';
 import type { ElvesCreateData } from '../../common/game/elves/ElvesCreateData';
 import { util } from '../../common/util/Util';
-import ElvesServiceNet from '../../serviceNet/ElvesServiceNet';
 import { CategoryFilters } from '../../resources/prefab-resource/category-filters/CategoryFilters';
 import { FormationItemContent } from '../../resources/prefab-resource/battle-formation/FormationItemContent';
 import { ElveData, ElveItem, ElveLevel } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
 import { EmptyTip } from '../../resources/prefab-resource/empty-tip/EmptyTip';
+import { FightType } from '../../resources/prefab-resource/level/fight/FightType';
+import { MainPageFooter } from '../../resources/prefab-resource/main-page-footer/MainPageFooter';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
+import { PageSlideAnim } from '../common/PageSlideAnim';
 import { attrFilterIndex, setupAttrFilters } from '../common/AttrFilters';
-import FormationService from '../common/FormationService';
-import type { SavedFormation } from '../common/FormationService';
-import { ELVES_ATTR_NAME, elvesAttrOf, elvesStatusNameOf, elvesStatusOf } from '../elves/ElvesView';
-import BagServiceNet, { BagAssetType, ElvesStatus } from '../../serviceNet/BagServiceNet';
-import FormationContract from './FormationContract';
+import { ELVES_ATTR_NAME, elvesAttrOf } from '../elves/ElvesView';
 import type { FormationUnit } from './FormationContract';
+import { elfKeyOf, elfPowerOf } from './FormationLogic';
+import type { FormationElf, FormationLogic, FormationState } from './FormationLogic';
+import { PveFormationLogic } from './PveFormationLogic';
+import { PvpFormationLogic } from './PvpFormationLogic';
 const { ccclass, property } = _decorator;
+
+const PREFAB_PATH = 'prefab-resource/battle-formation/battle-formation';
 
 /** 每行两个格子：formation-item-1/2 是第 1 行，3/4 第 2 行，5/6 第 3 行（与战斗站位 FightPosition 一致） */
 const COLS = 2;
@@ -25,9 +28,6 @@ const COLS = 2;
 const DRAG_DISTANCE = 12;
 /** 松手时离格子中心多近算放进去 */
 const DROP_DISTANCE = 120;
-
-/** 占用中的状态（extra.action，与 BaseTeamElvesComponent 一致），0 为空闲 */
-const ACTION_NAME: Record<number, string> = { 1: '挖矿', 2: '商店', 3: '战斗', 4: '挑战', 5: '驻守' };
 
 const iconCache = new Map<string, SpriteFrame>();
 
@@ -53,28 +53,20 @@ function starToElveLevel(star: number): ElveLevel {
     return ElveLevel.B;
 }
 
-/** 战力，算法与 ElvesDetailScene.calcPower 一致 */
-function powerOf(raw: ElvesCreateData): number {
-    const s: any = raw.extra || {};
-    const n = (v: any) => Number(v) || 0;
-    if (n(s.power) > 0) return Math.floor(n(s.power));
-    return Math.floor(
-        n(s.maxHp) * 0.1 + n(s.attack) + n(s.ap) + n(s.defence) + n(s.apdef) +
-        n(s.speed) * 0.5 + n(s.pierce) + n(s.block) + n(s.critical) + n(s.dodeg)
-    );
-}
-
 /**
- * 布阵页（挂在 BattleFormation 场景的 MainPage 或 Canvas 上，属性不拖也会按节点名查找）
+ * 布阵页，挂在 battle-formation 预制体根节点。这里只管界面：
  * - 点列表里的精灵：上阵到第一个空格子，再点一次下阵
  * - 点格子里的精灵：下阵
  * - 拖格子里的精灵到另一个格子：移动 / 互换
  * - 底部按五行筛选只影响列表显示，不影响已上阵的精灵
- * - 点"保存布阵"：先写入布阵合约（钱包签名），上链成功后再同步本地和服务端
- * 进页面时显示 14-2 已保存的阵容；链上阵容只用来判断要不要发交易，14-2 没有数据时才拿来显示
+ * 可以放在 BattleFormation 场景里，也可以用 BattleFormationScene.open() 叠在别的页面上。
+ * 加载、保存、报名的业务逻辑按「布阵类型」分开：PveFormationLogic、PvpFormationLogic
  */
 @ccclass('BattleFormationScene')
 export class BattleFormationScene extends Component {
+    @property({ type: FightType, tooltip: '布阵类型，默认 PVE；用 open() 打开时以传入的逻辑为准' })
+    formationType: FightType = FightType.PVE;
+
     @property({ type: Node, tooltip: 'formation-wrap，子节点为 formation-item-1 ~ 6' })
     formationWrap: Node | null = null;
 
@@ -83,6 +75,12 @@ export class BattleFormationScene extends Component {
 
     @property({ type: Node, tooltip: '保存布阵按钮 confirm-btn' })
     saveButton: Node | null = null;
+
+    @property({ type: Node, tooltip: '报名并开战按钮 Sign-up-btn，只在 PVP 显示' })
+    signUpButton: Node | null = null;
+
+    @property({ type: MainPageFooter, tooltip: '底部栏 Footer/footer，叠在别的页面上时点返回关闭自己；不拖会自动查找' })
+    footer: MainPageFooter | null = null;
 
     @property({ type: EmptyTip, tooltip: '没有精灵时的空提示 EmptyTip' })
     emptyTip: EmptyTip | null = null;
@@ -106,19 +104,57 @@ export class BattleFormationScene extends Component {
     private placed: (FormationEntry | null)[] = [];   // 下标即格子，保存前只改这里
     private cards: ListCard[] = [];
     private defaultIcon: SpriteFrame | null = null;
-    private chainKey: string | null = null;   // 链上当前阵容的标识，null 表示未知
-    private saved: SavedFormation | null = null;   // 14-2 已保存的阵容，null 表示没查到
+    private logic: FormationLogic | null = null;
+    private anim: PageSlideAnim | null = null;
+    private closing = false;
     private ready = false;
-    private saving = false;
+    private saving = false;       // 保存或报名中
 
     private dragIndex = -1;
     private dragging = false;
     private dragOrigin = new Vec3();
-    /** serverId → 状态（挖矿中/出战等，不含空闲），来自背包 15-1 接口 */
-    private _statusMap = new Map<string, { code: ElvesStatus; name: string }>();
+
+    /** 叠在 parent 上从右边滑入，点返回时滑出并销毁 */
+    static async open(parent: Node, logic: FormationLogic): Promise<BattleFormationScene> {
+        const prefab = await LoadingManager.run(() => util.resource.loadResource<Prefab>(PREFAB_PATH, Prefab), '加载中');
+        if (!prefab) throw new Error('布阵页加载失败');
+        const node = instantiate(prefab);
+        const page = node.getComponent(BattleFormationScene);
+        if (!page || !parent.isValid) {
+            node.destroy();
+            throw new Error('布阵页打开失败');
+        }
+        page.logic = logic;
+        parent.addChild(node);
+        page.showAsOverlay();
+        return page;
+    }
+
+    private showAsOverlay() {
+        if (!this.getComponent(BlockInputEvents)) this.addComponent(BlockInputEvents);   // 挡住下面的页面
+        this.footer ??= this.getComponentInChildren(MainPageFooter);
+        if (this.footer) {
+            this.footer.onBack = () => {
+                if (this.saving) ToastManager.show('正在处理，请稍候');
+                else this.close();
+            };
+        }
+        this.anim = new PageSlideAnim(this.node);
+        this.anim.open();
+    }
+
+    /** 关闭用 open() 打开的页面 */
+    close() {
+        if (this.closing || !this.isValid || !this.anim) return;
+        this.closing = true;
+        this.anim.close(() => this.node.destroy());
+    }
 
     protected onLoad() {
-        const root = find('Canvas') ?? this.node;
+        this.logic ??= this.formationType === FightType.PVP ? new PvpFormationLogic() : new PveFormationLogic();
+
+        // 只在自己下面找，叠在别的页面上时不会找错节点
+        const root = this.node;
         if (!this.formationWrap) this.formationWrap = this.findByName(root, 'formation-wrap');
         if (!this.scrollView) this.scrollView = this.findByName(root, 'PageBody')?.getComponent(ScrollView) ?? null;
         // 绑到没有 Button 的节点（如 footer）时收不到 CLICK，改用 confirm-btn
@@ -127,6 +163,13 @@ export class BattleFormationScene extends Component {
             this.saveButton = this.findByName(root, 'confirm-btn');
         }
         if (!this.saveButton?.getComponent(Button)) console.error('[BattleFormation] 没有找到保存按钮 confirm-btn');
+        if (this.saveButton) this.saveButton.active = !!this.logic.save;
+
+        if (this.signUpButton) {
+            this.signUpButton.active = !!this.logic.signUp;
+            const label = this.signUpButton.getComponentInChildren(Label);
+            if (label && this.logic.submitText) label.string = this.logic.submitText;
+        } else if (this.logic.signUp) console.error('[BattleFormation] 请在属性检查器中绑定 signUpButton');
 
         if (!this.emptyTip) this.emptyTip = this.findByName(root, 'EmptyTip')?.getComponent(EmptyTip) ?? null;
         if (this.emptyTip) {
@@ -157,6 +200,7 @@ export class BattleFormationScene extends Component {
             slot.on(Node.EventType.TOUCH_CANCEL, (e: EventTouch) => this.onSlotEnd(i, e, false), this);
         });
         this.saveButton?.on(Button.EventType.CLICK, this.onSaveClick, this);
+        this.signUpButton?.on(Button.EventType.CLICK, this.onSignUpClick, this);
         this.refreshSlots();
     }
 
@@ -169,90 +213,36 @@ export class BattleFormationScene extends Component {
     /** 拉取精灵列表和已保存的阵容 */
     public async reload() {
         this.ready = false;
-        this.chainKey = null;
-        this.saved = null;
-        let chainUnits: FormationUnit[] = [];
+        let state: FormationState;
         try {
-            await LoadingManager.run(async () => {
+            state = await LoadingManager.run(async () => {
                 if (!this.elfPrefab) {
                     this.elfPrefab = await util.resource.loadResource('prefab-resource/elves/elves-item/ElveItem', Prefab);
                 }
                 if (!this.contentPrefab) {
                     this.contentPrefab = await util.resource.loadResource('prefab-resource/battle-formation/formation-item-content', Prefab);
                 }
-                // 阵容按 serverId 对应精灵，必须先有精灵列表
-                const elvesOk = await ElvesServiceNet.queryElvesAll();
-                let savedError = '';
-                await Promise.all([
-                    // 14-0：更新本地的可出战阵容，供战斗等页面使用
-                    FormationService.queryFormation(),
-                    FormationService.querySavedFormation()
-                        .then(saved => { this.saved = saved; })
-                        .catch(e => {
-                            console.warn('[BattleFormation] 查询已保存布阵失败', e);
-                            savedError = e instanceof Error ? e.message : String(e);
-                        }),
-                    FormationContract.getElvesFormation()
-                        .then(({ units }) => {
-                            chainUnits = units;
-                            this.chainKey = this.unitsKey(units);
-                        })
-                        .catch(e => console.warn('[BattleFormation] 读取链上阵容失败', e)),
-                    this.loadElvesStatusMap(),
-                ]);
-                console.log('获取布阵数据', this.saved)
-                if (!this.isValid) return;   // 已离开页面，不再提示
-                if (!elvesOk) ToastManager.show('精灵加载失败，显示的是本地数据');
-                else if (savedError) ToastManager.show(`已保存的布阵加载失败：${savedError}`);
+                return this.logic!.load(this.placedUnits());
             }, '加载中');
         } catch (e) {
             console.error('[BattleFormation] 加载失败', e);
-            if (this.isValid) ToastManager.show('加载失败，请重试');
+            if (this.isValid) ToastManager.show(`加载失败：${e instanceof Error ? e.message : '请重试'}`);
             return;
         }
-        if (!this.isValid) return;
+        if (!this.isValid) return;   // 已离开页面，不再提示
+        if (state.warning) ToastManager.show(state.warning);
 
-        const units = this.unitsToShow(chainUnits);
-        this.entries = getConfig().userData.elves.map(raw => this.toEntry(raw));
-        this.restorePlaced(units);
+        this.entries = state.elves.map(elf => this.toEntry(elf));
+        this.restorePlaced(state.units);
         this.ready = true;
         this.refreshList();
         this.refreshSlots();
     }
 
-    /** elves 和 elvesQueue 里同一只精灵的 uuid 不同，只能用 serverId 对应 */
-    private keyOf(raw: ElvesCreateData): string {
-        return raw.serverId ? String(raw.serverId) : `uuid_${raw.uuid}`;
-    }
-
-    /** 从背包 15-1 接口获取精灵状态（挖矿中/出战等），建立 serverId → 状态 映射 */
-    private async loadElvesStatusMap() {
-        this._statusMap.clear();
-        try {
-            const page = await BagServiceNet.queryPage(BagAssetType.Elves, 1, 100);
-            for (const vo of page.list) {
-                const status = elvesStatusOf(vo);
-                if (status && status.code > 0) {
-                    this._statusMap.set(String(vo.assetId), status);
-                }
-            }
-        } catch (e) {
-            console.warn('[BattleFormation] 加载精灵状态失败（不影响列表显示）:', e);
-        }
-    }
-
-    private toEntry(raw: ElvesCreateData): FormationEntry {
+    private toEntry({ raw, busy, statusText }: FormationElf): FormationEntry {
         const extra = raw.extra as any;
-        const action = Number(extra?.action) || 0;
-        const key = this.keyOf(raw);
-        // 优先用背包 15-1 接口的状态，其次 3-1 的 extra.status，最后用 extra.action
-        const status = this._statusMap.get(key);
-        const code = status?.code ?? (Number(extra?.status) || 0);
-        const statusText = status?.name || elvesStatusNameOf(code) || (action !== 0 ? ACTION_NAME[action] ?? '占用' : '');
-        // 「出战」就是已在阵容里，下阵后要能重新上阵；挖矿、出售等才算占用
-        const busy = code > 0 ? code !== ElvesStatus.Battle : action !== 0;
         return {
-            key,
+            key: elfKeyOf(raw),
             raw,
             busy,
             view: {
@@ -272,18 +262,6 @@ export class BattleFormationScene extends Component {
         };
     }
 
-    /** 要显示的阵容：14-2 → 查询失败时保留页面原有的 → 链上 → 本地 */
-    private unitsToShow(chainUnits: FormationUnit[]): FormationUnit[] {
-        // 14-2 查到了但没有阵容：可能刚在链上设置还没同步，链上也没有就是空阵容
-        if (this.saved) return this.saved.elves.length ? this.saved.elves : chainUnits;
-        const current = this.placedUnits();
-        if (current.length) return current;
-        if (chainUnits.length) return chainUnits;
-        return getConfig().userData.elvesQueue.map(q => ({
-            unitId: this.keyOf(q), row: Number(q.row), clo: Number(q.clo),
-        }));
-    }
-
     /** 页面格子上当前的阵容 */
     private placedUnits(): FormationUnit[] {
         const units: FormationUnit[] = [];
@@ -291,11 +269,6 @@ export class BattleFormationScene extends Component {
             if (entry) units.push({ unitId: entry.key, row: Math.floor(i / COLS) + 1, clo: i % COLS + 1 });
         });
         return units;
-    }
-
-    /** 阵容标识，用来判断和链上是否一致（与顺序无关） */
-    private unitsKey(units: FormationUnit[]): string {
-        return units.map(u => `${u.unitId}-${u.row}-${u.clo}`).sort().join(',');
     }
 
     /** 阵容 → 格子。旧阵容可能有第 3 列或位置重复，这些补到空格子里 */
@@ -463,7 +436,7 @@ export class BattleFormationScene extends Component {
         });
 
         if (this.powerLabel) {
-            const total = this.placed.reduce((sum, e) => sum + (e ? powerOf(e.raw) : 0), 0);
+            const total = this.placed.reduce((sum, e) => sum + (e ? elfPowerOf(e.raw) : 0), 0);
             this.powerLabel.string = `战力：${total}`;
         }
     }
@@ -533,14 +506,43 @@ export class BattleFormationScene extends Component {
         return best;
     }
 
-    // ================= 保存 =================
+    // ================= 保存 / 报名 =================
 
-    private async onSaveClick() {
+    private onSaveClick() {
+        void this.submit(units => LoadingManager.run(() => this.logic!.save!(units, this.placedQueue()), '保存中'));
+    }
+
+    private onSignUpClick() {
+        void this.submit(units => this.logic!.signUp!(units, this.placedQueue()));
+    }
+
+    /** 检查阵容后执行，期间不能改阵容；失败时页面上的选择保留，可以直接重试 */
+    private async submit(action: (units: FormationUnit[]) => Promise<string>) {
         if (this.saving) return;
         if (!this.ready) {
             ToastManager.show('阵容还没加载完成，请稍后再试');
             return;
         }
+        // 空阵容不会被 FormationService 识别，下次进入又会自动补满
+        const units = this.placedUnits();
+        if (!units.length) {
+            ToastManager.show('请至少上阵一只精灵');
+            return;
+        }
+        this.saving = true;
+        try {
+            const text = await action(units);
+            if (text) ToastManager.show(text);
+        } catch (e) {
+            console.error('[BattleFormation] 操作失败', e);
+            ToastManager.show(e instanceof Error ? e.message : '操作失败，请重试');
+        } finally {
+            this.saving = false;
+        }
+    }
+
+    /** 当前阵容的完整精灵数据，带站位 */
+    private placedQueue(): ElvesCreateData[] {
         const queue: ElvesCreateData[] = [];
         this.placed.forEach((entry, i) => {
             if (!entry) return;
@@ -551,48 +553,7 @@ export class BattleFormationScene extends Component {
                 clo: i % COLS + 1,
             });
         });
-        // 空阵容不会被 FormationService 识别，下次进入又会自动补满
-        if (!queue.length) {
-            ToastManager.show('请至少上阵一只精灵');
-            return;
-        }
-
-        const units = this.placedUnits();
-        const key = this.unitsKey(units);
-        this.saving = true;
-        try {
-            const synced = await LoadingManager.run(async () => {
-                // 和链上一致就不再发交易，例如上次已上链、只是服务器同步失败
-                if (this.chainKey !== key) {
-                    await FormationContract.setElvesFormation(units);
-                    this.chainKey = key;
-                }
-                // 已经上链，本地和服务端都跟着更新
-                getConfig().userData.elvesQueue = queue;
-                stockConfig();
-                return FormationService.saveFormation(this.savePayload());
-            }, '保存中');
-            ToastManager.show(synced ? '布阵已保存' : '布阵已上链，服务器同步失败，请再点一次保存');
-        } catch (e) {
-            // 页面上的选择保留，可以直接重试
-            console.error('[BattleFormation] 保存失败', e);
-            ToastManager.show(e instanceof Error ? e.message : '保存失败，请重试');
-        } finally {
-            this.saving = false;
-        }
-    }
-
-    /** 14-1 会整体覆盖，这里只改精灵，英雄沿用 14-2 已保存的站位，避免把英雄阵容清掉 */
-    private savePayload(): any {
-        const payload = FormationService.buildFormationPayload();
-        const heroes = this.saved?.heroes;
-        if (!payload || !heroes) return payload;
-        return {
-            ...payload,
-            heroIds: heroes.map(h => h.unitId),
-            heroRows: heroes.map(h => h.row),
-            heroClos: heroes.map(h => h.clo),
-        };
+        return queue;
     }
 
     // ================= 工具 =================

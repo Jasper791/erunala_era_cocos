@@ -43,7 +43,8 @@ export default class SocketClient implements ISocket {
     return encodeMyExternalMessage({ cmdMerge: 0 });
   }
 
-  private startHeartbeat(): void {
+  /** 登录成功后由 LoginServiceNet 调用，可重复调用；断开时自动停止 */
+  public startHeartbeat(): void {
     this.stopHeartbeat();
     this.heartbeatTimer = setInterval(() => {
       if (this.SocketState !== WebSocket.OPEN) return;
@@ -53,6 +54,7 @@ export default class SocketClient implements ISocket {
         LogUtils.error("心跳发送失败", e);
       }
     }, HEARTBEAT_INTERVAL);
+    LogUtils.log("心跳启动");
   }
 
   private stopHeartbeat(): void {
@@ -169,8 +171,7 @@ export default class SocketClient implements ISocket {
 
   public onopen(event: Event): void {
     this.SocketState = WebSocket.OPEN;
-    this.startHeartbeat();
-    LogUtils.log("onopen ✓ 心跳启动", event);
+    LogUtils.log("onopen ✓ 等待登录后启动心跳", event);
   }
 
   /** 当前 socket 是否已连接 */
@@ -216,6 +217,7 @@ export default class SocketClient implements ISocket {
   public close(): void {
     this.stopHeartbeat();
     this.manualClose = true;
+    this.SocketState = WebSocket.CLOSED;   // 不等 onclose，马上就能重新 connect
     if (this.webSocket) this.webSocket.close();
   }
 

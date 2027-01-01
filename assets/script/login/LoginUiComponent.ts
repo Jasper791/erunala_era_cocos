@@ -2,7 +2,6 @@ import { _decorator, Component, director, Node } from 'cc';
 import { util } from '../../common/util/Util';
 import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
 import { LinkKit } from '../../common/3rd/LinkKit';
-import SocketClient from '../../common/socket/SocketClient';
 import { ser } from '../../serviceLogic/Index';
 import LoginServiceNet from '../../serviceNet/LoginServiceNet';
 import ReconnectManager from '../../serviceNet/ReconnectManager';
@@ -54,8 +53,7 @@ export class LoginUiComponent extends Component {
     }
 
     private async initAsync(): Promise<void> {
-        // 协议层与 handler 注册保持串行；socket 连接与钱包 provider 探测无数据依赖，
-        // 并行执行避免耗时叠加（LinkKit.init 内部含 CDN 脚本加载与最长 8 秒的 provider 探测）
+        // 这里只做本地初始化和钱包探测，不连接服务器；WebSocket 在发登录请求时才连接，登录成功后启动心跳
         try {
             ser.init();
         } catch (err) {
@@ -73,21 +71,11 @@ export class LoginUiComponent extends Component {
             console.warn("ServiceNet handler registration failed:", err);
         }
         ReconnectManager.init();
-        await Promise.all([
-            SocketClient.ins.connect().catch((err) => {
-                console.warn("Socket connect failed:", err);
-            }),
-            LinkKit.instance.init().catch((err) => {
-                console.warn("LinkKit init failed (wallet may not be available):", err);
-            }),
-        ]);
+        // 内部含 CDN 脚本加载与最长 8 秒的 provider 探测
+        await LinkKit.instance.init().catch((err) => {
+            console.warn("LinkKit init failed (wallet may not be available):", err);
+        });
         this._inited = true;
-
-        if (!SocketClient.ins.isOpen) {
-            LogUtils.error("网络连接失败，跳过自动登录");
-            ToastManager.show("网络连接失败，请检查网络后重试");
-            return;
-        }
 
         if (UserTokenManager.hasToken) {
             LogUtils.log("检测到本地 token，尝试自动登录...");
@@ -139,13 +127,9 @@ export class LoginUiComponent extends Component {
         this._loggingIn = true;
         try {
             if (!this._inited) {
-                ToastManager.show("正在连接网络与钱包，请稍候");
+                ToastManager.show("正在检测钱包，请稍候");
                 // 最多等 20 秒，超时后继续尝试发起登录（拿不到地址时会返回明确提示）
                 await this._waitReady(20000);
-            }
-            if (!SocketClient.ins.isOpen) {
-                ToastManager.show("网络未连接，请稍后重试");
-                return;
             }
             LogUtils.log("开始登录...");
             if (!UserTokenManager.hasToken) {

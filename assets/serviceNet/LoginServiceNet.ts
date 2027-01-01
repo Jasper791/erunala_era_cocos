@@ -4,6 +4,7 @@ import { decodeResponseProto, ResponseProto } from "./protocol/ResponseProto";
 import ServiceNetBasic from "./ServiceNetBasic";
 import HandleMgr from "./mgr/HandleMgr";
 import LogUtils from "../common/util/LogUtils";
+import SocketClient from "../common/socket/SocketClient";
 import UserTokenManager from "./mgr/UserTokenManager";
 import { LinkKit } from "../common/3rd/LinkKit";
 import { NET_CONST } from "../common/config/NetConfig";
@@ -42,6 +43,21 @@ let registered: boolean = false;
 let _tokenLoginAttempted: boolean = false;
 
 export default class LoginServiceNet extends ServiceNetBasic {
+
+  /** 本次打开游戏后是否已登录成功；没登录时断线不用重连 */
+  static loggedIn: boolean = false;
+
+  /**
+   * 登录和注册也走 WebSocket，所以在真正要发请求时才连接，进登录页时不连。
+   * 等玩家在钱包里签名期间连接可能因空闲被服务端断开，再次发送时会重新连上。
+   */
+  private static async ensureConnected(): Promise<boolean> {
+    const socket = SocketClient.ins;
+    if (!socket.isOpen) {
+      await socket.connect().catch((err) => LogUtils.error("连接服务器失败", err));
+    }
+    return socket.isOpen;
+  }
 
   private static registerHandlers(): void {
     if (registered) return;
@@ -94,6 +110,8 @@ export default class LoginServiceNet extends ServiceNetBasic {
         UserTokenManager.save(token, address, account);
         LinkKit.instance.token = token;
         LinkKit.instance.address = address;
+        LoginServiceNet.loggedIn = true;
+        SocketClient.ins.startHeartbeat();
         const resource: LoginResource = {
           gold: Number(dataObj.gold ?? 0),
           diamond: Number(dataObj.diamond ?? 0),
@@ -133,6 +151,9 @@ export default class LoginServiceNet extends ServiceNetBasic {
         }, 50);
         setTimeout(() => { clearInterval(check); r(); }, 10000);
       });
+    }
+    if (!await LoginServiceNet.ensureConnected()) {
+      return { success: false, networkError: true, msg: "网络连接失败，请检查网络后重试" };
     }
     return new Promise<LoginResult>((resolve) => {
       if (pendingLoginResolver) {
@@ -260,6 +281,9 @@ export default class LoginServiceNet extends ServiceNetBasic {
     if (!account || !password) {
       return { success: false, msg: "账号或密码不能为空" };
     }
+    if (!await LoginServiceNet.ensureConnected()) {
+      return { success: false, networkError: true, msg: "网络连接失败，请检查网络后重试" };
+    }
     return new Promise<LoginResult>((resolve) => {
       if (pendingRegisterResolver) {
         resolve({ success: false, msg: "注册请求处理中，请稍后重试" });
@@ -314,7 +338,9 @@ export default class LoginServiceNet extends ServiceNetBasic {
         resolve({ success: false, networkError: true, msg: "网络未连接，退出请求发送失败" });
       }
     });
-    // 无论服务端是否成功，本地一律清除登录态
+    // 无论服务端是否成功，本地一律清除登录态，并断开连接、停止心跳
+    LoginServiceNet.loggedIn = false;
+    SocketClient.ins.close();
     UserTokenManager.clear();
     LinkKit.instance.token = "";
     LinkKit.instance.address = "";

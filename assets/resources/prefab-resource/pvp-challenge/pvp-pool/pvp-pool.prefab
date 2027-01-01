@@ -1794,10 +1794,17 @@
     "__prefab": {
       "__id__": 81
     },
-    "scrollView": null,
-    "itemPrefab": null,
+    "scrollView": {
+      "__id__": 63
+    },
+    "itemPrefab": {
+      "__uuid__": "b81a473b-ad79-463e-af0c-9640197430b1",
+      "__expectedType__": "cc.Prefab"
+    },
     "emptyTip": null,
-    "totalLabel": null,
+    "totalLabel": {
+      "__id__": 7
+    },
     "_id": ""
   },
   {
@@ -1814,11 +1821,37 @@
     },
     "fileId": "43hFwmTUdGcrHERBg5409p",
     "instance": null,
-    "targetOverrides": null,
+    "targetOverrides": [
+      {
+        "__id__": 83
+      }
+    ],
     "nestedPrefabInstanceRoots": [
       {
         "__id__": 68
       }
+    ]
+  },
+  {
+    "__type__": "cc.TargetOverrideInfo",
+    "source": {
+      "__id__": 80
+    },
+    "sourceInfo": null,
+    "propertyPath": [
+      "emptyTip"
+    ],
+    "target": {
+      "__id__": 68
+    },
+    "targetInfo": {
+      "__id__": 84
+    }
+  },
+  {
+    "__type__": "cc.TargetInfo",
+    "localID": [
+      "3fBb1cGdZBjY+033NU8FrH"
     ]
   }
 ]

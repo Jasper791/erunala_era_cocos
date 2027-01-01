@@ -9,10 +9,18 @@ const { ccclass, property } = _decorator;
 const DECIMALS = 2;
 
 export interface EditFeeOptions {
-    /** 当前报名费，展示用的数量（不是最小单位） */
+    /** 当前报名费，展示用的数量（不是最小单位）；新发布时为默认选中的报名费 */
     current: number;
-    /** 币种，默认 ERA */
-    symbol?: string;
+    /** 新发布，不传为调整已有的报名费 */
+    isNew?: boolean;
+    /** 快捷档位，不传则用属性检查器里的 */
+    options?: number[];
+    /** 平台服务费比例，0.05 = 5%，不传则用属性检查器里的 */
+    serviceRate?: number;
+    /** 是否允许输入自定义金额，默认允许 */
+    allowCustom?: boolean;
+    /** 币种，来自接口 */
+    symbol: string;
     /** 点确认并通过校验后调用；抛错会提示原因 */
     onConfirm: (fee: number) => void | Promise<void>;
 }
@@ -23,7 +31,7 @@ export interface EditFeeOptions {
  *   PopupDialogManager.show({
  *       title: '调整报名费',
  *       contentPrefabPath: 'prefab-resource/pvp-challenge/formation/edit-fee-content',
- *       fill: node => node.getComponent(EditFeeContent)!.setData({ current: 10, onConfirm: fee => 调接口(fee) }),
+ *       fill: node => node.getComponent(EditFeeContent)!.setData({ current: 10, symbol: 'ERA', onConfirm: fee => 调接口(fee) }),
  *   });
  */
 @ccclass('EditFeeContent')
@@ -40,6 +48,9 @@ export class EditFeeContent extends Component {
 
     @property({ type: EditBox, tooltip: '自定义报名费，拖 custom/right/EditBox' })
     feeInput: EditBox | null = null;
+
+    @property({ type: Label, tooltip: '输入框右边的币种，拖 custom/right/symbol' })
+    symbolLabel: Label | null = null;
 
     @property({ tooltip: '最低报名费' })
     minFee = 1;
@@ -68,7 +79,7 @@ export class EditFeeContent extends Component {
 
     protected onLoad() {
         checkBindings('EditFeeContent', {
-            currentLabel: this.currentLabel, optionItem: this.optionItem, feeInput: this.feeInput, winLabel: this.winLabel,
+            currentLabel: this.currentLabel, optionItem: this.optionItem, feeInput: this.feeInput, symbolLabel: this.symbolLabel, winLabel: this.winLabel,
             serviceLabel: this.serviceLabel, confirmBtn: this.confirmBtn, confirmLabel: this.confirmLabel,
         });
         this.feeInput?.node.on(EditBox.EventType.TEXT_CHANGED, this.onInputChanged, this);
@@ -79,13 +90,17 @@ export class EditFeeContent extends Component {
     /** 可在节点加入场景前调用 */
     setData(opts: EditFeeOptions) {
         this._opts = opts;
+        if (opts.options?.length) this.options = opts.options;
+        if (opts.serviceRate !== undefined) this.serviceRate = opts.serviceRate;
+        if (this.feeInput) this.feeInput.enabled = opts.allowCustom !== false;
         setText(this.currentLabel, `当前 ${fmt(opts.current)} ${this.symbol}`);
+        setText(this.symbolLabel, this.symbol);
         this.createOptions();
         this.setFee(opts.current);
     }
 
     private get symbol(): string {
-        return this._opts?.symbol ?? 'ERA';
+        return this._opts?.symbol ?? '';
     }
 
     /** 输入框里的报名费，没填时是 NaN */
@@ -135,7 +150,15 @@ export class EditFeeContent extends Component {
         this._items.forEach((item, i) => item.setSelected(this.options[i] === fee));
         setText(this.winLabel, valid ? `${fmt(fee * 2 - service)} ${symbol}` : '--');
         setText(this.serviceLabel, valid ? `-${fmt(service)} ${symbol}` : '--');
-        setText(this.confirmLabel, valid ? `确认发布·缴纳${fmt(fee)} ${symbol}` : '确认发布');
+        setText(this.confirmLabel, this.confirmText(valid));
+    }
+
+    private confirmText(valid: boolean): string {
+        const { fee, symbol } = this;
+        if (this._opts?.isNew) return valid ? `确认发布·缴纳${fmt(fee)} ${symbol}` : '确认发布';
+        const diff = fee - (this._opts?.current ?? 0);
+        if (!valid || !diff) return '确认调整';
+        return `确认调整·${diff > 0 ? '补缴' : '退还'}${fmt(Math.abs(diff))} ${symbol}`;
     }
 
     // ================= 确认 =================
@@ -145,8 +168,8 @@ export class EditFeeContent extends Component {
         if (!opts || this._busy) return;
         const { fee } = this;
         const error = isNaN(fee) ? '请输入报名费'
-            : fee < this.minFee || fee > this.maxFee ? `报名费范围 ${this.minFee}–${this.maxFee} ${this.symbol}`
-            : fee === opts.current ? '报名费没有变化' : '';
+            : this.options.indexOf(fee) < 0 && (fee < this.minFee || fee > this.maxFee) ? `报名费范围 ${this.minFee}–${this.maxFee} ${this.symbol}`
+            : !opts.isNew && fee === opts.current ? '报名费没有变化' : '';
         if (error) return ToastManager.show(error);
 
         this.setBusy(true);
