@@ -82,7 +82,7 @@ export class PvpChallengeRecordItem extends BaseListItem<PvpRecordItemData> {
         if (this.resultIcon) this.resultIcon.node.active = data.isWin !== null;
         setFrame(this.resultIcon, data.isWin ? this.winFrame : this.loseFrame);
         setText(this.addrLabel, `vs ${shortAddress(data.address)}`);
-        setText(this.descLabel, `${formatTime(data.time)}·报名费${fmtAmount(data.fee)} ${symbol}${data.canReplay ? '·可回放' : ''}`);
+        setText(this.descLabel, `${formatTime(data.time)}·报名费${fmtAmount(data.fee)} ${symbol}`);
         setText(this.tipLabel, `净收益 ${symbol}`);
         setIncome(this.incomeLabel, data.income);
     }

@@ -209,7 +209,7 @@ export class PvpChallengePage extends Component {
             const record = node.getComponent(PvpRecordContent);
             if (!record) return this.missing(tab, 'PvpRecordContent');
             record.loader = pageNum => PvpChallengeService.queryRecords(pageNum);
-            record.onReplay = data => void this.replay(data);
+            // record.onReplay = data => void this.replay(data);
         }
     }
 
