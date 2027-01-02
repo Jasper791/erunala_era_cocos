@@ -1,7 +1,9 @@
 import { LinkKit } from "../../common/3rd/LinkKit";
 import { FORMATION_CONTRACT } from "../../common/config/contractConfig";
+import { envMode } from "../../common/config/NetConfig";
 import { chainInfo } from "../../resources/config-rerouce/chain-config";
 import UserTokenManager from "../../serviceNet/mgr/UserTokenManager";
+import PvpBattleServiceNet from "../../serviceNet/PvpBattleServiceNet";
 import ContractHelper from "../common/ContractHelper";
 import { isUint } from "../common/utils/number";
 import { WALLET_REJECTED_TEXT } from "../../common/util/WalletError";
@@ -24,6 +26,14 @@ const MAX_ELVES = 6;
 const MAX_HERO = 3;
 /** 钱包没响应时不能一直等，否则布阵页会卡在加载中 */
 const READ_TIMEOUT = 8000;
+/** 等接口返回合约地址的时间 */
+const ADDRESS_TIMEOUT = 5000;
+
+function withTimeout<T>(task: Promise<T>, ms: number, text: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(text)), ms); });
+  return Promise.race([task, timeout]).finally(() => clearTimeout(timer));
+}
 
 const UNIT = [
   { name: "unitId", type: "uint256" },
@@ -90,34 +100,44 @@ export default class FormationContract {
 
   // ================= 内部 =================
 
-  private static contract(): any {
-    return ContractHelper.contract(FORMATION_ABI, FORMATION_CONTRACT, "布阵合约");
+  /** 接口返回过的合约地址，取到后不再重复查询 */
+  private static cachedAddress = "";
+
+  /** 合约地址来自 11-14；只有开发环境没取到时才用写死的测试地址，其他环境直接报错，避免调用错误的合约 */
+  private static async address(): Promise<string> {
+    if (this.cachedAddress) return this.cachedAddress;
+    try {
+      const config = await withTimeout(PvpBattleServiceNet.queryConfig(), ADDRESS_TIMEOUT, "合约地址查询超时");
+      const address = config.contracts?.FormationStorage;
+      if (!address) throw new Error("接口没有返回布阵合约地址");
+      return this.cachedAddress = address;
+    } catch (err) {
+      if (envMode !== "dev") throw err;
+      console.warn("[FormationContract] 没有从 11-14 取到布阵合约地址，使用开发环境的默认地址", err);
+      return FORMATION_CONTRACT;
+    }
+  }
+
+  private static async contract(): Promise<any> {
+    return ContractHelper.contract(FORMATION_ABI, await this.address(), "布阵合约");
   }
 
   private static async read(method: string, field: string, owner = UserTokenManager.address): Promise<ChainFormation> {
     if (!owner) throw new Error("请先登录钱包");
     if (!LinkKit.instance.web3) throw new Error("钱包尚未初始化");
 
+    const contract = await this.contract();
     const query = async (): Promise<ChainFormation> => {
-      const data = await this.contract().methods[method](owner).call();
+      const data = await contract.methods[method](owner).call();
       // 合约返回定长数组，只有前 count 个有效
       const units = Array.from(data[field] as any[]).slice(0, Number(data.count)).map(u => ({
         unitId: String(u.unitId), row: Number(u.row), clo: Number(u.clo),
       }));
+      console.log(`[FormationContract] ${method} 合约 ${contract.options.address}，钱包 ${owner}，数量 ${data.count}，更新时间 ${data.updateTime}`);
       return { units, updateTime: Number(data.updateTime) };
     };
 
-    let timer: ReturnType<typeof setTimeout>;
-    try {
-      return await Promise.race([
-        query(),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("链上阵容查询超时")), READ_TIMEOUT);
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer!);
-    }
+    return withTimeout(query(), READ_TIMEOUT, "链上阵容查询超时");
   }
 
   private static async write(method: string, units: FormationUnit[], max: number, name: string): Promise<string> {
@@ -128,7 +148,7 @@ export default class FormationContract {
       // tuple[] 按 [unitId, row, clo] 传
       const input: any = units.map(u => [u.unitId, String(u.row), String(u.clo)]);
       return await ContractHelper.send({
-        contract: this.contract(), method, args: [input], from: wallet,
+        contract: await this.contract(), method, args: [input], from: wallet,
         loadingText: "请在钱包中确认布阵", waitReceipt: true,
       });
     } catch (err: any) {

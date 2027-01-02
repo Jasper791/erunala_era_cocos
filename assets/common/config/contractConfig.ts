@@ -25,8 +25,8 @@ export const WALLET_CONTRACT = {
 };
 
 /**
- * 布阵合约 FormationStorage（代理地址），完整 ABI 见 abis/FormationStorageAbi.json。
- * TODO【缺数据】目前只有开发环境地址，pre / prod 上线前需要按 envMode 区分。
+ * 布阵合约 FormationStorage 的开发环境地址（代理地址），完整 ABI 见 abis/FormationStorageAbi.json。
+ * 正常使用接口 11-14 返回的地址，只有开发环境没取到时才用它，见 FormationContract.address。
  */
 export const FORMATION_CONTRACT = "0xA431142cbEDE67b393a6543f0Eb7BD8b6417e700";
 

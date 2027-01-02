@@ -69,6 +69,16 @@ export function truncateAmount(amount: string, digits = 6): string {
   return cut ? `${whole}.${cut}` : whole;
 }
 
+/** 整理玩家输入的金额：去掉多余的 0 和末尾的小数点；格式不对或超过 decimals 位小数时返回 null */
+export function normalizeAmount(amount: string, decimals: number): string | null {
+  const match = /^(\d+)(?:\.(\d*))?$/.exec(amount.trim());
+  if (!match) return null;
+  const whole = trimZero(match[1]);
+  const fraction = (match[2] ?? "").replace(/0+$/, "");
+  if (fraction.length > decimals) return null;
+  return fraction ? `${whole}.${fraction}` : whole;
+}
+
 /** 展示金额 → 最小单位，例如 ("1.5", 18) → "1500000000000000000"；多出的小数直接截断 */
 export function parseUnits(amount: string, decimals: number): string {
   const text = amount.trim();

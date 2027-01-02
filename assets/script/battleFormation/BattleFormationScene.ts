@@ -6,6 +6,7 @@ import { CategoryFilters } from '../../resources/prefab-resource/category-filter
 import { FormationItemContent } from '../../resources/prefab-resource/battle-formation/FormationItemContent';
 import { ElveData, ElveItem, ElveLevel } from '../../resources/prefab-resource/elves/elves-item/ElveItem';
 import { EmptyTip } from '../../resources/prefab-resource/empty-tip/EmptyTip';
+import { setFooterButton } from '../mining/components/FooterButton';
 import { FightType } from '../../resources/prefab-resource/level/fight/FightType';
 import { MainPageFooter } from '../../resources/prefab-resource/main-page-footer/MainPageFooter';
 import { LoadingManager } from '../../resources/prefab-resource/loading/LoadingManager';
@@ -60,7 +61,8 @@ function starToElveLevel(star: number): ElveLevel {
  * - 拖格子里的精灵到另一个格子：移动 / 互换
  * - 底部按五行筛选只影响列表显示，不影响已上阵的精灵
  * 可以放在 BattleFormation 场景里，也可以用 BattleFormationScene.open() 叠在别的页面上。
- * 加载、保存、报名的业务逻辑按「布阵类型」分开：PveFormationLogic、PvpFormationLogic
+ * 加载、保存、报名的业务逻辑按「布阵类型」分开：PveFormationLogic、PvpFormationLogic。
+ * PVP 只能从已有布阵里选精灵，不能换位置，见 FormationLogic 的 fixedPosition、readonlyText
  */
 @ccclass('BattleFormationScene')
 export class BattleFormationScene extends Component {
@@ -73,11 +75,8 @@ export class BattleFormationScene extends Component {
     @property({ type: ScrollView, tooltip: '精灵列表 PageBody' })
     scrollView: ScrollView | null = null;
 
-    @property({ type: Node, tooltip: '保存布阵按钮 confirm-btn' })
+    @property({ type: Node, tooltip: '底部唯一的按钮 confirm-btn，文字和点击动作由脚本按场景切换' })
     saveButton: Node | null = null;
-
-    @property({ type: Node, tooltip: '报名并开战按钮 Sign-up-btn，只在 PVP 显示' })
-    signUpButton: Node | null = null;
 
     @property({ type: MainPageFooter, tooltip: '底部栏 Footer/footer，叠在别的页面上时点返回关闭自己；不拖会自动查找' })
     footer: MainPageFooter | null = null;
@@ -104,6 +103,9 @@ export class BattleFormationScene extends Component {
     private placed: (FormationEntry | null)[] = [];   // 下标即格子，保存前只改这里
     private cards: ListCard[] = [];
     private defaultIcon: SpriteFrame | null = null;
+    /** 固定站位时，每只精灵原来的格子 */
+    private homes = new Map<FormationEntry, number>();
+    private emptyText = '暂无精灵';
     private logic: FormationLogic | null = null;
     private anim: PageSlideAnim | null = null;
     private closing = false;
@@ -162,14 +164,8 @@ export class BattleFormationScene extends Component {
             if (this.saveButton) console.warn(`[BattleFormation] saveButton 绑定的 ${this.saveButton.name} 没有 Button，改用 confirm-btn`);
             this.saveButton = this.findByName(root, 'confirm-btn');
         }
-        if (!this.saveButton?.getComponent(Button)) console.error('[BattleFormation] 没有找到保存按钮 confirm-btn');
-        if (this.saveButton) this.saveButton.active = !!this.logic.save;
+        if (!this.saveButton?.getComponent(Button)) console.error('[BattleFormation] 没有找到底部按钮 confirm-btn');
 
-        if (this.signUpButton) {
-            this.signUpButton.active = !!this.logic.signUp;
-            const label = this.signUpButton.getComponentInChildren(Label);
-            if (label && this.logic.submitText) label.string = this.logic.submitText;
-        } else if (this.logic.signUp) console.error('[BattleFormation] 请在属性检查器中绑定 signUpButton');
 
         if (!this.emptyTip) this.emptyTip = this.findByName(root, 'EmptyTip')?.getComponent(EmptyTip) ?? null;
         if (this.emptyTip) {
@@ -199,13 +195,25 @@ export class BattleFormationScene extends Component {
             // 手指在格子外松开时触发的是 CANCEL
             slot.on(Node.EventType.TOUCH_CANCEL, (e: EventTouch) => this.onSlotEnd(i, e, false), this);
         });
-        this.saveButton?.on(Button.EventType.CLICK, this.onSaveClick, this);
-        this.signUpButton?.on(Button.EventType.CLICK, this.onSignUpClick, this);
+        this.saveButton?.on(Button.EventType.CLICK, this.onButtonClick, this);
         this.refreshSlots();
     }
 
     protected start() {
         void this.reload();
+    }
+
+    /**
+     * 底部只有一个按钮，文字按场景切换：PVE 保存布阵，PVP 发布布阵 / 报名并开战。
+     * 没有上阵的精灵、或者还没加载完时置灰；只读页会显示被占用的精灵，这些不算。
+     */
+    private refreshButton() {
+        const button = this.saveButton?.getComponent(Button);
+        const { save, signUp, submitText, readonlyText } = this.logic!;
+        if (!button) return;
+        button.node.active = !!save || !!signUp;
+        const enabled = this.ready && this.placed.some(entry => entry && !(readonlyText && entry.busy));
+        setFooterButton(button, enabled, save ? '保存布阵' : submitText ?? '报名并开战');
     }
 
     // ================= 数据 =================
@@ -232,6 +240,7 @@ export class BattleFormationScene extends Component {
         if (!this.isValid) return;   // 已离开页面，不再提示
         if (state.warning) ToastManager.show(state.warning);
 
+        this.emptyText = state.emptyText ?? '暂无精灵';
         this.entries = state.elves.map(elf => this.toEntry(elf));
         this.restorePlaced(state.units);
         this.ready = true;
@@ -287,6 +296,14 @@ export class BattleFormationScene extends Component {
             if (empty < 0) break;
             this.placed[empty] = entry;
         }
+        if (!this.logic?.fixedPosition) return;
+        this.homes.clear();
+        this.placed.forEach((entry, i) => {
+            if (!entry) return;
+            this.homes.set(entry, i);
+            // 占用中的不能出战；只读时要显示完整布阵，所以保留
+            if (entry.busy && !this.logic!.readonlyText) this.placed[i] = null;
+        });
     }
 
     // ================= 列表 =================
@@ -325,7 +342,7 @@ export class BattleFormationScene extends Component {
         console.log(`[BattleFormation] 列表显示 ${entries.length} / ${this.entries.length} 只，五行筛选：${ELVES_ATTR_NAME[this.filterIndex - 1] ?? '全部'}`);
         if (this.emptyTip) {
             const attrName = this.entries.length ? ELVES_ATTR_NAME[this.filterIndex - 1] : '';
-            this.emptyTip.setMessage(attrName ? `暂无${attrName}属性的精灵` : '暂无精灵');
+            this.emptyTip.setMessage(attrName ? `暂无${attrName}属性的精灵` : this.emptyText);
             this.emptyTip.node.active = entries.length === 0;
         }
         const content = this.scrollView?.content;
@@ -391,6 +408,7 @@ export class BattleFormationScene extends Component {
     private onCardClick(entry: FormationEntry) {
         // 点击后卡片会先自己切换勾选，没能上阵时要按实际阵容还原
         if (!this.canEdit()) {
+            if (this.ready && this.logic?.readonlyText) ToastManager.show(this.logic.readonlyText);
             this.refreshSelected();
             return;
         }
@@ -398,7 +416,7 @@ export class BattleFormationScene extends Component {
         if (index >= 0) {
             this.placed[index] = null;
         } else {
-            const empty = this.placed.indexOf(null);
+            const empty = this.homes.get(entry) ?? this.placed.indexOf(null);
             if (empty < 0) {
                 ToastManager.show(`最多上阵 ${this.slots.length} 只精灵`);
                 this.refreshSelected();
@@ -440,6 +458,7 @@ export class BattleFormationScene extends Component {
             const total = this.placed.reduce((sum, e) => sum + (e ? elfPowerOf(e.raw) : 0), 0);
             this.powerLabel.string = `战力：${total}`;
         }
+        this.refreshButton();
     }
 
     private createContent(slot: Node): FormationItemContent | null {
@@ -462,7 +481,7 @@ export class BattleFormationScene extends Component {
     }
 
     private onSlotMove(index: number, e: EventTouch) {
-        if (this.dragIndex !== index) return;
+        if (this.dragIndex !== index || this.logic?.fixedPosition) return;
         const from = e.getUIStartLocation(), to = e.getUILocation();
         const dx = to.x - from.x, dy = to.y - from.y;
         if (!this.dragging) {
@@ -509,12 +528,10 @@ export class BattleFormationScene extends Component {
 
     // ================= 保存 / 报名 =================
 
-    private onSaveClick() {
-        void this.submit(units => LoadingManager.run(() => this.logic!.save!(units, this.placedQueue()), '保存中'));
-    }
-
-    private onSignUpClick() {
-        void this.submit(units => this.logic!.signUp!(units, this.placedQueue()));
+    private onButtonClick() {
+        const logic = this.logic!;
+        if (logic.save) void this.submit(units => LoadingManager.run(() => logic.save!(units, this.placedQueue()), '保存中'));
+        else if (logic.signUp) void this.submit(units => logic.signUp!(units, this.placedQueue()));
     }
 
     /** 检查阵容后执行，期间不能改阵容；失败时页面上的选择保留，可以直接重试 */
@@ -560,7 +577,7 @@ export class BattleFormationScene extends Component {
     // ================= 工具 =================
 
     private canEdit(): boolean {
-        return this.ready && !this.saving;
+        return this.ready && !this.saving && !this.logic?.readonlyText;
     }
 
     private findByName(root: Node, name: string): Node | null {

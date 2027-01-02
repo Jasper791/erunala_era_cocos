@@ -18,6 +18,8 @@ export interface FormationState {
     units: FormationUnit[];
     /** 部分数据加载失败时的提示 */
     warning?: string;
+    /** 列表为空时显示的文字，不传显示「暂无精灵」 */
+    emptyText?: string;
 }
 
 /**
@@ -28,13 +30,19 @@ export interface FormationLogic {
     /** current 为页面上现有的阵容，查询失败时可以沿用 */
     load(current: FormationUnit[]): Promise<FormationState>;
 
-    /** 保存布阵，返回提示文字，失败抛错；没有实现时不显示保存按钮。queue 是带站位的完整精灵数据，和 units 一一对应 */
+    /** 保存布阵，返回提示文字，失败抛错；实现了它，底部按钮就是「保存布阵」。queue 是带站位的完整精灵数据，和 units 一一对应 */
     save?(units: FormationUnit[], queue: ElvesCreateData[]): Promise<string>;
 
-    /** signUp 按钮的文字，不传则用预制体上的 */
+    /** 只能选哪些精灵出战，不能换位置：不能拖动，重新上阵时回到原来的格子 */
+    readonly fixedPosition?: boolean;
+
+    /** 有值时阵容只能看不能改，点击精灵时提示这段文字 */
+    readonly readonlyText?: string;
+
+    /** 执行 signUp 时底部按钮的文字，不传显示「报名并开战」 */
     submitText?: string;
 
-    /** 报名开战、发布布阵等，返回提示文字（空串不提示），失败抛错；Loading 自己处理。没有实现时不显示按钮 */
+    /** 报名开战、发布布阵等，返回提示文字（空串不提示），失败抛错；Loading 自己处理。save 和 signUp 都没有实现时不显示按钮 */
     signUp?(units: FormationUnit[], queue: ElvesCreateData[]): Promise<string>;
 }
 

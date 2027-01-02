@@ -17,7 +17,13 @@ const DEFENSE_ABI = [
   abiMethod("closeTable", ["uint256"]),
 ];
 
-/** 同步布阵、授权上链后，服务端可能晚几秒才读到 */
+/**
+ * 挑战时合约会跑战斗引擎，消耗随随机种子变化，钱包估算的值可能偏小导致失败，
+ * 《防守布阵与组队战V2流程说明》要求固定 3,500,000。其他方法按钱包估算。
+ */
+const CHALLENGE_GAS = 3500000;
+
+/** 布阵、授权上链后，服务端可能晚几秒才读到 */
 const RECHECK_INTERVAL = 2000;
 const RECHECK_TIMES = 10;
 
@@ -25,7 +31,7 @@ interface Operation {
   action: string;
   method: "createTable" | "challenge" | "updateEntryFee" | "closeTable";
   check: () => Promise<PvpCheck>;
-  /** 需要同步到链上的阵容 */
+  /** 出战或防守的阵容，来自链上布阵 */
   units?: FormationUnit[];
   /** 应付金额（最小单位），和服务端返回的 needPay 不一致时不发交易 */
   pay: (check: PvpCheck, toUnits: (amount: string) => string) => string;
@@ -43,7 +49,8 @@ export interface DefenseReceipt {
 
 /**
  * 防守合约 DefenseService：发布、挑战、调整报名费、下架。每个操作的步骤都一样：
- * 预检查 → 同步布阵（需要时）→ 授权（需要时）→ 重新检查 → 模拟执行 → 钱包签名 → 等待上链。
+ * 预检查 → 授权（需要时）→ 重新检查 → 模拟执行 → 钱包签名 → 等待上链。
+ * 阵容只用链上已有的布阵，这里不会改布阵；要换阵容去布阵页保存。
  * 合约地址、币种、金额都来自预检查；中途有变化就停止，不会按新价格付款。
  */
 export default class DefenseContract {
@@ -60,8 +67,7 @@ export default class DefenseContract {
       args: check => [tableId, units.map(u => u.unitId), String(check.tradeTypeId)],
       confirm: check => ({
         title: "报名并开战",
-        message: `报名费：${fee} ${check.symbol}\n获胜净赚：${check.winProfit} ${check.symbol}`
-          + (check.needSyncFormation ? "\n需要先同步布阵，会覆盖当前链上布阵" : ""),
+        message: `报名费：${fee} ${check.symbol}\n获胜净赚：${check.winProfit} ${check.symbol}`,
       }),
     });
   }
@@ -151,9 +157,8 @@ export default class DefenseContract {
 
     let check = first;
     if (check.needSyncFormation) {
-      if (!op.units) throw new Error("请先保存布阵");
-      await FormationContract.setElvesFormation(op.units);
-      check = await this.recheck(op, c => !c.needSyncFormation, "布阵已上链，服务器还在同步，请稍后再试");
+      // 阵容就是从链上读的，还提示要同步说明服务端没跟上，等它读到即可
+      check = await this.recheck(op, c => !c.needSyncFormation, "服务器还没同步到最新的布阵，请稍后再试");
       assertSame(check);
     }
     if (token && amount !== "0" && check.needApprove) {
@@ -163,6 +168,8 @@ export default class DefenseContract {
     }
     if (!this.isReady(check)) throw new Error(check.reason || `当前无法${op.action}`);
 
+    if (op.method === "createTable") await this.assertFormation(op.units);
+
     const contract = ContractHelper.contract(DEFENSE_ABI, check.spender, "防守合约");
     const args = op.args(check, toUnits);
     const value = token ? "0" : amount;
@@ -171,9 +178,17 @@ export default class DefenseContract {
     await contract.methods[op.method](...args).call({ from: wallet, value });
     const hash = await ContractHelper.send({
       contract, method: op.method, args, from: wallet, value,
+      gas: op.method === "challenge" ? CHALLENGE_GAS : undefined,
       loadingText: `请在钱包中确认${op.action}`, waitReceipt: true,
     });
     return { hash, check };
+  }
+
+  /** createTable 不传精灵编号，合约直接锁定整套链上布阵，所以发布前要确认和玩家看到的一致 */
+  private static async assertFormation(units: FormationUnit[] = []): Promise<void> {
+    const keyOf = (list: FormationUnit[]) => list.map(u => `${u.unitId}-${u.row}-${u.clo}`).sort().join(",");
+    const chain = await FormationContract.getElvesFormation();
+    if (keyOf(chain.units) !== keyOf(units)) throw new Error("链上布阵已变化，请返回重新打开发布页");
   }
 
   /** 重新预检查，直到服务端读到刚才上链的结果；接口报错直接抛出 */
@@ -190,7 +205,7 @@ export default class DefenseContract {
     return (check.canChallenge ?? check.canSubmit) === true;
   }
 
-  /** 只差同步布阵或授权时可以继续，其他问题直接提示 */
+  /** 只差服务端同步布阵或授权时可以继续，其他问题直接提示 */
   private static assertUsable(check: PvpCheck): void {
     if (!check.balanceEnough) throw new Error(`余额不足，需要 ${check.needPay} ${check.symbol}`);
     if (!this.isReady(check) && !check.needSyncFormation && !check.needApprove) {
@@ -201,6 +216,8 @@ export default class DefenseContract {
   private static friendly(err: any, action: string): string {
     const msg = String(err?.message ?? err ?? "");
     if (ContractHelper.isRejected(err)) return WALLET_REJECTED_TEXT;
+    // 已经确定失败的要先判断，不能提示成“未确认”
+    if (ContractHelper.isReverted(err)) return `${action}失败：链上执行未通过，资金没有变动，只消耗了网络费用，请刷新后重试`;
     if (/交易哈希/.test(msg)) return `${action}结果未确认，请在钱包中核对交易，勿重复操作`;
     if (/insufficient funds|insufficient native/i.test(msg)) return "钱包主币不足以支付费用和网络费用";
     if (/revert/i.test(msg)) {

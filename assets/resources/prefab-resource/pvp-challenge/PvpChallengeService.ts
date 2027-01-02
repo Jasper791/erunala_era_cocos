@@ -98,6 +98,7 @@ export default class PvpChallengeService {
             elves: (defense.elves ?? []).map(toCard),
             fee: defense.entryFee ?? 0,
             symbol: defense.symbol ?? '',
+            tradeTypeId: String(defense.tradeTypeId ?? ''),
             feeRate: defense.feeRate,
             challenged: defense.challengeCount ?? 0,
             wins: defense.winCount ?? 0,

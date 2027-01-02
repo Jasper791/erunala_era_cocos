@@ -16,6 +16,8 @@ export interface MyFormationItemData {
     fee: number | string;
     /** 币种，来自接口 */
     symbol: string;
+    /** 币种编号，调整报名费时用它找对应的规则 */
+    tradeTypeId: string;
     /** 手续费百分数，5 表示 5% */
     feeRate?: number;
     /** 被挑战次数 */
@@ -33,7 +35,7 @@ export interface MyFormationItemData {
  *   const item = node.getComponent(MyFormationItem)!;
  *   item.onEditFee = data => this.editFee(data);
  *   item.onDelete = data => this.deleteFormation(data);   // 二次确认由页面处理
- *   item.setData({ id: 1, power: 249355, elves, fee: 10, challenged: 26, wins: 17, losses: 9, income: 63, symbol: 'ERA' });
+ *   item.setData({ id: 1, power: 249355, elves, fee: 10, challenged: 26, wins: 17, losses: 9, income: 63, symbol: 'ERA', tradeTypeId: '2' });
  */
 @ccclass('MyFormationItem')
 export class MyFormationItem extends BaseListItem<MyFormationItemData> {
@@ -52,6 +54,9 @@ export class MyFormationItem extends BaseListItem<MyFormationItemData> {
 
     @property({ type: Label, tooltip: '报名费，拖 fee/fee-item/Label' })
     feeLabel: Label | null = null;
+
+    @property({ type: Label, tooltip: '可选：「报名费 币种」文字，拖 fee/fee-item/Label-001，不拖自动查找' })
+    feeTipLabel: Label | null = null;
 
     @property({ type: Label, tooltip: '被挑战次数，拖 fee/fee-item-001/Label' })
     challengedLabel: Label | null = null;
@@ -94,6 +99,8 @@ export class MyFormationItem extends BaseListItem<MyFormationItemData> {
         if (!data) return;
         setText(this.powerLabel, fmt(Number(data.power), 0));
         setText(this.feeLabel, fmtAmount(data.fee));
+        this.feeTipLabel ??= this.feeLabel?.node.parent?.getChildByName('Label-001')?.getComponent(Label) ?? null;
+        setText(this.feeTipLabel, `报名费 ${data.symbol}`);
         setText(this.challengedLabel, String(data.challenged));
         setText(this.recordLabel, `${data.wins}胜 ${data.losses}负`);
         setIncome(this.incomeLabel, data.income);

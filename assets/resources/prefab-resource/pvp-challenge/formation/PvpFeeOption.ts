@@ -5,7 +5,7 @@ const { ccclass, property } = _decorator;
 
 const SELECTED_COLOR = new Color(255, 255, 255);
 
-/** 一个报名费档位，挂在 select-item 上，由 EditFeeContent 复制出每个档位 */
+/** 一个选项（报名费档位或币种），挂在 select-item 上，由 EditFeeContent 复制出每个选项 */
 @ccclass('PvpFeeOption')
 export class PvpFeeOption extends Component {
 
@@ -28,8 +28,9 @@ export class PvpFeeOption extends Component {
         });
     }
 
-    init(value: number, symbol: string) {
-        setText(this.valueLabel, String(value));
+    /** symbol 传空串时不显示第二行 */
+    init(value: string, symbol: string) {
+        setText(this.valueLabel, value);
         setText(this.symbolLabel, symbol);
         this.setSelected(false);
     }

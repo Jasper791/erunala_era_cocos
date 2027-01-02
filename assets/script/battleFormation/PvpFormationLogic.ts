@@ -3,90 +3,83 @@ import BagServiceNet, { BagAssetType } from '../../serviceNet/BagServiceNet';
 import type { BagAsset } from '../../serviceNet/BagServiceNet';
 import ElvesServiceNet, { ElvesUseScene } from '../../serviceNet/ElvesServiceNet';
 import UserTokenManager from '../../serviceNet/mgr/UserTokenManager';
-import FormationService from '../common/FormationService';
 import { elvesStatusOf, toElvesRaw } from '../elves/ElvesView';
+import FormationContract from './FormationContract';
 import type { FormationUnit } from './FormationContract';
-import { ChainFormationSync } from './FormationLogic';
-import type { FormationLogic, FormationState } from './FormationLogic';
+import type { FormationElf, FormationLogic, FormationState } from './FormationLogic';
 
 const PAGE_SIZE = 100;
 
+/** challenge 挑战别人：从布阵里选几只出战；publish 发布防守：合约固定使用整套布阵，不能选 */
+export type PvpFormationMode = 'challenge' | 'publish';
+
+type SubmitHandler = (units: FormationUnit[], queue: ElvesCreateData[]) => Promise<void>;
+
 /**
- * PVP 布阵：只列出 3-5（scene=2）返回的可出战精灵，显示链上阵容。
- * 挑战别人和发布防守共用，区别只在按钮文字和点击后做什么，由打开页面的地方传入。
- * 阵容在报名或发布时按需同步到链上，不改 PVE 用的本地阵容和 14-1。
+ * PVP 选择阵容。和 PVE 共用链上的同一份布阵，这里只读取，不会修改；
+ * 设置布阵、换精灵或站位，都从主页的「布阵」进去改。
  */
 export class PvpFormationLogic implements FormationLogic {
-    private chain = new ChainFormationSync();
+    readonly fixedPosition = true;
+    readonly submitText: string;
+    readonly readonlyText?: string;
+
+    /** 链上布阵，提交时的站位以它为准 */
+    private formation: FormationUnit[] = [];
+    /** 布阵里被占用的精灵数量 */
+    private busyCount = 0;
 
     constructor(
-        readonly submitText = '报名并开战',
-        private readonly onSubmit: ((units: FormationUnit[], queue: ElvesCreateData[]) => Promise<void>) | null = null,
-    ) { }
+        private readonly mode: PvpFormationMode = 'challenge',
+        private readonly onSubmit: SubmitHandler | null = null,
+    ) {
+        this.submitText = mode === 'publish' ? '发布布阵' : '报名并开战';
+        if (mode === 'publish') this.readonlyText = '发布会使用整套布阵，要换阵容请到主页的「布阵」修改';
+    }
 
-    async load(current: FormationUnit[]): Promise<FormationState> {
-        const [list, chainUnits, saved] = await Promise.all([
-            this.queryElves(),
-            this.chain.read(),
-            FormationService.querySavedFormation().catch((e): null => {
-                console.warn('[BattleFormation] 查询已保存布阵失败', e);
-                return null;
-            }),
-        ]);
-        // 要显示的阵容：链上 → 14-2 已保存的 → 都没查到时保留页面原有的
-        let units = chainUnits?.length ? chainUnits : saved?.elves ?? [];
-        if (!units.length && !(chainUnits && saved)) units = current;
-        this.logLoaded(list, chainUnits, saved?.elves ?? null, units);
-        return {
-            // 接口已经过滤掉占用中的精灵，返回的都能上阵
-            elves: list.map(vo => ({ raw: toElvesRaw(vo), busy: false, statusText: '' })),
-            units,
-            warning: chainUnits ? '' : '链上阵容读取失败，请核对阵容',
-        };
+    async load(): Promise<FormationState> {
+        const [chain, list] = await Promise.all([FormationContract.getElvesFormation(), this.queryElves()]);
+        const usable = new Map(list.map(vo => [vo.assetId, vo] as [string, BagAsset]));
+        const elves = await Promise.all(chain.units.map(u => this.toElf(u.unitId, usable.get(u.unitId))));
+        this.formation = chain.units;
+        this.busyCount = elves.filter(elf => elf.busy).length;
+        this.logLoaded(list, elves);
+        return { elves, units: chain.units, warning: this.warningText(), emptyText: '还没有布阵，请先到主页的「布阵」设置' };
     }
 
     async signUp(units: FormationUnit[], queue: ElvesCreateData[]): Promise<string> {
         if (!this.onSubmit) return '请先在挑战池选择对手';
-        await this.onSubmit(units, queue);
+        if (this.mode === 'publish') {
+            if (this.busyCount) throw new Error(this.warningText());
+            await this.onSubmit(this.formation, queue);
+            return '';
+        }
+        // 界面只有两列，格子不一定等于链上站位，按编号取回链上的
+        const picked = this.formation.filter(f => units.some(u => u.unitId === f.unitId));
+        await this.onSubmit(picked, queue);
         return '';
     }
 
-    // ================= 日志 =================
-
-    /** 打印列表和阵容的来源；列表为空或阵容里有精灵不可用时，再查背包说明原因 */
-    private logLoaded(list: BagAsset[], chain: FormationUnit[] | null, saved: FormationUnit[] | null, units: FormationUnit[]) {
-        const idsOf = (items: FormationUnit[] | null) => items ? `[${items.map(u => u.unitId).join(', ')}]` : '查询失败';
-        console.log(`[PvpFormation] 钱包 ${UserTokenManager.address}，可出战精灵 ${list.length} 只：[${list.map(vo => vo.assetId).join(', ')}]`);
-        console.log(`[PvpFormation] 链上阵容 ${idsOf(chain)}，14-2 已保存阵容 ${idsOf(saved)}，使用 ${idsOf(units)}`);
-        const usable = new Set(list.map(vo => vo.assetId));
-        const dropped = units.filter(u => !usable.has(u.unitId));
-        if (dropped.length) console.warn(`[PvpFormation] 阵容里这些精灵不在 3-5 的结果里，不会显示在格子上：${idsOf(dropped)}`);
-        if (!list.length || dropped.length) void this.logExcluded(usable);
+    private warningText(): string {
+        const { busyCount, formation } = this;
+        if (!busyCount) return '';
+        if (this.mode === 'publish') return `布阵里有 ${busyCount} 只精灵被占用，请先到主页的「布阵」调整`;
+        return busyCount === formation.length ? '布阵里的精灵都被占用，请先到主页的「布阵」调整' : '';
     }
 
-    /** 3-5 不返回排除原因，用背包 15-1 的状态对照。只写日志，不影响页面 */
-    private async logExcluded(usable: Set<string>) {
+    /** vo 为 3-5 返回的数据；没有说明被占用，再查背包取名称和状态 */
+    private async toElf(unitId: string, vo?: BagAsset): Promise<FormationElf> {
+        if (vo) return { raw: toElvesRaw(vo), busy: false, statusText: '' };
+        let detail: BagAsset = { assetType: BagAssetType.Elves, assetId: unitId, quantity: '1' };
         try {
-            const bag = await BagServiceNet.queryPage(BagAssetType.Elves, 1, PAGE_SIZE);
-            if (!bag.total) {
-                console.warn('[PvpFormation] 背包 15-1 里也没有精灵：当前钱包没有精灵，或服务端还没同步');
-                return;
-            }
-            const excluded = bag.list.filter(vo => !usable.has(vo.assetId));
-            console.warn(`[PvpFormation] 背包共 ${bag.total} 只（已查 ${bag.list.length} 只），其中 ${excluded.length} 只没有被 3-5 返回：`);
-            excluded.forEach(vo => {
-                const status = elvesStatusOf(vo);
-                const reason = status ? `${status.name}（status=${status.code}）` : '背包显示空闲，需要后端确认 3-5 为什么没返回';
-                console.warn(`[PvpFormation]   #${vo.assetId} ${vo.name ?? ''}：${reason}，miningStatus=${vo.miningStatus}，wear=${vo.wear}`);
-            });
+            detail = await BagServiceNet.queryDetail(BagAssetType.Elves, unitId);
         } catch (e) {
-            console.warn('[PvpFormation] 查询背包失败，无法对照排除原因', e);
+            console.warn(`[PvpFormation] 查询精灵 #${unitId} 失败，只显示编号对应的本地数据`, e);
         }
+        return { raw: toElvesRaw(detail), busy: true, statusText: elvesStatusOf(detail)?.name ?? '占用中' };
     }
 
-    // ================= 内部 =================
-
-    /** 全部页；翻页期间数据可能变动，按编号去重 */
+    /** 3-5（scene=2）返回的可出战精灵，全部页；翻页期间数据可能变动，按编号去重 */
     private async queryElves(): Promise<BagAsset[]> {
         const result = new Map<string, BagAsset>();
         for (let pageNum = 1; ; pageNum++) {
@@ -95,5 +88,13 @@ export class PvpFormationLogic implements FormationLogic {
             page.list.forEach(vo => result.set(vo.assetId, vo));
             if (!page.list.length || pageNum * page.size >= page.total) return Array.from(result.values());
         }
+    }
+
+    private logLoaded(list: BagAsset[], elves: FormationElf[]) {
+        console.log(`[PvpFormation] 钱包 ${UserTokenManager.address}，可出战精灵 ${list.length} 只：[${list.map(vo => vo.assetId).join(', ')}]`);
+        console.log(`[PvpFormation] 链上布阵 ${this.formation.length} 只：`, this.formation);
+        elves.filter(elf => elf.busy).forEach(({ raw, statusText }) => {
+            console.warn(`[PvpFormation] 布阵里的 #${raw.serverId} 不在 3-5 的结果里，不能出战，背包状态：${statusText}`);
+        });
     }
 }

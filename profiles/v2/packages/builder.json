@@ -209,7 +209,7 @@
         "progress": 1,
         "state": "success",
         "stage": "build",
-        "message": "2027-1-2 16:34:36 build success in 2 min 21 s!",
+        "message": "2027-1-2 17:35:39 build success in 1 min 40 s!",
         "detailMessage": "TypeError: Cannot read property 'constructor' of null\r    at Function._findComponents (D:\\worktools\\Cocos-Creator\\Creator\\Creator\\3.8.4\\resources\\resources\\3d\\engine\\bin\\.cache\\dev\\editor\\bundled\\inde...",
         "options": {
           "name": "erunala_era_cocos",
@@ -391,12 +391,12 @@
           "__version__": "1.3.8",
           "__version": "1.3.8",
           "buildMode": "normal",
-          "__builderUiTaskNavigation": "mye5y81p-xxx26qrvwhd:3",
-          "__builderUiTaskTime": 1798878734878,
+          "__builderUiTaskNavigation": "mye85mmv-xodod5jpwf:3",
+          "__builderUiTaskTime": 1798882438951,
           "logDest": "project://temp/builder/log/web-mobile2026-12-16 10-06.log",
           "taskId": "1797386791782"
         },
-        "time": "2027-1-2 16:32:14",
+        "time": "2027-1-2 17:33:58",
         "dirty": false
       }
     }

@@ -50,6 +50,8 @@ export interface SendOptions {
   from: string;
   /** 附带的主币（最小单位），默认 0 */
   value?: string;
+  /** 固定的 gasLimit；不传时由钱包估算 */
+  gas?: number;
   /** 等待签名时的 Loading 文字 */
   loadingText?: string;
   /** true：等交易上链成功才返回；默认广播后立即返回哈希，结果由 poll 查询 */
@@ -110,11 +112,11 @@ export default class ContractHelper {
 
   /** 玩家钱包签名并发送交易，返回交易哈希；玩家拒签时抛出的错误可用 isRejected 判断 */
   static send(options: SendOptions): Promise<string> {
-    const { contract, method, args = [], from, value = "0", loadingText, waitReceipt = false } = options;
+    const { contract, method, args = [], from, value = "0", gas, loadingText, waitReceipt = false } = options;
     if (loadingText) this.setLoadingText(loadingText);
     return new Promise<string>((resolve, reject) => {
       let txHash = "";
-      const tx = contract.methods[method](...args).send({ from, value });
+      const tx = contract.methods[method](...args).send(gas ? { from, value, gas } : { from, value });
       tx.on("transactionHash", (hash: string) => {
         txHash = hash;
         this.setLoadingText("等待链上确认");
@@ -153,6 +155,11 @@ export default class ContractHelper {
   static isRejected(err: any): boolean {
     // send 抛出的错误带交易哈希时，交易已经发出去了，不算取消
     return !/交易哈希/.test(String(err?.message ?? "")) && isWalletRejected(err);
+  }
+
+  /** 交易已经上链但执行失败（合约回滚或 gas 用尽）：资金没有变动，只消耗了网络费用 */
+  static isReverted(err: any): boolean {
+    return err?.reverted === true;
   }
 
   // ================= 余额与授权 =================
@@ -283,6 +290,8 @@ export default class ContractHelper {
     const rejected = !txHash && isWalletRejected(err);
     const error: any = new Error(rejected ? WALLET_REJECTED_TEXT : `${message}${txHash ? `，交易哈希：${txHash}` : ""}`);
     error.code = rejected ? WALLET_REJECTED_CODE : txHash ? undefined : err?.code;
+    // 等待超时等错误没有失败的回执，不算回滚，结果仍然未知
+    error.reverted = !!txHash && (err?.receipt?.status === false || /reverted by the EVM|ran out of gas/i.test(message));
     return error;
   }
 }

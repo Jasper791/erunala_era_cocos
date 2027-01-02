@@ -229,15 +229,27 @@ export interface PvpMyDefense extends Partial<PvpQuote> {
   totalProfit?: string;
 }
 
-/** 11-14 玩法配置，只列出用到的字段 */
-export interface PvpConfig {
+/** 11-14 的支付币种，每个币种有自己的报名费规则；不能建桌时规则字段可能为空 */
+export interface PvpTradeType extends PvpCoin {
+  /** 是否允许建桌和调价 */
+  canCreate: boolean;
   /** 快捷报名费 */
-  feeOptions: string[];
-  allowCustomFee: boolean;
+  feeOptions?: string[] | null;
+  /** 是否可以输入快捷金额以外的报名费 */
+  allowCustomFee?: boolean | null;
+  /** 报名费上下限，包含边界；为空表示不限 */
+  minEntryFee?: string | null;
+  maxEntryFee?: string | null;
+}
+
+/** 11-14 玩法配置，只列出用到的字段。全局的 feeOptions、allowCustomFee 是旧版字段，不要再用 */
+export interface PvpConfig {
   /** 新建桌的手续费百分数 */
   defenseFeeRate: number;
-  /** 开放的支付币种 */
-  tradeTypes: PvpCoin[];
+  /** 开放的支付币种，已按后台配置的顺序排好 */
+  tradeTypes: PvpTradeType[];
+  /** 当前网络的合约地址 */
+  contracts?: { FormationStorage?: string; DefenseService?: string } | null;
 }
 
 /** 11-15 / 11-17 预检查结果 */
@@ -362,7 +374,7 @@ export default class PvpBattleServiceNet extends ServiceNetBasic {
   /** 11-14 玩法配置 */
   public static queryConfig(): Promise<PvpConfig> {
     return PvpBattleServiceNet.request(BattleCmd.QueryPvpConfig, "PVP 配置", {
-      valid: body => Array.isArray(body?.feeOptions) && Array.isArray(body?.tradeTypes),
+      valid: body => Array.isArray(body?.tradeTypes),
     });
   }
 

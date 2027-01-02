@@ -4,7 +4,9 @@ import { BattleFormationScene } from '../../../script/battleFormation/BattleForm
 import type { FormationUnit } from '../../../script/battleFormation/FormationContract';
 import { elfPowerOf } from '../../../script/battleFormation/FormationLogic';
 import { PvpFormationLogic } from '../../../script/battleFormation/PvpFormationLogic';
+import type { PvpFormationMode } from '../../../script/battleFormation/PvpFormationLogic';
 import ContractHelper from '../../../script/common/ContractHelper';
+import { normalizeAmount } from '../../../script/common/utils/number';
 import DefenseContract from '../../../script/pvp/DefenseContract';
 import PvpBattleServiceNet from '../../../serviceNet/PvpBattleServiceNet';
 import type { PvpReplay, PvpSettlement } from '../../../serviceNet/PvpBattleServiceNet';
@@ -99,7 +101,7 @@ export class PvpChallengePage extends Component {
     private _current = -1;
     private _anim: PageSlideAnim | null = null;
     private _closing = false;
-    /** 叠在上面的布阵页 */
+    /** 叠在上面的选阵容页 */
     private _formation: BattleFormationScene | null = null;
     private _opening = false;
     /** 正在看战斗回放 */
@@ -194,7 +196,7 @@ export class PvpChallengePage extends Component {
             const pool = node.getComponent(PvpPoolPage);
             if (!pool) return this.missing(tab, 'PvpPoolPage');
             pool.loader = pageNum => PvpChallengeService.queryPool(pageNum);
-            pool.onChallenge = data => void this.openFormation('报名并开战', (units, queue) => this.challenge(data, units, queue));
+            pool.onChallenge = data => void this.openFormation('challenge', (units, queue) => this.challenge(data, units, queue));
         } else if (tab === PvpTab.Formation) {
             const formation = node.getComponent(PvpFormationContent);
             if (!formation) return this.missing(tab, 'PvpFormationContent');
@@ -203,7 +205,7 @@ export class PvpChallengePage extends Component {
                 await DefenseContract.close(String(data.id));
                 await this.waitDefense(defense => defense?.id !== data.id);
             };
-            formation.onAdd = () => void this.openFormation('发布布阵', units => this.openSetFee(formation, units));
+            formation.onAdd = () => void this.openFormation('publish', units => this.openSetFee(formation, units));
             formation.onEditFee = data => void this.openEditFee(formation, data);
         } else {
             const record = node.getComponent(PvpRecordContent);
@@ -215,11 +217,12 @@ export class PvpChallengePage extends Component {
 
     // ================= 布阵 =================
 
-    private async openFormation(submitText: string, onSubmit: (units: FormationUnit[], queue: ElvesCreateData[]) => Promise<void>) {
+    /** 从已有布阵里选阵容；挑战和发布都不会改布阵 */
+    private async openFormation(mode: PvpFormationMode, onSubmit: (units: FormationUnit[], queue: ElvesCreateData[]) => Promise<void>) {
         if (this._opening || this._formation?.isValid) return;
         this._opening = true;
         try {
-            this._formation = await BattleFormationScene.open(this.node, new PvpFormationLogic(submitText, onSubmit));
+            this._formation = await BattleFormationScene.open(this.node, new PvpFormationLogic(mode, onSubmit));
         } catch (e) {
             console.error('[PvpChallengePage] 打开布阵页失败', e);
             ToastManager.show('打开失败，请重试');
@@ -313,25 +316,19 @@ export class PvpChallengePage extends Component {
 
     // ================= 防守 =================
 
-    /** 选好阵容后设置报名费，确认后发布 */
+    /** 确认阵容后选币种、设置报名费，再发布 */
     private async openSetFee(formation: PvpFormationContent, units: FormationUnit[]) {
         const config = await LoadingManager.run(() => PvpBattleServiceNet.queryConfig(), '加载中');
-        // 界面上没有选币种的地方，优先用 ERA
-        const coin = config.tradeTypes.find(c => c.symbol === 'ERA') ?? config.tradeTypes[0];
-        if (!coin) throw new Error('暂未开放支付币种');
-        const options = config.feeOptions.map(Number).filter(n => n > 0);
+        const coins = config.tradeTypes.filter(c => c.canCreate);
+        if (!coins.length) throw new Error('暂未开放支付币种');
         await PopupDialogManager.show({
             title: '设置报名费',
             contentPrefabPath: EDIT_FEE_PATH,
             fill: node => node.getComponent(EditFeeContent)?.setData({
-                isNew: true,
-                current: options.indexOf(10) >= 0 ? 10 : options[0] ?? 10,
-                symbol: coin.symbol,
-                options,
-                serviceRate: config.defenseFeeRate / 100,
-                allowCustom: config.allowCustomFee,
-                onConfirm: async fee => {
-                    await DefenseContract.create(units, String(coin.tradeTypeId), String(fee));
+                coins,
+                feeRate: config.defenseFeeRate,
+                onConfirm: async (fee, coin) => {
+                    await DefenseContract.create(units, String(coin.tradeTypeId), fee);
                     PopupDialogManager.close();
                     this._formation?.close();
                     await this.finishDefense(formation, '发布成功，已进入挑战池', defense => !!defense);
@@ -343,20 +340,25 @@ export class PvpChallengePage extends Component {
     private async openEditFee(formation: PvpFormationContent, data: MyFormationItemData) {
         try {
             const config = await LoadingManager.run(() => PvpBattleServiceNet.queryConfig(), '加载中');
+            // 按编号找，不同币种可能重名
+            const coin = config.tradeTypes.find(c => String(c.tradeTypeId) === data.tradeTypeId);
+            if (!coin?.canCreate) {
+                ToastManager.show(`${data.symbol} 暂停调整报名费`);
+                return;
+            }
             await PopupDialogManager.show({
                 title: '调整报名费',
                 contentPrefabPath: EDIT_FEE_PATH,
                 fill: node => node.getComponent(EditFeeContent)?.setData({
-                    current: Number(data.fee),
-                    symbol: data.symbol,
-                    options: config.feeOptions.map(Number).filter(n => n > 0),
+                    coins: [coin],
+                    current: String(data.fee),
                     // 已有的桌按创建时的费率
-                    serviceRate: (data.feeRate ?? config.defenseFeeRate) / 100,
-                    allowCustom: config.allowCustomFee,
+                    feeRate: data.feeRate ?? config.defenseFeeRate,
                     onConfirm: async fee => {
-                        await DefenseContract.updateFee(String(data.id), String(data.fee), String(fee));
+                        await DefenseContract.updateFee(String(data.id), String(data.fee), fee);
                         PopupDialogManager.close();
-                        await this.finishDefense(formation, '报名费已调整', defense => Number(defense?.fee) === fee);
+                        await this.finishDefense(formation, '报名费已调整',
+                            defense => !!defense && normalizeAmount(String(defense.fee), coin.decimals) === fee);
                     },
                 }),
             });
