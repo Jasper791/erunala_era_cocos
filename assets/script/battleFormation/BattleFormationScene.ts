@@ -114,9 +114,9 @@ export class BattleFormationScene extends Component {
     private dragging = false;
     private dragOrigin = new Vec3();
 
-    /** 叠在 parent 上从右边滑入，点返回时滑出并销毁 */
-    static async open(parent: Node, logic: FormationLogic): Promise<BattleFormationScene> {
-        const prefab = await LoadingManager.run(() => util.resource.loadResource<Prefab>(PREFAB_PATH, Prefab), '加载中');
+    /** 叠在 parent 上从右边滑入，点返回时滑出并销毁。bound 为编辑器里绑定好的预制体，不传则自动加载 */
+    static async open(parent: Node, logic: FormationLogic, bound?: Prefab | null): Promise<BattleFormationScene> {
+        const prefab = bound ?? await LoadingManager.run(() => util.resource.loadResource<Prefab>(PREFAB_PATH, Prefab), '加载中');
         if (!prefab) throw new Error('布阵页加载失败');
         const node = instantiate(prefab);
         const page = node.getComponent(BattleFormationScene);
@@ -322,6 +322,7 @@ export class BattleFormationScene extends Component {
 
     private refreshList() {
         const entries = this.entries.filter(e => this.filterIndex === 0 || attrFilterIndex(e.view.attr) === this.filterIndex);
+        console.log(`[BattleFormation] 列表显示 ${entries.length} / ${this.entries.length} 只，五行筛选：${ELVES_ATTR_NAME[this.filterIndex - 1] ?? '全部'}`);
         if (this.emptyTip) {
             const attrName = this.entries.length ? ELVES_ATTR_NAME[this.filterIndex - 1] : '';
             this.emptyTip.setMessage(attrName ? `暂无${attrName}属性的精灵` : '暂无精灵');

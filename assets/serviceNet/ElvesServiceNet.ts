@@ -287,6 +287,7 @@ export default class ElvesServiceNet extends ServiceNetBasic {
     try {
       if (pending.token !== UserTokenManager.token) throw new Error("登录账户已变化，请重新打开页面")
       const res = decodeResponseProto(data)
+      LogUtils.log(`[ElvesServiceNet] 3-5 可选精灵原始回包: success=${res.success} code=${res.code} msg=${res.msg}`, res.data)
       // 失败时 data 可能为空串，不能解析
       if (!res.success) throw new BagError(res.msg || "可选精灵加载失败", res.code ?? 0)
       pending.resolve(JSON.parse(res.data || "null"))

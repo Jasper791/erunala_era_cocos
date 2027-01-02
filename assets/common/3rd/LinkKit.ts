@@ -325,11 +325,12 @@ export class LinkKit {
         console.log("[LinkKit] init done. hasWalletProvider:", this._hasWalletProvider, "rpc:", rpcUrl)
     }
 
-    /** 切换到别的钱包：清空登录态并刷新页面，回到登录页由玩家手动登录 */
+    /** 切换到别的钱包：清空登录态和全部本地缓存并刷新页面，回到登录页由玩家手动登录 */
     private _onWalletSwitched(): void {
-        console.log("[LinkKit] 钱包已切换，清空 token 并刷新页面")
+        console.log("[LinkKit] 钱包已切换，清空本地缓存并刷新页面")
         UserTokenManager.clear()
         this.token = ""
+        localStorage.clear()
         window.location.reload()
     }
 

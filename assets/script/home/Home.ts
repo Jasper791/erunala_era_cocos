@@ -9,6 +9,9 @@ import { EmailDetail } from '../../resources/prefab-resource/email/email-detail/
 import { EmailItem, EmailData } from '../../resources/prefab-resource/email/email-item/EmailItem';         // 按你项目实际路径修改
 import { NoticeManager } from '../../resources/prefab-resource/notice/NoticeManager';
 import { PvpChallengePage } from '../../resources/prefab-resource/pvp-challenge/PvpChallengePage';
+import { ToastManager } from '../../resources/prefab-resource/toast/ToastManager';
+import { BattleFormationScene } from '../battleFormation/BattleFormationScene';
+import { PveFormationLogic } from '../battleFormation/PveFormationLogic';
 const { ccclass, property } = _decorator;
 
 /** 用户详情弹窗预制体路径(resources 下) */
@@ -37,8 +40,18 @@ export class Home extends Component {
     @property({ type: PvpChallengePage, tooltip: 'PVP 挑战页，拖 Canvas/pvp-chanllenge' })
     pvpPage: PvpChallengePage | null = null;
 
+    @property({ type: Button, tooltip: '布阵按钮，拖 page/TeamBtn（按钮上原来的 goTeamForm 点击事件要删掉，否则会同时跳场景）' })
+    btnFormation: Button | null = null;
+
+    @property({ type: Prefab, tooltip: '布阵预制体，从资源管理器拖 battle-formation.prefab' })
+    formationPrefab: Prefab | null = null;
+
     /** 防止连点重复打开用户详情 */
     private _openingDetail = false;
+
+    /** 已打开的布阵页，关闭时会自行销毁 */
+    private _formation: BattleFormationScene | null = null;
+    private _openingFormation = false;
 
     /** 邮件数据缓存(已读 / 领取状态改在这里,重新打开列表仍然保留) */
     private _emails: EmailData[] = [];
@@ -47,6 +60,7 @@ export class Home extends Component {
         this.btnEmail?.on(Node.EventType.TOUCH_END, this.onClickEmail, this);
         this.btnNotice?.on(Node.EventType.TOUCH_END, this.onClickNotice, this);
         this.btnPvp?.node.on(Button.EventType.CLICK, this.onClickPvp, this);
+        this.btnFormation?.node.on(Button.EventType.CLICK, this.onClickFormation, this);
         if (this.pvpPage) this.pvpPage.node.active = false;   // 场景里常驻，点按钮才打开
 
         this.userInfo ||= this.node.getChildByPath('UserInfoUi/UserInfo')?.getComponent(UserInfoComponent) ?? null;
@@ -92,6 +106,7 @@ export class Home extends Component {
         if (this.btnEmail?.isValid) this.btnEmail.off(Node.EventType.TOUCH_END, this.onClickEmail, this);
         if (this.btnNotice?.isValid) this.btnNotice.off(Node.EventType.TOUCH_END, this.onClickNotice, this);
         if (this.btnPvp?.node?.isValid) this.btnPvp.node.off(Button.EventType.CLICK, this.onClickPvp, this);
+        if (this.btnFormation?.node?.isValid) this.btnFormation.node.off(Button.EventType.CLICK, this.onClickFormation, this);
         if (this.userInfo?.node?.isValid) this.userInfo.node.off(Node.EventType.TOUCH_END, this.onClickUserInfo, this);
     }
 
@@ -109,6 +124,8 @@ export class Home extends Component {
 
     /** 点击用户信息: 打开 user-info-detail 弹窗(关闭时弹窗会自行销毁, 所以每次重新实例化) */
     private async onClickUserInfo() {
+        return
+        
         if (this._openingDetail) return;
         this._openingDetail = true;
 
@@ -159,6 +176,25 @@ export class Home extends Component {
     private onClickPvp() {
         if (this.pvpPage) this.pvpPage.open();
         else console.error('[Home] 请在属性检查器中绑定 pvpPage');
+    }
+
+    /** 点击布阵: 打开 PVE 布阵页 */
+    private async onClickFormation() {
+        if (!this.formationPrefab) {
+            console.error('[Home] 请在属性检查器中绑定 formationPrefab');
+            return;
+        }
+        if (this._openingFormation || this._formation?.isValid) return;
+        this._openingFormation = true;
+        try {
+            // 挂在 Canvas 上保证盖住整个页面
+            this._formation = await BattleFormationScene.open(find('Canvas') ?? this.node, new PveFormationLogic(), this.formationPrefab);
+        } catch (e) {
+            console.error('[Home] 打开布阵页失败', e);
+            ToastManager.show('打开失败，请重试');
+        } finally {
+            this._openingFormation = false;
+        }
     }
 
     /** 点击公告按钮: 打开公告列表 */

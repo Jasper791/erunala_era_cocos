@@ -1175,7 +1175,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -190,
+      "x": -160,
       "y": 0,
       "z": 0
     },
@@ -1693,7 +1693,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": -70,
+      "x": -10,
       "y": -2.5119999999999365,
       "z": 0
     },
@@ -2213,7 +2213,7 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 50,
+      "x": 140,
       "y": 0,
       "z": 0
     },
@@ -2714,7 +2714,7 @@
         "__id__": 120
       }
     ],
-    "_active": true,
+    "_active": false,
     "_components": [
       {
         "__id__": 128
@@ -3869,7 +3869,7 @@
     "_paddingRight": 0,
     "_paddingTop": 0,
     "_paddingBottom": 0,
-    "_spacingX": 20,
+    "_spacingX": 50,
     "_spacingY": 0,
     "_verticalDirection": 1,
     "_horizontalDirection": 0,
